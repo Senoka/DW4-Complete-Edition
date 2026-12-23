@@ -1,6 +1,5 @@
 name: Tell us how it went
 description: Something does not work, looks or sounds wrong, or everything is fine on your PC. All of it helps.
-title: ""
 body:
   - type: dropdown
     id: where
