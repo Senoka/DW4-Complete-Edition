@@ -6,6 +6,7 @@ body:
     attributes:
       label: Where is it?
       options:
+        - (please choose)
         - The launcher does not open
         - The launcher does not take my discs
         - The setup stops
@@ -37,6 +38,7 @@ body:
     attributes:
       label: Did you set it up with Empires?
       options:
+        - (please choose)
         - "Yes"
         - "No"
     validations:
