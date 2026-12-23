@@ -31,8 +31,20 @@ LLVM = os.path.join(ENGINE, 'tools', 'portable', 'llvm-mingw')
 CLANG = os.path.join(LLVM, 'bin', 'clang++.exe')
 BUILT = os.path.join(ENGINE, 'build', 'native-dw4ce')
 BELOW_NORMAL = 0x4000
+
+
+def feature(number):
+    return bool(ctypes.windll.kernel32.IsProcessorFeaturePresent(number))
+
+
+# The engine is in the download three times (native/make_release.py, KINDS): for processors with AVX2 (Intel since 2013, AMD since 2015), with
+# SSE4.2 (since about 2009) and for every other 64-bit one. The newer the faster; the game is the same. Everything of a game has to be
+# compiled for the same kind. PS2_PROCESSOR=avx2, sse4 or any picks one, for tests.
+MACHINES = {'avx2': (40, ['-mavx2']), 'sse4': (38, ['-march=x86-64-v2']), 'any': (None, [])}  # the number asks Windows for it
+KIND = os.environ.get('PS2_PROCESSOR') or next(k for k, (number, _) in MACHINES.items() if number is None or feature(number))
+MACHINE = MACHINES[KIND][1]
 # The same words the engine's own CMakeLists.txt compiles generated code with. Relative names, so the folder can be called anything.
-FLAGS = ['-DPS2_GPU', '-isystem', 'runtime/include', '-mavx2', '-ffp-contract=off', '-O3', '-DNDEBUG', '-std=gnu++20', '-Wno-unused-label', '-Wno-unused-variable']
+FLAGS = ['-DPS2_GPU', '-isystem', 'runtime/include', *MACHINE, '-ffp-contract=off', '-O3', '-DNDEBUG', '-std=gnu++20', '-Wno-unused-label', '-Wno-unused-variable']
 SECOND = ['-Dgen=gen2', '-Dregister_generated_code=register_generated_code2', '-Dregister_generated_vu=register_generated_vu2']  # Empires, beside the other
 LIBRARIES = ['winmm', 'dwmapi', 'ws2_32', 'userenv', 'ntdll', 'synchronization', 'pthread', 'm', 'kernel32', 'user32', 'gdi32', 'winspool', 'shell32', 'ole32', 'oleaut32', 'uuid', 'comdlg32', 'advapi32']
 
@@ -52,9 +64,7 @@ def call(words):
 
 
 def check_pc():
-    if not ctypes.windll.kernel32.IsProcessorFeaturePresent(40):  # PF_AVX2_INSTRUCTIONS_AVAILABLE
-        stop('The processor of this PC is too old for the game: it needs AVX2, which Intel has had since 2013 and AMD since 2015.')
-    for path in (CLANG, os.path.join(READY, 'libps2runtime.a'), os.path.join(READY, 'eerecomp.exe')):
+    for path in (CLANG, os.path.join(READY, KIND, 'libps2runtime.a'), os.path.join(READY, 'eerecomp.exe')):
         if not os.path.exists(path):
             stop('A part of the download is missing: %s. Unpack the whole zip file again; a virus scanner may have taken it out.' % os.path.relpath(path, HERE))
     free = shutil.disk_usage(ENGINE).free
@@ -137,7 +147,7 @@ def compile_all(names):
 
     all_, failed, start = len(objects), [], time.time()
     count = all_ - len(work)
-    say('%d parts, %d to compile, %d at once' % (all_, len(work), jobs()))
+    say('%d parts, %d to compile, %d at once, for this kind of processor: %s' % (all_, len(work), jobs(), KIND))
     say('@part %d %d' % (count, all_))
     work.sort(key=lambda j: -os.path.getsize(os.path.join(ENGINE, *j[1].split('/'))))  # the long ones first, so that none is left over at the end
     with concurrent.futures.ThreadPoolExecutor(jobs()) as pool:
@@ -169,11 +179,11 @@ def compile_all(names):
 def link(objects, empires):
     say('putting the game together')
     os.makedirs(BUILT, exist_ok=True)
-    host = [os.path.splitext(f)[0] for f in os.listdir(os.path.join(READY, 'host')) if f.endswith('.obj')]
+    host = [os.path.splitext(f)[0] for f in os.listdir(os.path.join(READY, KIND, 'host')) if f.endswith('.obj')]
     first = 'main_with_empires' if empires else 'main'
-    parts = ['ready/host/%s.obj' % n for n in [first] + sorted(n for n in host if not n.startswith('main'))]
-    words = ['-mavx2', '-ffp-contract=off', '-O3', '-DNDEBUG', '-mwindows', '-static-libgcc', '-static-libstdc++', '-Wl,--stack,16777216', *parts, *objects,
-             'ready/libps2runtime.a', 'ready/libSDL2.dll.a', 'ready/libwgpu_native.a', *('-l' + n for n in LIBRARIES), '-o', 'build/native-dw4ce/ps2run.new.exe']
+    parts = ['ready/%s/host/%s.obj' % (KIND, n) for n in [first] + sorted(n for n in host if not n.startswith('main'))]
+    words = [*MACHINE, '-ffp-contract=off', '-O3', '-DNDEBUG', '-mwindows', '-static-libgcc', '-static-libstdc++', '-Wl,--stack,16777216', *parts, *objects,
+             'ready/%s/libps2runtime.a' % KIND, 'ready/libSDL2.dll.a', 'ready/libwgpu_native.a', *('-l' + n for n in LIBRARIES), '-o', 'build/native-dw4ce/ps2run.new.exe']
     listed = os.path.join(ENGINE, 'build', 'parts', 'link.txt')  # too long for a command line
     open(listed, 'w', encoding='utf-8', newline='\n').write('\n'.join(words) + '\n')
     done = call([CLANG, '@build/parts/link.txt'])

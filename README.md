@@ -12,6 +12,9 @@ your PC and compiled there, from your own discs.
 
 ### [Download DW4-Complete-Edition.zip](../../releases/latest/download/DW4-Complete-Edition.zip) (about 95 MB)
 
+**Older PC**, or the setup says that your processor is too old? Take
+[DW4-Complete-Edition_Older-PCs.zip](../../releases/latest/download/DW4-Complete-Edition_Older-PCs.zip) instead (about 100 MB).
+
 That one file is all there is to download. Everything the setup needs is in it; it does not use the internet.
 
 1. Unpack the zip into a folder of its own (right-click it, **Extract All**).
@@ -26,8 +29,9 @@ Nothing is installed into Windows and no administrator rights are needed. To rem
 
 (The green **Code** button gives you only the source code, not the game.)
 
-**What you need:** Windows 10 or 11 (64-bit), a processor with AVX2 (Intel since 2013, AMD since 2015, but not every Pentium and Celeron),
-a graphics card with Direct3D 12 or Vulkan, 8 GB of memory, 2 GB of free space besides the discs. Other versions of the discs (European, Japanese) do not work, and neither do packed images (`.chd`, `.zip`).
+**What you need:** Windows 10 or 11 (64-bit), a processor with AVX2 (Intel since 2013, AMD since 2015, but not every Pentium and Celeron;
+for all others there is the second download above), a graphics card with Direct3D 12 or Vulkan, 8 GB of memory, 2 GB of free space besides
+the discs. Other versions of the discs (European, Japanese) do not work, and neither do packed images (`.chd`, `.zip`).
 
 ## What is new
 
@@ -54,6 +58,7 @@ mouse buttons, **Space**, **E**, **Q**, **R**, **F** and **Shift** are the butto
 - **The game does not start:** update the driver of your graphics card.
 - **Windows blocks it and offers no *Run anyway*:** that is Smart App Control of Windows 11, which refuses every program without a paid
   signature, so also the one your PC has just made.
+- **It is slow on an older PC:** keep *Soldiers* and the squad size at their original settings; the resolution matters too (**F1**).
 - **It is slow with the biggest armies:** lower *Soldiers* on the GRAPHICS page, or raise *CPU power* there.
 
 Still wrong? [Tell us here](../../issues/new/choose); the form asks for what is needed. This is young software that has been played on few
