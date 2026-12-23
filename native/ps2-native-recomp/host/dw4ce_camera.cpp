@@ -1,0 +1,176 @@
+// The camera's field of view, its height, and the 16:9 picture.
+//
+// The camera behind the player has an angle of 45.5 degrees across the picture, and up to 15 more while a wall keeps it close to him. It is set anew
+// each time the game moves on, in three places; the hooks there give it ours. The cameras of events, duels and Musou attacks move by data of their
+// own with other angles; those stay as they were made, and so do the menus.
+//
+// CAMERA HEIGHT swings that camera up around the player, at the same distance. It is done to the picture only: right before a view's matrices are
+// made its record gets the higher place, and behind that its own numbers again. So the game goes on moving the camera it knows, by its own rules, and
+// all that depends on where it is stays as it was. Where a roof or the like would come between, it goes up less. When another camera takes over
+// without a cut, it comes down over a few frames.
+//
+// For 16:9 the matrices of every view, which one routine makes anew each frame, are drawn closer together across by 3/4 right behind it. The picture
+// is still 640 x 448 and is shown a third wider, so everything keeps its shape and there is more to see at the sides.
+
+#include "dw4ce_addresses.hpp"
+#include "dw4ce_guest.hpp"
+
+#include "ps2/generated.hpp"
+#include "ps2/memory.hpp"
+#include "ps2/system.hpp"
+
+#include <algorithm>
+#include <array>
+#include <bit>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <numbers>
+
+namespace dw4ce::camera {
+
+using namespace ps2;
+
+namespace {
+constexpr std::uint32_t kReturn = 1u;
+constexpr std::uint32_t kRecord = 0x100, kAngle = 0x98, kAngleMore = 0x9C, kMiddle = 0xE8;  // of a view, 0 one player, 1 and 2 the halves of two
+constexpr std::uint32_t kEach = 0x180;  // the matrices of one kind for six views
+enum Kind { to_screen = 0, clip_copy = 2, cull = 3, clip = 4, screen = 5 };  // how they follow one another; 1 and 6 are the camera's place, without the picture
+constexpr float kNarrow = 0.75f;        // 4:3 in 16:9
+
+constexpr std::uint32_t kPitch = 0x20, kTurn = 0x24, kPlace = 0x30, kLooksAt = 0x70, kLines = 0xDC;  // looking down is a pitch below 0, and y grows downwards
+constexpr float kDegree = std::numbers::pi_v<float> / 180.0f;
+constexpr float kHigher[graphics::kHeights + 1] = {0, 9, 18, 27};  // degrees around the player, at the widest field of view
+constexpr float kDown = 0.75f;      // so much of that it looks down again: the player stands a little lower in the picture, with more to see behind them
+constexpr float kSteepest = 70.0f;
+
+float ldf(std::uint32_t at) { return std::bit_cast<float>(ld32(at)); }
+void stf(std::uint32_t at, float v) { st32(at, std::bit_cast<std::uint32_t>(v)); }
+std::uint32_t record(std::uint32_t view) { return here().views + view * kRecord; }
+
+struct Raised {
+    std::uint64_t follows = 0, seen = 0;  // when the camera behind the player last moved, and when the view was last made
+    float by = 0;                         // degrees, now
+    float ahead = 0, below = 0;           // from the camera to what it turns around
+    std::array<float, 6> last{};          // place and angles
+    std::array<std::uint32_t, 8> kept{};
+    bool changed = false;
+};
+std::array<Raised, 3> g_raised;
+
+void follows_in(std::uint32_t at) {
+    const std::uint32_t view = (at - here().views) / kRecord;
+    if (at >= here().views && view < g_raised.size() && record(view) == at) g_raised[view].follows = frame_count();
+}
+
+// A picture that shows less from top to bottom goes up less, or the enemies ahead would leave it: about half as much at the original's angle
+float highest(std::uint32_t at) {
+    const float most = kHigher[std::clamp(settings().height, 0, graphics::kHeights)];
+    const auto half = [](float angle, float lines) { return std::atan(std::tan(angle * kDegree / 2) * 0.75f * lines / 224.0f); };
+    return most * std::min(1.0f, 0.15f + 0.85f * half(static_cast<float>(settings().fov), static_cast<float>(ld32(at + kLines))) / half(graphics::kFovMost, 224.0f));
+}
+
+// Where a view stands when it is `by` degrees higher. The way it looks along the ground is as the game works it out (Addresses::view_turned)
+struct Higher { float x, y, z, more; };
+Higher higher(const std::array<float, 6> &at, float ahead, float below, float by) {
+    const float e = std::atan2(below, ahead), far = std::hypot(below, ahead), to = std::max(e, std::min(e + by * kDegree, kSteepest * kDegree));
+    const float dx = std::sin(at[4]), dz = std::cos(at[4]), back = ahead - far * std::cos(to);
+    return {at[0] + dx * back, at[1] + below - far * std::sin(to), at[2] + dz * back, to - e};
+}
+
+// DW4_TRACE_CAMERA: each change of a view's angle, for the log
+void trace(std::uint32_t view) {
+    static const bool on = std::getenv("DW4_TRACE_CAMERA") != nullptr;
+    static std::uint32_t before[8];
+    if (!on || view >= 8 || before[view] == ld32(record(view) + kAngle)) return;
+    before[view] = ld32(record(view) + kAngle);
+    std::fprintf(stderr, "[camera] frame %llu view %u: %.3f + %.3f degrees, picture %u x %u\n", static_cast<unsigned long long>(frame_count()), view, ldf(record(view) + kAngle),
+                 ldf(record(view) + kAngleMore), ld32(record(view) + 0xD8), ld32(record(view) + 0xDC));
+}
+}
+
+void raise(const Cpu &c, std::uint32_t view) {
+    if (view >= g_raised.size()) return;
+    Raised &r = g_raised[view];
+    const std::uint32_t at = record(view);
+    const float most = highest(at);
+    r.changed = false;
+    if (most <= 0 && r.by <= 0) return;
+    const std::array<float, 6> now{ldf(at + kPlace), ldf(at + kPlace + 4), ldf(at + kPlace + 8), ldf(at + kPitch), ldf(at + kTurn), ldf(at + 0x28)};
+    const std::uint64_t frame = frame_count();
+    const bool follows = r.follows + 1 >= frame && r.follows <= frame;
+    const bool cut = r.seen + 8 < frame || r.seen > frame || std::hypot(now[0] - r.last[0], now[1] - r.last[1], now[2] - r.last[2]) > 200.0f;
+    if (follows && (cut || r.seen != frame)) {  // what the game looks at jumps when the player falls or gets up; its own camera glides after it, so ours does
+        const float ahead = std::hypot(ldf(at + kLooksAt) - now[0], ldf(at + kLooksAt + 8) - now[2]), below = ldf(at + kLooksAt + 4) - now[1], part = cut || r.ahead <= 1.0f ? 1.0f : 0.15f;
+        r.ahead += (ahead - r.ahead) * part, r.below += (below - r.below) * part;
+    }
+    if (cut || (r.seen != frame && (now != r.last || follows))) {  // once a frame, and a picture that stands still keeps what it has
+        float to = follows ? most : 0;
+        // the camera has to see what it turns around
+        for (int tries = 0; to > 0 && r.ahead > 1.0f; ++tries) {
+            const Higher h = higher(now, r.ahead, r.below, to);
+            const float from[4] = {now[0] + std::sin(now[4]) * r.ahead, now[1] + r.below, now[2] + std::cos(now[4]) * r.ahead, 1}, there[4] = {h.x, h.y, h.z, 1};
+            Guest g(c);
+            for (std::uint32_t i = 0; i < 4; ++i) stf(g.scratch + i * 4, from[i]), stf(g.scratch + 16 + i * 4, there[i]);
+            g.arg(0, ld32(at + 0xCC)), g.arg(1, g.scratch), g.arg(2, g.scratch + 16), g.arg(3, g.scratch + 32), g.arg(4, g.scratch + 48);
+            if (!g.call(here().sight)) break;
+            to = tries < 3 ? to - most / 4 : 0;
+        }
+        r.by = cut || std::fabs(to - r.by) < 0.05f ? to : r.by + (to - r.by) * (follows && to < r.by ? 0.25f : 0.08f);  // out of a wall's way sooner than back
+    }
+    r.last = now, r.seen = frame;
+    if (r.by <= 0 || r.ahead <= 1.0f) return;
+    for (std::uint32_t i = 0; i < r.kept.size(); ++i) r.kept[i] = ld32(at + kPitch + i * 4);
+    const Higher h = higher(now, r.ahead, r.below, r.by);
+    stf(at + kPlace, h.x), stf(at + kPlace + 4, h.y), stf(at + kPlace + 8, h.z), stf(at + kPitch, now[3] - h.more * kDown);
+    r.changed = true;
+    static const bool tell = std::getenv("DW4_TRACE_CAMERA") != nullptr;
+    if (tell)
+        std::fprintf(stderr, "[camera] frame %llu view %u at %.0f %.0f %.0f pitch %.1f turn %.1f, looks at %.0f %.0f %.0f: %.0f ahead, %.0f below; up by %.1f degrees to %.0f %.0f %.0f\n",
+                     static_cast<unsigned long long>(frame), view, now[0], now[1], now[2], now[3] / kDegree, now[4] / kDegree, ldf(at + kLooksAt), ldf(at + kLooksAt + 4), ldf(at + kLooksAt + 8), r.ahead,
+                     r.below, r.by, h.x, h.y, h.z);
+}
+
+void view_made(const Cpu &c, std::uint32_t view) {
+    trace(view);
+    if (view < g_raised.size() && g_raised[view].changed) {  // the record as the game left it
+        const std::uint32_t at = record(view);
+        for (std::uint32_t i = 0; i < g_raised[view].kept.size(); ++i) st32(at + kPitch + i * 4, g_raised[view].kept[i]);
+        Guest g(c);
+        g.arg(0, at), g.call(here().view_turned);
+        g_raised[view].changed = false;
+    }
+    if (!g_options.widescreen) return;
+    const auto matrix = [view](Kind n) { return here().matrices + n * kEach + view * 64; };
+    for (const Kind n : {clip_copy, cull, clip})
+        for (std::uint32_t row = matrix(n); row < matrix(n) + 64; row += 16) stf(row, ldf(row) * kNarrow);
+    const float across = ldf(matrix(to_screen)), middle = static_cast<float>(static_cast<std::int32_t>(ld32(record(view) + kMiddle)));
+    for (std::uint32_t row = 0; row < 64; row += 16) stf(matrix(screen) + row, ldf(matrix(clip) + row) * across + ldf(matrix(clip) + row + 12) * middle);
+}
+
+// How wide the view a0 is, in radians: which pieces of the level are drawn is found out by it
+std::uint32_t angle_wanted(Cpu &c) {
+    if (!g_options.widescreen) return 0;
+    const std::uint32_t at = record(c.r[4].w[0]);
+    const float half = (ldf(at + kAngle) + ldf(at + kAngleMore)) * std::numbers::pi_v<float> / 360.0f;
+    c.f[0] = std::bit_cast<std::uint32_t>(2 * std::atan(std::tan(half) / kNarrow));
+    return kReturn | c.r[31].w[0];
+}
+
+// The camera behind the player gets its angle: f0 the original's, f2 how much more because it is close to him. A wide one needs less of that, 90 degrees nothing
+std::uint32_t follows(Cpu &c) {
+    follows_in(c.r[18].w[0]), follows_in(c.r[20].w[0]);  // in one of the two places the record is in s2, in the other in s4
+    const int fov = settings().fov;
+    if (fov <= graphics::kFov) return 0;
+    c.f[0] = std::bit_cast<std::uint32_t>(static_cast<float>(fov));
+    c.f[2] = std::bit_cast<std::uint32_t>(std::bit_cast<float>(c.f[2]) * static_cast<float>(graphics::kFovMost - fov) / static_cast<float>(graphics::kFovMost - graphics::kFov));
+    return 0;
+}
+// The same for some of the attacks, v1 the angle
+std::uint32_t follows_attack(Cpu &c) {
+    follows_in(c.r[17].w[0]);
+    if (settings().fov > graphics::kFov) c.r[3].sd[0] = std::bit_cast<std::int32_t>(static_cast<float>(settings().fov));
+    return 0;
+}
+
+}  // namespace dw4ce::camera

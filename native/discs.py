@@ -1,0 +1,147 @@
+#!/usr/bin/env python3
+"""Finds your three game discs and takes out of them what the build needs. The disc images are only read.
+
+  python discs.py find <folder of native/> <image or folder> ...     looks at the images, says what each one is and writes discs.txt
+  python discs.py unpack <folder of native/> <extracted folder>      the programs and the table of contents of every disc found
+
+A disc is known by its program, never by the name of the file. discs.txt holds one line for each: XL=, DW4= and EMPIRES=; env.sh and the
+launcher read it. Exit code of "find": 0 when Xtreme Legends and Dynasty Warriors 4 are there (Empires is optional), else 1."""
+import fnmatch
+import hashlib
+import os
+import re
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+for folder in (os.path.join(HERE, 'ps2-native-recomp', 'scripts'),):
+    sys.path.insert(0, folder)
+import disc  # noqa: E402  (the engine's reader of disc images)
+
+# key, folder in extracted/, name, program, its SHA-1, size of the whole disc in bytes
+GAMES = [
+    ('XL', 'xl', 'Dynasty Warriors 4: Xtreme Legends', 'SLUS_208.12', '0369de24020b3eec441ac3e4d2e642a00ea886d7', 3620831232),
+    ('DW4', 'dw4', 'Dynasty Warriors 4', 'SLUS_206.53', '31aa06a42d576a6d08fbeb0869760b3d0a0a0b9d', 3723919360),
+    ('EMPIRES', 'emp', 'Dynasty Warriors 4: Empires', 'SLUS_209.38', '5ff7ba1071543719a64708776b044dd3d846dbbb', 3740958720),
+]
+REGIONS = {'SLUS': 'USA', 'SCUS': 'USA', 'SLES': 'European', 'SCES': 'European', 'SLPM': 'Japanese', 'SLPS': 'Japanese', 'SCPS': 'Japanese', 'SLKA': 'Korean',
+           'SCKA': 'Korean', 'SLAJ': 'Asian', 'SCAJ': 'Asian'}
+PACKED = {'.chd', '.cso', '.zso', '.zip', '.7z', '.rar', '.gz', '.bin', '.img', '.cue', '.nrg', '.mdf'}
+NEEDED = ['SYSTEM.CNF', 'OVL_*.BIN', 'LINKDATA.IDX']
+
+
+def boot_program(image):
+    """The program's name from SYSTEM.CNF and its bytes."""
+    entry = image.find('SYSTEM.CNF')
+    if entry is None:
+        return None, None
+    text = read(image, entry).decode('latin-1')
+    found = re.search(r'BOOT2\s*=\s*cdrom0?:\\*([^;\s]+)', text, re.I)
+    if not found:
+        return None, None
+    name = found.group(1).upper()
+    entry = image.find(name)
+    return name, read(image, entry) if entry is not None else None
+
+
+def read(image, entry):
+    _, _, sector, size = entry
+    return disc.read_at(image, sector, 0, size)
+
+
+def look(path):
+    """(key, text): the key of a game that can be used or None, and what to tell the player."""
+    size = os.path.getsize(path)
+    try:
+        image = disc.Image(path)
+        whole = image.layers[0].sectors * disc.SECTOR
+        if size < whole:
+            return None, 'the image is not complete: %.2f of %.2f GB. Copy the disc again' % (size / 1e9, whole / 1e9)
+        name, program = boot_program(image)
+    except (Exception, SystemExit) as problem:
+        return None, 'not a PlayStation 2 disc image, or a damaged one (%s)' % problem
+    if not name:
+        return None, 'not a PlayStation 2 game disc'
+    for key, _, title, wanted, sha1, whole in GAMES:
+        if name == wanted:
+            if size < whole:
+                return None, '%s, but the image is not complete: %.2f of %.2f GB. Copy the disc again' % (title, size / 1e9, whole / 1e9)
+            if program is None or hashlib.sha1(program).hexdigest() != sha1:
+                return None, '%s (USA), but its program is not the one of the original disc (patched, or another edition). An unchanged copy is needed' % title
+            return key, '%s (USA)' % title
+    region = REGIONS.get(name[:4])
+    if region and region != 'USA':
+        return None, 'the %s version of a game (%s). Only the USA versions of the three games work' % (region, name)
+    return None, 'another game (%s)' % name
+
+
+def images(places):
+    for place in places:
+        if os.path.isdir(place):
+            for folder, folders, files in os.walk(place):
+                if folder.count(os.sep) - place.rstrip('/\\').count(os.sep) >= 2:
+                    folders.clear()
+                for name in sorted(files):
+                    if os.path.splitext(name)[1].lower() == '.iso' or (os.path.splitext(name)[1].lower() in PACKED and re.search(r'dynasty.*(4|iv\b)', name, re.I)):
+                        yield os.path.join(folder, name), False
+        else:
+            yield place, True
+
+
+def find(native, places):
+    found = {}
+    for path, named in images(places):
+        if not os.path.isfile(path):
+            print('%s: there is no such file' % path)
+            continue
+        if os.path.splitext(path)[1].lower() in PACKED:
+            print('%s: packed or in another form. Turn it into an .iso file first' % path)
+            continue
+        key, text = look(path)
+        if key or named or text.startswith(tuple(g[2] for g in GAMES)):
+            print('%s: %s' % (path, text))
+        if key and key not in found:
+            found[key] = os.path.abspath(path)
+    with open(os.path.join(native, 'discs.txt'), 'w', encoding='utf-8', newline='\n') as out:
+        for key, _, _, _, _, _ in GAMES:
+            if key in found:
+                out.write('%s=%s\n' % (key, found[key].replace('\\', '/')))
+    print()
+    for key, _, title, _, _, _ in GAMES:
+        print('%-36s %s' % (title, 'found' if key in found else 'not found' + (' (optional: without it there is no EMPIRE MODE)' if key == 'EMPIRES' else ' (needed)')))
+    return 0 if 'XL' in found and 'DW4' in found else 1
+
+
+def known(native):
+    path = os.path.join(native, 'discs.txt')
+    if not os.path.exists(path):
+        sys.exit('no discs.txt: run "discs.py find" first')
+    return dict(line.rstrip('\n').split('=', 1) for line in open(path, encoding='utf-8') if '=' in line)
+
+
+def unpack(native, target):
+    discs = known(native)
+    for key, folder, title, program, sha1, _ in GAMES:
+        if key not in discs:
+            continue
+        there = os.path.join(target, folder)
+        done = os.path.join(there, program)
+        if os.path.exists(done) and os.path.exists(os.path.join(there, 'LINKDATA.IDX')) and hashlib.sha1(open(done, 'rb').read()).hexdigest() == sha1:
+            print('%s: already unpacked' % title)
+            continue
+        image = disc.Image(discs[key])
+        os.makedirs(there, exist_ok=True)
+        for entry in image.files():
+            if any(fnmatch.fnmatch(entry[0].upper(), wanted) for wanted in NEEDED + [program]):
+                image.copy(entry, os.path.join(there, entry[0]))
+        if hashlib.sha1(open(done, 'rb').read()).hexdigest() != sha1:
+            sys.exit('%s could not be read from %s' % (program, discs[key]))
+        print('%s: unpacked' % title)
+
+
+if __name__ == '__main__':
+    sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+    if len(sys.argv) >= 4 and sys.argv[1] == 'find':
+        sys.exit(find(sys.argv[2], sys.argv[3:]))
+    if len(sys.argv) == 4 and sys.argv[1] == 'unpack':
+        sys.exit(unpack(sys.argv[2], sys.argv[3]))
+    sys.exit(__doc__)

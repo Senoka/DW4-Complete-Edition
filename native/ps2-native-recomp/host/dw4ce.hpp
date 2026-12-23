@@ -1,0 +1,209 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace ps2 {
+struct Cpu;
+}
+
+// Dynasty Warriors 4 Complete Edition: hooks into the game's code (dw4ce.cpp)
+namespace dw4ce {
+
+// What the pages of the Option menu set. The numbers here are the original game's: with all of them so it runs as it came on the disc.
+constexpr int kMostSounds = 8;
+struct Settings {
+    int level_view = 1;    // how far the level and the fog reach, 1 to 5 times the original distance
+    int troop_view = 1;    // how far soldiers are drawn and squads are made, 1 to 5 times
+    int troops = 24;       // soldiers drawn at once, 24 to 384
+    int squad = 0;         // people in a squad, leader included; 0: the original 4 to 6
+    int power = 1;         // how many times the console's speed the emulated processor may have, 1 to 4
+    int sounds = 1;        // how many times the original's sounds may play at once, 1 to kMostSounds
+    bool crowded = false;  // no limit on the squads in one place, so none waits behind the front line
+    int fov = 45;          // how wide the camera sees in battle, in degrees across a 4:3 picture: 45 (the original) to 90. 16:9 shows more at the sides
+    int height = 0;        // how much higher the camera behind the player is, 0 (the original) to graphics::kHeights
+    bool original = false; // ORIGINAL GAME: none of the above counts
+    bool operator==(const Settings &) const = default;
+};
+Settings &chosen();          // what the player has set: what the menus change and the file holds
+const Settings &settings();  // what the game runs with: that, or the original game's while ORIGINAL GAME is on
+void settings_from_environment();               // DW4_LEVEL_VIEW, DW4_TROOP_VIEW, DW4_TROOPS, DW4_SQUAD, DW4_POWER, DW4_CROWDED, DW4_FOV, for tests: they win
+void open_settings(const std::string &path);  // reads them from this file, where the Graphics page saves them from now on
+
+void install(const std::string &program);  // once, after the boot program is known and before the game starts
+
+// The Complete Edition is two programs in one: Xtreme Legends' with Dynasty Warriors 4 inside it, and Empires'. One of them runs at a time.
+enum class Game { Other, Xl, Empires };
+Game running();
+bool complete_edition();     // started as the Complete Edition: both programs have the raised limits, and the menus lead from one to the other
+bool has_empires();          // Empires' disc is there and its program is in the build
+void start_empires();        // a moment after the call the other program runs (ps2/programs.hpp); this one waits in memory and goes on
+void start_xl();             // from here when it is started again
+
+struct Hook {
+    std::uint32_t pc;
+    std::uint32_t (*run)(ps2::Cpu &c);
+};
+// Empires' hooks and what is done for it every frame (dw4ce_empires.cpp)
+namespace empires {
+const Hook *hooks(std::size_t &count);
+void starts();   // the program was just started, or a state of it was loaded
+void every_frame();
+}
+
+std::string speed_text();                  // how fast the battle ran since the last call, for the window's title; empty outside a battle
+void every_frame();                        // at every vertical blank, on the emulation thread, before the pads are read
+
+// The rows of our settings, in both games (dw4ce_menu.cpp): the first eight are the GRAPHICS page's, the others stand on the games' own pages
+namespace graphics {
+enum Row { original_game, level_view, troop_view, soldiers, resolution, aspect, field_of_view, camera_height, cpu_power, defaults, squad_size, mass_battles, sounds_at_once };
+constexpr int kRowCount = 10;
+constexpr int kHeights = 3;       // how many steps the camera can go up
+constexpr int kFov = 45, kFovStep = 5, kFovMost = 90;
+int troop_step(), troop_steps(), fov_step(), fov_steps(), squad_step(), scale();  // where the settings stand
+bool wide();                      // the picture is 16:9
+bool off(int row);                // ORIGINAL GAME is on and the row has no say: drawn in grey
+bool change(int row, int step);   // whether there was anything to change
+bool set_defaults();              // the GRAPHICS page's; not while ORIGINAL GAME is on, like the next two
+void set_battle_defaults();       // those of squad size and mass battles
+void set_sound_defaults();        // that of sounds at once
+std::string description(int row);
+void save();  // to the settings file
+}
+
+// The camera's field of view and the 16:9 picture (dw4ce_camera.cpp)
+namespace camera {
+void raise(const ps2::Cpu &c, std::uint32_t view);      // the matrices of a view are about to be made
+void view_made(const ps2::Cpu &c, std::uint32_t view);  // they have been made
+std::uint32_t angle_wanted(ps2::Cpu &), follows(ps2::Cpu &), follows_attack(ps2::Cpu &);
+}
+
+// The flat pictures of a 16:9 picture: menus and displays (dw4ce_wide.cpp)
+namespace layout {
+void start();
+void every_frame();
+}
+
+// The hooks of the page in Xtreme Legends, and of the Settings page with its two new rows, SQUAD SIZE and MASS BATTLES
+namespace menu {
+void every_frame();
+std::uint32_t rows_made(ps2::Cpu &), row_count_v0(ps2::Cpu &), row_count_a1(ps2::Cpu &), row_search(ps2::Cpu &), list_labels(ps2::Cpu &), list_tenth(ps2::Cpu &),
+    list_glow(ps2::Cpu &), chosen(ps2::Cpu &), title(ps2::Cpu &), input(ps2::Cpu &), glow(ps2::Cpu &), icon(ps2::Cpu &), draw(ps2::Cpu &);
+}
+
+// The hooks of the Sound page there: one more row, SOUNDS AT ONCE
+namespace sound_page {
+std::uint32_t opens(ps2::Cpu &), opened(ps2::Cpu &), down(ps2::Cpu &), up(ps2::Cpu &), defaults(ps2::Cpu &), input(ps2::Cpu &), glow(ps2::Cpu &), draw(ps2::Cpu &),
+    test_drawn(ps2::Cpu &), leaves(ps2::Cpu &);
+}
+
+// The main menu: the original's modes from the start, and EMPIRE MODE (dw4ce_mainmenu.cpp)
+namespace main_menu {
+std::uint32_t original_loaded(ps2::Cpu &), entries_made(ps2::Cpu &), unknown_mode(ps2::Cpu &);
+}
+
+// The tables of people of the battle that runs (dw4ce.cpp)
+constexpr std::uint32_t kNobody = 255, kNumbers = 512;
+std::uint32_t members();                           // the first member record
+std::uint32_t people();                            // how many characters there can be, horses not counted
+std::uint32_t character_of(std::uint32_t member);  // the number of a member's character; kNobody: not a member
+std::uint32_t people_room(bool two_players, bool both_sides);  // how many may be on the field, of one side or of both
+std::uint32_t player_input(ps2::Cpu &);            // a hook: a player in control
+
+// How often the game itself has moved on while somebody was in control, and the frame it did so last
+void game_moves(std::uint64_t &moves, std::uint64_t &last);
+std::vector<std::pair<std::uint32_t, double>> thread_times();  // the processor time of every thread of this program so far, in ms
+
+// The log of how the battles went (dw4ce_playlog.cpp)
+namespace playlog {
+void start(const std::string &folder);  // empty: only when DW4_PLAY_LOG asks for it
+void battle_made();
+void program(const char *name);  // another program was started
+void forget();  // after a state was loaded
+void every_frame();
+void marked(const std::string &folder, bool hanging);  // a problem report is being written into this folder
+}
+
+// People close to the camera are cut away where the original does (dw4ce_near.cpp)
+namespace near_people {
+std::uint32_t program_started(ps2::Cpu &);
+}
+
+// Soldiers far away (dw4ce_far.cpp)
+namespace far_people {
+void forget();  // after a state was loaded
+void report();  // for DW4_COUNT
+std::uint32_t new_turn(ps2::Cpu &), pose_wanted(ps2::Cpu &), pose_next(ps2::Cpu &);
+}
+
+// Fewer triangles for people far away (dw4ce_models.cpp)
+namespace far_models {
+void forget();       // a battle begins or a state was loaded
+void every_frame();
+void view_begins(std::uint32_t view);
+void report();       // for DW4_COUNT
+std::uint32_t model_drawn(ps2::Cpu &);
+}
+
+// People behind walls (dw4ce_hidden.cpp)
+namespace hidden {
+void forget();  // after a state was loaded
+void look();    // once per frame: who is hidden
+void report();  // for DW4_COUNT
+void totals(std::uint64_t &drawn, std::uint64_t &left_out);  // models since the start
+bool from_everyone(std::uint32_t record);  // the person of a drawing record is hidden in every view he is in
+std::uint32_t people_begin(ps2::Cpu &), person_listed(ps2::Cpu &);
+}
+
+// Which squads are on the field, and where their people appear (dw4ce_squads.cpp)
+namespace squads {
+void forget();  // after a state was loaded
+std::uint32_t kept(ps2::Cpu &), wanted(ps2::Cpu &), wanted_again(ps2::Cpu &), placed(ps2::Cpu &), made(ps2::Cpu &);
+}
+
+// Every officer as a playable character (dw4ce_officers.cpp)
+namespace officers {
+constexpr std::uint32_t kEach = 0x100;                     // on the character select screen: this and the number of an officer's record is that officer
+std::uint32_t kingdom(std::uint32_t record);               // 0 Wei, 1 Wu, 2 Shu, 3 others, 4 nobody to play
+constexpr std::uint32_t kNoForce = 9;
+std::uint32_t force(std::uint32_t record);                 // 0 to 2 as above, 3 Dong Zhuo, 4 Lu Bu, 5 Yuan Shao, 6 Yellow Turbans, 7 Nanman, 8 none of these, kNoForce nobody to play
+void choose(std::uint32_t player, std::uint32_t record);  // 47 for the first player and 48 for the second mean this officer from now on
+std::uint32_t chosen_by(std::uint32_t player);
+std::uint32_t record_wanted(ps2::Cpu &), gained_wanted(ps2::Cpu &), edited_wanted(ps2::Cpu &), force_wanted(ps2::Cpu &), valid_battle(ps2::Cpu &), valid_mode(ps2::Cpu &),
+    valid_1f80(ps2::Cpu &), valid_2493(ps2::Cpu &), valid_2cf3(ps2::Cpu &), valid_2eb5(ps2::Cpu &), valid_portrait(ps2::Cpu &), painting_wanted(ps2::Cpu &),
+    rank_entered(ps2::Cpu &), rank_asked(ps2::Cpu &), rankings_sheet(ps2::Cpu &), challenge_results(ps2::Cpu &), versus_painting(ps2::Cpu &), versus_name(ps2::Cpu &), painting_loaded(ps2::Cpu &), xtreme_new(ps2::Cpu &), xtreme_table(ps2::Cpu &), xtreme_of(ps2::Cpu &), xtreme_player(ps2::Cpu &), xtreme_start(ps2::Cpu &),
+    valid_results(ps2::Cpu &), player_set(ps2::Cpu &), place_wanted(ps2::Cpu &), place_aside(ps2::Cpu &),
+    players_back(ps2::Cpu &), continue_first(ps2::Cpu &), continue_second(ps2::Cpu &), continue_shows(ps2::Cpu &), voice_head(ps2::Cpu &), voice_sound(ps2::Cpu &), duel_line(ps2::Cpu &), own_line(ps2::Cpu &), own_line_said(ps2::Cpu &), cry(ps2::Cpu &), begins_new(ps2::Cpu &), from_card(ps2::Cpu &), to_card(ps2::Cpu &);
+// what they have from Empires: moves and voices (dw4ce_officer_moves.cpp)
+bool begins_with(std::uint32_t name, std::uint8_t (&values)[4]);  // life, Musou, attack and defence; false: Empires does not have him
+bool own_cries(std::uint32_t voice), cries_loaded(std::uint32_t voice);
+std::uint32_t cries_description(ps2::Cpu &, std::uint32_t voice), cries_sound(ps2::Cpu &, std::uint32_t voice), line_sound(ps2::Cpu &, std::uint32_t number);
+void battle_begins();
+void battle_goes_on(ps2::Cpu &);  // each time the game moves on, while a player is in control
+std::uint32_t moves_wanted(ps2::Cpu &), rank_of(ps2::Cpu &), file_wanted(ps2::Cpu &), file_freed(ps2::Cpu &), speaks(ps2::Cpu &), line_next(ps2::Cpu &), line_text(ps2::Cpu &), event_next(ps2::Cpu &);
+// the pictures of them where the game has some of its 42 only (dw4ce_officer_painting.cpp, dw4ce_officer_names.cpp)
+constexpr std::uint32_t kRankPlaces = 50;                       // five rankings of ten
+bool officer(std::uint32_t number);                             // 47 or 48
+std::uint32_t record_of_player(std::uint32_t number), name_of(std::uint32_t record), portrait_of(std::uint32_t record);
+std::uint32_t rank_record(std::uint32_t place);                 // which officer is at this place
+void set_rank_record(std::uint32_t place, std::uint32_t record);
+void draw_versus_name(std::uint32_t number, std::uint32_t pixels);
+void draw_eyes(std::uint32_t portrait, std::uint32_t strip, std::uint32_t palette);
+// the list of them on the character select screen (dw4ce_officer_list.cpp)
+std::uint32_t select_begins(ps2::Cpu &), lists_made(ps2::Cpu &), select_input(ps2::Cpu &), figure_wanted(ps2::Cpu &), figure_ordered(ps2::Cpu &), figure_waits(ps2::Cpu &),
+    page_input(ps2::Cpu &), choice_made(ps2::Cpu &), stays_dark(ps2::Cpu &), figure_parts(ps2::Cpu &), figure_parts_gone(ps2::Cpu &), help_line(ps2::Cpu &), figures_drawn(ps2::Cpu &);
+}
+
+// Large squads (dw4ce_crowd.cpp)
+namespace crowd {
+void every_frame();
+bool snapshot(std::vector<std::uint32_t> &out);  // everybody at this moment, for native/tools/crowd.py
+std::string morale_report();                      // each commander's morale and how many have fallen, for the logs
+std::uint32_t sound_at(ps2::Cpu &), sound(ps2::Cpu &), sounds_sent(ps2::Cpu &), noise(ps2::Cpu &), push_all(ps2::Cpu &), push_one(ps2::Cpu &), push_pair(ps2::Cpu &),
+    morale_changes(ps2::Cpu &), target_kept(ps2::Cpu &), target_new(ps2::Cpu &), player_near(ps2::Cpu &), circle_starts(ps2::Cpu &), circle_goes_on(ps2::Cpu &), strike(ps2::Cpu &), contact_soldier(ps2::Cpu &), contact_other(ps2::Cpu &), contact_line(ps2::Cpu &);
+}
+
+}

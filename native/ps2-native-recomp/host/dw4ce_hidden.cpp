@@ -1,0 +1,313 @@
+// Dynasty Warriors 4 Complete Edition: people behind walls and gates are not drawn (see dw4ce.cpp for how hooks work).
+//
+// The game draws everybody in front of the camera, also those a wall hides completely. With the original 24 soldiers that hardly matters; with
+// hundreds, a whole army behind a closed gate costs as much as one in the open. Here the picture itself tells who can be seen: once the level is
+// drawn and before any person is, the graphics card takes down how deep each small block of the picture is (ps2/depth_view.hpp). It arrives a few
+// frames later. A man whose whole body lies behind the deepest point of every block he would cover, seen from where the camera stood then, is hidden.
+//
+// The camera moves on in those few frames, so the blocks beside him must hide him too, as far as the lines of sight from its new place reach past the
+// nearest wall there. In doubt a man is drawn. To disappear he must have been hidden for several frames; one doubtful frame brings him back.
+//
+// Only what is drawn changes: he walks and fights as before. His pose is worked out less often as well (dw4ce_far.cpp).
+//
+// Tests: DW4_HIDE=0 switches it off, DW4_HIDE=2 draws the hidden ones all the same (the picture must not change); DW4_COUNT prints how many are hidden; DW4_HIDE_SHOT=<name> writes the depth blocks
+// and the boxes of the people to <name><number>.ppm at every 50th picture.
+
+#include "dw4ce.hpp"
+#include "dw4ce_addresses.hpp"
+
+#include "ps2/depth_view.hpp"
+#include "ps2/generated.hpp"
+#include "ps2/memory.hpp"
+
+#include <algorithm>
+#include <array>
+#include <bit>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <vector>
+
+namespace dw4ce::hidden {
+
+using namespace ps2;
+
+namespace {
+
+constexpr std::uint32_t kParity = 0x70003FF0;
+constexpr std::size_t kMost = 512;
+constexpr std::uint32_t kPatience = 6;           // frames somebody must have been hidden before he is left out
+constexpr std::uint64_t kStale = 15;             // frames after which a depth view says nothing any more
+
+struct Vec { float x, y, z; };
+struct Matrix { float m[4][4]; };
+struct Camera {
+    std::uint64_t id = 0;
+    bool fine = false;
+    Matrix to{};
+    Vec at{};
+    float scale_x = 0, scale_y = 0;  // pixels for one unit at distance one
+    float z_far = 0, z_near = 0;     // depth value = z_far + z_near / distance
+};
+struct View {
+    std::array<Camera, 32> cameras;  // by id / 4
+    Camera last, before;
+    DepthView depth;
+    std::array<std::uint8_t, kMost> frames{};  // for how long each drawing record has been hidden
+};
+std::array<View, 3> g_views;
+std::uint64_t g_turn = 32;  // counts drawn pictures
+std::uint32_t g_drawing = 9;  // the view whose people are being drawn
+std::uint32_t g_drawn = 0, g_left_out = 0;
+std::uint64_t g_all_drawn = 0, g_all_left_out = 0;  // up to the last report
+
+int mode() {
+    static const int m = [] { const char *e = std::getenv("DW4_HIDE"); return e ? std::atoi(e) : 1; }();
+    return m;
+}
+
+bool on() {
+    const Settings &s = settings();
+    return mode() != 0 && (s.troops > 24 || s.troop_view > 1);
+}
+
+float ldf(std::uint32_t a) { return std::bit_cast<float>(ld32(a)); }
+
+// Where the camera of a matrix stands: the point whose x, y and distance all come out as zero
+Camera camera_of(std::uint32_t at, std::uint64_t id) {
+    Camera c;
+    c.id = id;
+    std::memcpy(&c.to, g_ram + at, sizeof c.to);
+    const auto &m = c.to.m;
+    const float a[3][3] = {{m[0][0], m[1][0], m[2][0]}, {m[0][1], m[1][1], m[2][1]}, {m[0][3], m[1][3], m[2][3]}}, b[3] = {-m[3][0], -m[3][1], -m[3][3]};
+    const auto minor = [&](const float (&p)[3], const float (&q)[3], int i, int j) { return static_cast<double>(p[i]) * q[j] - static_cast<double>(p[j]) * q[i]; };
+    const double det = a[0][0] * minor(a[1], a[2], 1, 2) - a[0][1] * minor(a[1], a[2], 0, 2) + a[0][2] * minor(a[1], a[2], 0, 1);
+    if (!std::isfinite(det) || std::fabs(det) < 1e-6) return c;
+    double r[3];
+    for (int k = 0; k < 3; ++k) {
+        float t[3][3];
+        std::memcpy(t, a, sizeof t);
+        for (int i = 0; i < 3; ++i) t[i][k] = b[i];
+        r[k] = (t[0][0] * minor(t[1], t[2], 1, 2) - t[0][1] * minor(t[1], t[2], 0, 2) + t[0][2] * minor(t[1], t[2], 0, 1)) / det;
+    }
+    c.at = {static_cast<float>(r[0]), static_cast<float>(r[1]), static_cast<float>(r[2])};
+    // the columns are (middle of the picture * direction + scale * sideways), so what is left without the part along the direction is the scale
+    const float w2 = m[0][3] * m[0][3] + m[1][3] * m[1][3] + m[2][3] * m[2][3];
+    if (w2 < 1e-6f) return c;
+    const auto scale = [&](int k) {
+        const float along = (m[0][k] * m[0][3] + m[1][k] * m[1][3] + m[2][k] * m[2][3]) / w2;
+        float s = 0;
+        for (int i = 0; i < 3; ++i) s += (m[i][k] - along * m[i][3]) * (m[i][k] - along * m[i][3]);
+        return std::sqrt(s);
+    };
+    c.scale_x = scale(0), c.scale_y = scale(1);
+    c.z_far = (m[0][2] * m[0][3] + m[1][2] * m[1][3] + m[2][2] * m[2][3]) / w2;
+    c.z_near = static_cast<float>(r[0] * m[0][2] + r[1] * m[1][2] + r[2] * m[2][2] + m[3][2]);
+    c.fine = std::isfinite(c.at.x + c.at.y + c.at.z + c.scale_x + c.scale_y + c.z_far) && c.z_near > 0;
+    return c;
+}
+
+float apart(const Vec &a, const Vec &b) { return std::sqrt((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y) + (a.z - b.z) * (a.z - b.z)); }
+
+enum Seen { kHidden, kOpen, kOutside, kClose };
+struct Box { float x0, y0, x1, y1; };
+
+// Whether a box around p is behind the walls of a depth view, for a camera that stands at `eye` by now; still: it has neither moved nor turned
+Seen behind(const DepthView &d, const Camera &c, const Vec &p, float wide, float low, float high, const Vec &eye, float moved, bool still, Box &box) {
+    const auto &m = c.to.m;
+    const auto row = [&](const Vec &v, int k) { return v.x * m[0][k] + v.y * m[1][k] + v.z * m[2][k] + m[3][k]; };
+    Vec corners[8];
+    float away[8], x0 = 1e9f, x1 = -1e9f, y0 = 1e9f, y1 = -1e9f, z = 0;
+    const auto cover = [&](const Vec &v, float distance, float more_x, float more_y) {  // the box in the picture grows by a point
+        const float sx = row(v, 0) / distance - d.offset_x - static_cast<float>(d.x0), sy = row(v, 1) / distance - d.offset_y - static_cast<float>(d.y0);
+        x0 = std::min(x0, sx - more_x), x1 = std::max(x1, sx + more_x), y0 = std::min(y0, sy - more_y), y1 = std::max(y1, sy + more_y);
+    };
+    for (int i = 0; i < 8; ++i) {
+        corners[i] = {p.x + (i & 1 ? wide : -wide), p.y + (i & 2 ? high : low), p.z + (i & 4 ? wide : -wide)};
+        away[i] = row(corners[i], 3);
+        if (away[i] < 100.0f) return kClose;
+        cover(corners[i], away[i], 1, 1);
+        z = std::max(z, c.z_far + c.z_near / away[i]);
+    }
+    const float limit = z + 1.0f + z * 0.004f;  // a bit nearer than his nearest corner
+    const float width = static_cast<float>(d.x1 - d.x0 + 1), height = static_cast<float>(d.y1 - d.y0 + 1), ahead = row(eye, 3);
+    std::uint32_t nearest = 0;
+    for (int round = 0; round < 5; ++round) {
+        box = {x0, y0, x1, y1};
+        if (x1 < 0 || y1 < 0 || x0 >= width || y0 >= height) return kOutside;
+        if (!still && (x0 < 0 || y0 < 0 || x1 >= width || y1 >= height)) return kOutside;  // nothing is known about what lay outside the picture
+        const int c0 = static_cast<int>(std::max(x0, 0.0f)) / 8, c1 = std::min(static_cast<int>(x1) / 8, d.columns - 1);
+        const int r0 = static_cast<int>(std::max(y0, 0.0f)) / 4, r1 = std::min(static_cast<int>(y1) / 4, d.rows - 1);
+        const std::uint32_t before = nearest;
+        for (int r = r0; r <= r1; ++r)
+            for (int k = c0; k <= c1; ++k) {
+                const std::size_t i = static_cast<std::size_t>(r) * d.columns + k;
+                if (static_cast<float>(d.deepest[i]) <= limit) return kOpen;
+                nearest = std::max(nearest, d.nearest[i]);
+            }
+        if (still || nearest == before) return kHidden;
+        // The camera looks past the walls from another place now. The lines of sight from there to him, followed back from where he is to the nearest
+        // wall found so far, cover more of the old picture; the walls found in there may be nearer still, hence the rounds.
+        const float wall = c.z_near / std::max(static_cast<float>(nearest) - c.z_far, 1.0f), unsure = (3.0f + moved * 0.1f) / wall;
+        if (wall <= ahead + 20.0f) return kClose;
+        for (int i = 0; i < 8; ++i) {
+            const float s = std::min((wall - ahead) / (away[i] - ahead), 1.0f);
+            const Vec q{eye.x + (corners[i].x - eye.x) * s, eye.y + (corners[i].y - eye.y) * s, eye.z + (corners[i].z - eye.z) * s};
+            cover(q, row(q, 3), 1 + unsure * c.scale_x, 1 + unsure * c.scale_y);
+        }
+    }
+    return kOpen;
+}
+
+// The depth blocks of a view, eight picture dots each, with the boxes of the people: green hidden, red in the open, blue not all in the old picture
+struct Shot {
+    const char *name = std::getenv("DW4_HIDE_SHOT");
+    bool now = false;
+    int width = 0, height = 0;
+    std::vector<std::uint8_t> dots;
+    void begin(const DepthView &d, std::uint64_t turn) {
+        now = name && turn % 50 == 0;
+        if (!now) return;
+        width = d.columns * 8, height = d.rows * 8;
+        dots.assign(static_cast<std::size_t>(width) * height * 3, 0);
+        for (int y = 0; y < height; ++y)
+            for (int x = 0; x < width; ++x)
+                for (int k = 0; k < 3; ++k) dots[(static_cast<std::size_t>(y) * width + x) * 3 + k] =
+                    static_cast<std::uint8_t>(std::min(255.0, 12.0 * std::log2(1.0 + d.deepest[static_cast<std::size_t>(y / 8) * d.columns + x / 8])));
+    }
+    void dot(int x, int y, Seen seen) {
+        if (x < 0 || y < 0 || x >= width || y >= height) return;
+        std::uint8_t *p = &dots[(static_cast<std::size_t>(y) * width + x) * 3];
+        p[0] = seen == kOpen ? 255 : 0, p[1] = seen == kHidden ? 255 : 0, p[2] = seen == kOutside || seen == kClose ? 255 : 0;
+    }
+    void add(const Box &b, Seen seen) {
+        if (!now || seen == kClose) return;
+        const int x0 = static_cast<int>(b.x0), x1 = static_cast<int>(b.x1), y0 = static_cast<int>(b.y0 * 2), y1 = static_cast<int>(b.y1 * 2);
+        for (int x = std::max(x0, 0); x <= std::min(x1, width); ++x) dot(x, y0, seen), dot(x, y1, seen);
+        for (int y = std::max(y0, 0); y <= std::min(y1, height); ++y) dot(x0, y, seen), dot(x1, y, seen);
+    }
+    void end(std::uint64_t turn) {
+        if (!now) return;
+        char path[512];
+        std::snprintf(path, sizeof path, "%s%llu.ppm", name, static_cast<unsigned long long>(turn));
+        if (std::FILE *f = std::fopen(path, "wb")) {
+            std::fprintf(f, "P6\n%d %d\n255\n", width, height);
+            std::fwrite(dots.data(), 1, dots.size(), f);
+            std::fclose(f);
+        }
+    }
+} g_shot;
+
+}  // namespace
+
+void forget() {
+    for (View &v : g_views) {
+        v.frames.fill(0);
+        v.last.fine = v.before.fine = false;
+        for (Camera &c : v.cameras) c.fine = false;
+    }
+}
+
+// Who is hidden, for all views; once per frame, before the poses are worked out
+void look() {
+    const bool wanted = on();
+    for (View &v : g_views) {
+        const unsigned view = static_cast<unsigned>(&v - g_views.data());
+        if (!wanted) {
+            v.frames.fill(0);
+            continue;
+        }
+        depth_view(view, v.depth);
+        const Camera &c = v.cameras[(v.depth.id / 4) % v.cameras.size()];
+        const bool usable = v.depth.id && c.fine && c.id == v.depth.id && v.last.fine && v.last.id / 4 + 2 >= g_turn && v.depth.id / 4 + kStale >= g_turn;
+        if (!usable) {
+            v.frames.fill(0);
+            continue;
+        }
+        // where the camera is expected now, a frame after the last one drawn
+        const Vec step = v.before.fine ? Vec{v.last.at.x - v.before.at.x, v.last.at.y - v.before.at.y, v.last.at.z - v.before.at.z} : Vec{0, 0, 0};
+        const Vec now{v.last.at.x + step.x, v.last.at.y + step.y, v.last.at.z + step.z};
+        const float moved = apart(now, c.at);
+        const bool still = std::memcmp(&v.last.to, &c.to, sizeof c.to) == 0 && std::memcmp(&v.before.to, &c.to, sizeof c.to) == 0;
+        if (moved > 600.0f) {
+            v.frames.fill(0);
+            continue;
+        }
+        const std::uint32_t people = ld32(here().characters), records = drawing_records();
+        if (view < 2) g_shot.begin(v.depth, g_turn);
+        for (std::uint32_t i = 0; i < kMost; ++i) {
+            const std::uint32_t record = records + i * kDrawingSize, owner = ld32(record + 0x28), kind = ld8(record + 0x2F);
+            std::uint8_t &frames = v.frames[i];
+            if (owner == kNobody || owner < 2 || owner >= 1024 || kind > 1 || !ld32(record + (view == 2 ? 4 : 0))) {
+                frames = 0;
+                continue;
+            }
+            const std::uint32_t man = people + owner * here().character_size;
+            const Vec p{ldf(man), ldf(man + 4), ldf(man + 8)};
+            Box box{};
+            const Seen seen = kind == 0 ? behind(v.depth, c, p, 110, -60, 260, now, moved, still, box) : behind(v.depth, c, p, 200, -60, 300, now, moved, still, box);
+            if (view < 2) g_shot.add(box, seen);
+            frames = seen == kHidden ? static_cast<std::uint8_t>(std::min(frames + 1, 250)) : 0;
+        }
+        if (view < 2) g_shot.end(g_turn);
+    }
+}
+
+bool from_everyone(std::uint32_t record) {
+    const std::uint32_t i = (record - drawing_records()) / kDrawingSize;
+    if (i >= kMost) return false;
+    const bool first = ld32(record) != 0, second = ld32(record + 4) != 0;
+    if (!first && !second) return false;
+    // one player: view 0; two: views 1 and 2
+    if (first && g_views[0].frames[i] < kPatience && g_views[1].frames[i] < kPatience) return false;
+    return !second || g_views[2].frames[i] >= kPatience;
+}
+
+// The people of a view (a0) are about to be drawn; the level is
+std::uint32_t people_begin(Cpu &c) {
+    const std::uint32_t view = c.r[4].w[0];
+    far_models::view_begins(view);
+    g_drawing = 9;
+    if (view > 2 || !on()) return 0;
+    g_drawing = view;
+    if (view < 2) ++g_turn;
+    View &v = g_views[view];
+    v.before = v.last;
+    v.last = camera_of(here().view_matrix + view * 0x40, g_turn * 4 + view);
+    v.cameras[g_turn % v.cameras.size()] = v.last;
+    if (!v.last.fine) return 0;
+    // The write to our register goes into the drawing list: ends what is open there, then one tag with a FLUSH and a DIRECT of two quadwords
+    const std::uint32_t pk = here().packet + (ld32(kParity) & 1u) * 0x20;
+    std::uint32_t at = ld32(pk);
+    while (at & 0xCu) st32(at, 0), at += 4;
+    if (const std::uint32_t tag = ld32(pk + 8)) st32(tag, ld32(tag) + ((at - tag) >> 4) - 1);
+    st32(at, 0x10000002u), st32(at + 4, 0), st32(at + 8, 0x11000000u), st32(at + 12, 0x50000002u);
+    st64(at + 16, 0x1000000000008001ull), st64(at + 24, 0xEull);
+    st64(at + 32, v.last.id), st64(at + 40, kDepthViewRegister);
+    st32(pk, at + 48), st32(pk + 8, 0);
+    return 0;
+}
+
+// A model (s4, in Empires s3) is about to be put on the list of those to draw
+std::uint32_t person_listed(Cpu &c) {
+    if (g_drawing > 2) return 0;
+    const std::uint32_t place = c.r[here().listed_place].w[0], kind = ld8(place + 0x39C);
+    if (kind > 1) return 0;
+    const std::uint32_t man = ld32(here().characters) + static_cast<std::uint32_t>(static_cast<std::int16_t>(ld16(place + 0x398))) * here().character_size;
+    const std::uint32_t i = ld8_wide(man + 0x196);
+    if (i >= kMost || g_views[g_drawing].frames[i] < kPatience) return ++g_drawn, 0;
+    ++g_left_out;
+    return mode() == 2 ? 0 : here().person_left_out;
+}
+
+void totals(std::uint64_t &drawn, std::uint64_t &left_out) { drawn = g_all_drawn + g_drawn, left_out = g_all_left_out + g_left_out; }
+
+void report() {
+    std::fprintf(stderr, "[hidden] models drawn %u, left out behind walls %u; newest depth view %llu frames old\n", g_drawn, g_left_out,
+                 static_cast<unsigned long long>(g_turn - std::max({g_views[0].depth.id, g_views[1].depth.id, g_views[2].depth.id}) / 4));
+    g_all_drawn += g_drawn, g_all_left_out += g_left_out;
+    g_drawn = g_left_out = 0;
+}
+
+}  // namespace dw4ce::hidden

@@ -1,0 +1,74 @@
+# Dynasty Warriors 4 Complete Edition
+
+![The launcher](native/launcher/art/launcher.png)
+
+Dynasty Warriors 4, Xtreme Legends and Empires in one native Windows game. No emulator: the games' own code is translated to C++ on
+your PC and compiled there, from your own discs.
+
+**No part of the games is in here.** You need your own copies of Dynasty Warriors 4 and Dynasty Warriors 4: Xtreme Legends (USA) as
+`.iso` files. Dynasty Warriors 4: Empires (USA) is optional and adds Empire Mode.
+
+## How to install
+
+### [Download DW4-Complete-Edition.zip](../../releases/latest/download/DW4-Complete-Edition.zip) (about 95 MB)
+
+That one file is all there is to download. Everything the setup needs is in it; it does not use the internet.
+
+1. Unpack the zip into a folder of its own (right-click it, **Extract All**).
+2. Double-click **Dynasty Warriors 4 Complete Edition**. If Windows asks because the file is from the internet: *Run*, or *More info* and
+   *Run anyway*.
+3. Drop your `.iso` files, or the folder they are in, onto the window.
+4. Press **Set up the game**. Your PC makes the game from your discs. That takes about 1 to 10 minutes and is needed only once.
+5. Press **Play**.
+
+Nothing is installed into Windows and no administrator rights are needed. To remove everything, delete the folder (your saves are in
+`native\saves`). For an update, unpack the new zip over the old folder and press **Discs**, then **Update the game**; your saves stay.
+
+(The green **Code** button gives you only the source code, not the game.)
+
+**What you need:** Windows 10 or 11 (64-bit), a processor with AVX2 (Intel since 2013, AMD since 2015, but not every Pentium and Celeron),
+a graphics card with Direct3D 12 or Vulkan, 8 GB of memory, 2 GB of free space besides the discs. Other versions of the discs (European, Japanese) do not work, and neither do packed images (`.chd`, `.zip`).
+
+## What is new
+
+With everything at its default the game plays as it did on the PlayStation 2. The rest is up to you, in the game's own option menus:
+
+- **One game:** all modes of the three games from one main menu, with one memory card. No disc swapping, no "load original".
+- **Bigger battles:** up to 384 soldiers on screen, squads of up to 20, and whole armies that join the fight at once.
+- **Picture:** true 16:9, a field of view up to 90 degrees, a higher camera, more view distance, sharper resolution.
+- **Additional Officers:** the generic officers of every kingdom are playable, with the moves and lines Empires has for them.
+- **Sound:** many more sounds at once, so big fights do not cut each other off.
+- **ORIGINAL GAME:** one switch that turns all of this off.
+
+## Keys
+
+A game controller works at once. On the keyboard: **W A S D** moves, the arrow keys are the D-pad, **I J K L** is the right stick, the
+mouse buttons, **Space**, **E**, **Q**, **R**, **F** and **Shift** are the buttons, **Esc** is Start.
+
+**F1** quick menu (keys, resolution, picture) · **F5** quick save · **F8** quick load · **F11** full screen
+
+## When something goes wrong
+
+- **The setup stops:** press **Try again**; what is done already is kept. **Open the log** shows what happened.
+- **"This copy was changed":** the image was patched before. An unchanged copy of the disc is needed.
+- **The game does not start:** update the driver of your graphics card.
+- **Windows blocks it and offers no *Run anyway*:** that is Smart App Control of Windows 11, which refuses every program without a paid
+  signature, so also the one your PC has just made.
+- **It is slow with the biggest armies:** lower *Soldiers* on the GRAPHICS page, or raise *CPU power* there.
+
+This is young software that has been played on few PCs so far. Reports of what works and what does not are welcome.
+
+## For the curious
+
+`native/setup.py` makes the game: it reads the discs (`discs.py`), prepares the programs (`game.py`, `mods/`), translates them to C++ and
+compiles that with the small compiler in the zip. `native/ps2-native-recomp` is the recompiler and the runtime, with our own code in
+`host/dw4ce*.cpp`. The zip has the runtime compiled already; to build all of it from this source, install Git for Windows, CMake, Ninja,
+Python and [llvm-mingw](https://github.com/mstorsjo/llvm-mingw), put them on the `PATH` in a file `native/local.sh`, and run
+`bash native/setup.sh "D:/My discs"` in Git Bash.
+
+## Credits and licence
+
+See [CREDITS.md](CREDITS.md). MIT, see [LICENSE](LICENSE).
+
+A fan project, not connected with or endorsed by KOEI TECMO or Sony. Dynasty Warriors is a trademark of KOEI TECMO; PlayStation is a
+trademark of Sony Interactive Entertainment. Please buy the games.

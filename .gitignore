@@ -1,0 +1,20 @@
+# What is made on your PC from your discs. None of it may be shared.
+/extracted/
+*.iso
+*.bin
+*.elf
+*.exe
+*.dll
+*.ps2
+*.state
+*.log
+*.err
+/native/discs.txt
+/native/local.sh
+/native/saves/
+/native/ps2-native-recomp/build/
+/native/ps2-native-recomp/games/
+/native/ps2-native-recomp/generated/
+/native/ps2-native-recomp/third_party/
+/native/ps2-native-recomp/tools/portable/
+__pycache__/

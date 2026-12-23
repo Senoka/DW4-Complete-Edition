@@ -1,0 +1,98 @@
+#pragma once
+
+#include "dw4ce.hpp"
+
+#include "ps2/memory.hpp"
+
+#include <cstdint>
+
+// Dynasty Warriors 4 Complete Edition: where the program that runs has its things.
+//
+// Xtreme Legends (with the original game inside) and Empires come from the same source, compiled at different times: the same routines and records
+// at other addresses, some with other registers. The code for battles (dw4ce_crowd, _squads, _far, _hidden, _models, _playlog) asks here().
+// dw4ce_addresses.cpp has the table for Xtreme Legends and dw4ce_empires_addresses.cpp the one for Empires; what a hook goes on from stands there in
+// ENTER(...), which native/port.sh reads for each program from its own files.
+namespace dw4ce {
+
+struct Addresses {
+    // records
+    std::uint32_t characters;         // the pointer to their table; the word behind it is how many there are, horses included
+    std::uint32_t character_size, member_size;
+    std::uint32_t squads;             // 0x68 bytes each
+    std::uint32_t free_members;       // the head of the list of member records nobody has
+    std::uint32_t players;            // the member records of the one or two players
+    std::uint32_t flags;              // what kind of battle; kTwoPlayers
+    std::uint32_t cells;              // the pieces of the level, 32 by 32 pointers
+    std::uint32_t models, models_at;  // the records of what is drawn: their address, or where that is written
+    // the picture
+    std::uint32_t view_matrix;        // world to picture, 0x40 bytes per view: 0 one player, 1 and 2 the halves of two players
+    std::uint32_t views, matrices;    // the records of the views, 0x100 bytes each, and all their matrices, 0x180 bytes of each kind
+    std::uint32_t ahead_x, ahead_z;   // the way the first camera looks
+    std::uint32_t view_far;           // how far one sees in each view, 36 bytes apart
+    std::uint32_t packet;             // the drawing list being made, 0x20 bytes for each of two frames
+    // routines of the game
+    std::uint32_t goal_of;            // (member): where he belongs in his squad's formation
+    std::uint32_t ground_at;          // (x, high up, z): the ground below
+    std::uint32_t put_at;             // (member, x z)
+    std::uint32_t wall_between;       // (x, z, x, z)
+    std::uint32_t sight;              // (view, from, to, where, which way it faces): whether something of the level is between; the last four are places in memory
+    std::uint32_t view_turned;        // (view's record): the way it looks, worked out from its angles
+    std::uint32_t stop_feet;          // (member, 0, 0.0, 0.0)
+    std::uint32_t look_at_target;     // (member): is the one he goes for still the one to fight?
+    // squads
+    std::uint32_t squad_goes, squad_stays, squad_asked, squad_asked_again;
+    int placed_member;                // a register
+    // who fights whom
+    // Every kind of soldier has a routine of its own: men on foot, officers, spearmen who fight in a line, officers on horses, archers
+    std::uint32_t looks_back[5];      // where such a routine's look at the one he goes for is called from
+    std::uint32_t wants_back[5];      // and the search for a new one: the same without the archers, and last by that look itself
+    std::uint32_t target_found;
+    std::uint32_t player_asked[2][2];  // the routines whose question about a player near by counts: from, to
+    std::uint32_t circle_done;
+    std::uint32_t strikes[2];         // the routine that lets a soldier strike: from, to
+    std::uint32_t soldier_fights, other_fights, line_fights;
+    std::uint32_t state_go_in;        // a soldier's state while he goes up to his enemy to strike
+    std::uint32_t squad_kinds, squad_plans;               // for each side: which plan each squad is made by, and the plans (12 bytes, +6 the people)
+    std::uint32_t morale, morale_side, morale_commander;  // 1 to 899 for each commander; how far apart the sides and the commanders are
+    int other_member;                 // a register
+    // room between people
+    std::uint32_t next_body, next_pair;
+    int body_kind;                    // a register
+    // sound
+    std::uint32_t sound_back[2];      // where a sound with a place in the battle is played from
+    std::uint32_t sound_play[2];      // and the routine that plays it; 0: it goes into the queue below
+    std::uint32_t sound_queue, sound_queued, sound_ready;
+    std::uint32_t crowd_noise;
+    // drawing
+    std::uint32_t pose_half, pose_done;
+    int pose_record, pose_owner, pose_man;  // registers
+    std::uint32_t person_left_out;
+    int listed_place;                 // a register
+    // the log
+    std::uint32_t stage, names;       // 0: not known
+};
+
+extern const Addresses kXlAddresses;
+namespace empires {
+extern const Addresses kAddresses;
+}
+
+extern const Addresses *g_here;  // dw4ce.cpp sets it when a program starts
+inline const Addresses &here() { return *g_here; }
+
+constexpr std::uint32_t kTwoPlayers = 0x100;
+constexpr std::uint32_t kSquadSize = 0x68, kSquadCount = 510;  // in both games: 0xCF30 bytes, 255 squads a side; in Empires the garrisons come late, from 355
+constexpr std::uint32_t kGarrisons = 355;  // in Empires: from here on the guards of the bases
+constexpr std::uint32_t kDrawingSize = 0x40;  // of a record of what is drawn
+
+inline std::uint32_t character(std::uint32_t number) { return ps2::ld32(here().characters) + number * here().character_size; }
+inline std::uint32_t member_record(std::uint32_t number) { return members() + number * here().member_size; }
+inline std::uint32_t drawing_records() { return here().models ? here().models : ps2::ld32(here().models_at); }
+inline bool two_players() { return ps2::ld32(here().flags) & kTwoPlayers; }
+inline bool is_squad(std::uint32_t squad) { return squad >= here().squads && squad < here().squads + kSquadCount * kSquadSize; }
+
+// What a member is doing: the low six bits of a byte. Xtreme Legends has nothing in the other two.
+inline std::uint32_t state_of(std::uint32_t member) { return ps2::ld8(member + 8) & 0x3Fu; }
+inline void set_state(std::uint32_t member, std::uint32_t state) { ps2::st8(member + 8, static_cast<std::uint8_t>((ps2::ld8(member + 8) & 0xC0u) | state)); }
+
+}  // namespace dw4ce
