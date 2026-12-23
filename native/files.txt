@@ -1,4 +1,5 @@
 .gitattributes
+.github/ISSUE_TEMPLATE/report.yml
 .gitignore
 CREDITS.md
 Dynasty Warriors 4 Complete Edition.cmd

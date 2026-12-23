@@ -56,7 +56,8 @@ mouse buttons, **Space**, **E**, **Q**, **R**, **F** and **Shift** are the butto
   signature, so also the one your PC has just made.
 - **It is slow with the biggest armies:** lower *Soldiers* on the GRAPHICS page, or raise *CPU power* there.
 
-This is young software that has been played on few PCs so far. Reports of what works and what does not are welcome.
+Still wrong? [Tell us here](../../issues/new/choose); the form asks for what is needed. This is young software that has been played on few
+PCs so far, so "everything works" is worth a report too, above all with AMD or Intel graphics.
 
 ## For the curious
 
