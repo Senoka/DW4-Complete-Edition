@@ -60,6 +60,9 @@ native/ps2-native-recomp/host/dw4ce.hpp
 native/ps2-native-recomp/host/dw4ce_addresses.cpp
 native/ps2-native-recomp/host/dw4ce_addresses.hpp
 native/ps2-native-recomp/host/dw4ce_camera.cpp
+native/ps2-native-recomp/host/dw4ce_card.cpp
+native/ps2-native-recomp/host/dw4ce_crew.cpp
+native/ps2-native-recomp/host/dw4ce_crew.hpp
 native/ps2-native-recomp/host/dw4ce_crowd.cpp
 native/ps2-native-recomp/host/dw4ce_draw.hpp
 native/ps2-native-recomp/host/dw4ce_edited.cpp
@@ -152,6 +155,7 @@ native/ps2-native-recomp/runtime/include/ps2/mmi.hpp
 native/ps2-native-recomp/runtime/include/ps2/os.hpp
 native/ps2-native-recomp/runtime/include/ps2/pace.hpp
 native/ps2-native-recomp/runtime/include/ps2/programs.hpp
+native/ps2-native-recomp/runtime/include/ps2/side.hpp
 native/ps2-native-recomp/runtime/include/ps2/state.hpp
 native/ps2-native-recomp/runtime/include/ps2/state_request.hpp
 native/ps2-native-recomp/runtime/include/ps2/system.hpp

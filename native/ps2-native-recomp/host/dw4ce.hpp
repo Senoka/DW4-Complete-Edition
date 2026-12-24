@@ -173,6 +173,12 @@ std::uint32_t player_input(ps2::Cpu &);            // a hook: a player in contro
 void game_moves(std::uint64_t &moves, std::uint64_t &last);
 std::vector<std::pair<std::uint32_t, double>> thread_times();  // the processor time of every thread of this program so far, in ms
 
+// Who keeps the graphics card busy (dw4ce_card.cpp)
+namespace card {
+void look();
+bool answered(int &ours, int &others);  // in percent of a second
+}
+
 // The log of how the battles went (dw4ce_playlog.cpp)
 namespace playlog {
 void start(const std::string &folder);  // empty: only when DW4_PLAY_LOG asks for it

@@ -5,6 +5,8 @@
 #include "vif.hpp"
 #include "vu_jit_web.hpp"
 #include "hw.hpp"
+#include "ps2/generated.hpp"
+#include "ps2/side.hpp"
 #include "ps2/fpu.hpp"
 #include "ps2/os.hpp"
 #include "ps2/system.hpp"
@@ -28,6 +30,7 @@
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 
 namespace ps2::vu {
 
@@ -1797,7 +1800,41 @@ void run_reference(int n, std::uint32_t address) {
 
 namespace ps2 {
 
-void vcallms(Cpu &, std::uint32_t address) { vu::run(0, address); }
+// The side processor this thread is running a routine on (ps2/side.hpp). Other Cpus that are not g_cpu are copies of the registers a hook calls
+// the game's code with (host/dw4ce_guest.hpp): those are on the emulation thread and use the main processor's vector unit, as they always did.
+thread_local SideCpu *t_side = nullptr;
+
+void vcallms(Cpu &c, std::uint32_t address) {
+    if (&c != &g_cpu) [[unlikely]] {
+        if (SideCpu *const side = t_side; side && &c == &side->cpu) {
+            c.vu0.tpc = address & 4095u;
+            vu::g_vu0_entries[(address & 4095u) >> 3].function(c.vu0, side->vu0_data);
+            return;
+        }
+    }
+    vu::run(0, address);
+}
+
+bool side_program(std::uint32_t address, std::uint64_t key) {
+    if (vu::vu0_polling()) return false;
+    static const bool plain = !std::getenv("PS2_VU0_INTERPRET") && !std::getenv("PS2_VU0_VERIFY");
+    return plain && vu::lookup_vu0(address) && vu::g_vu0_entries[(address & 4095u) >> 3].key == key;
+}
+
+void side_copy(SideCpu &side) {
+    side.cpu = g_cpu;
+    std::memcpy(side.vu0_data, g_vu0_mem, sizeof side.vu0_data);
+}
+
+std::int64_t side_call(SideCpu &side, std::uint32_t routine, std::uint32_t back) {
+    constexpr std::int32_t kPlenty = 0x40000000;  // so it never looks for interrupts, which belong to the main processor
+    side.cpu.budget = kPlenty;
+    side.cpu.r[31].sd[0] = static_cast<std::int32_t>(back);
+    SideCpu *const before = std::exchange(t_side, &side);
+    call(side.cpu, routine, 1);
+    t_side = before;
+    return side.cpu.pc == back ? kPlenty - side.cpu.budget : -1;
+}
 
 }
 

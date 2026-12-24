@@ -46,7 +46,7 @@ With everything at its default the game plays as it did on the PlayStation 2. Th
 - **Bigger battles:** up to 384 soldiers on screen, squads of up to 20, and whole armies that join the fight at once.
 - **Picture:** true 16:9, a field of view up to 90 degrees, a higher camera, more view distance, sharper resolution, a texture filter.
 - **Enhanced graphics:** shadows, lighting, surfaces, glow, sunbeams, colors and smooth edges, together or one by one.
-- **Officer Edit:** the whole editor of Empires in Xtreme Legends' own: six models, six voices, the motions of all 42 characters, and the same
+- **Officer Edit:** the whole editor of Empires in Xtreme Legends' own: six models, six voices, the motions of all 42 characters and the two of Fu Xi and Nu Wa, and the same
   officers in every mode.
 - **Additional Officers:** the generic officers of every kingdom are playable, with the moves and lines Empires has for them.
 - **Sound:** many more sounds at once, so big fights do not cut each other off.

@@ -19,6 +19,7 @@ const Addresses kXlAddresses{
     .next_body = ENTER(0x1DA6E0), .next_pair = ENTER(0x1DA6D0), .body_kind = 18,
     .sound_back = {0x1979B8, 0x1979B8}, .sound_play = {0, 0}, .sound_queue = 0x4ECC60, .sound_queued = 0x362A38, .sound_ready = 0x362898, .crowd_noise = 0x362F6C,
     .pose_half = ENTER(0x1D78D4), .pose_done = ENTER(0x1D7938), .pose_record = 18, .pose_owner = 17, .pose_man = 16,
+    .pose_routine = 0x1D7650, .pose_back = 0x1D7408, .pose_last = 0, .pose_more = 0x7C74, .pose_skipped = 20,
     .person_left_out = ENTER(0x1DDA48), .listed_place = 20,
     .stage = 0x362300, .names = 0x3345B0,
 };

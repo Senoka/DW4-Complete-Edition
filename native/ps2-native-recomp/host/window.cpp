@@ -1712,28 +1712,46 @@ WaitLog &waits() {  // made on first use, not when the program loads, so switche
 
 // PS2_FRAME_LOG=<file>: one line per emulated frame, to find what happens when a scene suddenly gets slow (docs/speed.md, the arena).
 // Columns: frame number, milliseconds since the previous frame, CPU milliseconds all the threads used meanwhile, milliseconds the emulation
-// thread waited for the window thread and for the sound, shapes drawn, vector programs run by the slow interpreter, sound queued (ms).
+// thread waited for the window thread and for the sound, shapes drawn, vector programs run by the slow interpreter, sound queued (ms), milliseconds
+// the graphics card worked, and milliseconds of processor time of this (the emulation) thread.
 struct FrameLog {
     std::FILE *file = nullptr;
     std::uint64_t last_counter = 0, last_prims = 0, last_interpreted = 0;
-    double last_cpu = 0;
+    double last_cpu = 0, last_gpu = 0, last_own = 0;
+    static double own_ms() {  // of the calling thread; on Windows from its cycles, because its clock only moves every 16 ms
+#ifdef _WIN32
+        static const double per_ms = [] {
+            LARGE_INTEGER f, a, b;
+            QueryPerformanceFrequency(&f), QueryPerformanceCounter(&a);
+            const unsigned long long c = __builtin_ia32_rdtsc();
+            do QueryPerformanceCounter(&b);
+            while (b.QuadPart - a.QuadPart < f.QuadPart / 50);
+            return static_cast<double>(__builtin_ia32_rdtsc() - c) / (static_cast<double>(b.QuadPart - a.QuadPart) * 1000.0 / static_cast<double>(f.QuadPart));
+        }();
+        ULONG64 cycles = 0;
+        QueryThreadCycleTime(GetCurrentThread(), &cycles);
+        return static_cast<double>(cycles) / per_ms;
+#else
+        return 0.0;
+#endif
+    }
     FrameLog() {
         const std::string path = ps2::os::env("PS2_FRAME_LOG");
         if (!path.empty()) {
             file = ps2::os::open(path, "w");
-            if (file) std::fprintf(file, "frame wall_ms cpu_ms wait_window_ms wait_sound_ms shapes interpreted audio_ms\n");
+            if (file) std::fprintf(file, "frame wall_ms cpu_ms wait_window_ms wait_sound_ms shapes interpreted audio_ms gpu_ms own_ms\n");
         }
     }
     void frame(double wait_window_ms, double wait_sound_ms, double queued_ms) {
         const std::uint64_t now = SDL_GetPerformanceCounter();
-        const double cpu = process_cpu_seconds();
+        const double cpu = process_cpu_seconds(), gpu = ps2::gpu_busy_ms(), own = own_ms();
         const std::uint64_t prims = ps2::primitives_drawn(), interpreted = ps2::vu1_interpreted_calls();
         if (last_counter)
-            std::fprintf(file, "%llu %.2f %.2f %.2f %.2f %llu %llu %.0f\n", static_cast<unsigned long long>(ps2::frames_run()),
+            std::fprintf(file, "%llu %.2f %.2f %.2f %.2f %llu %llu %.0f %.2f %.2f\n", static_cast<unsigned long long>(ps2::frames_run()),
                          static_cast<double>(now - last_counter) * 1000.0 / static_cast<double>(SDL_GetPerformanceFrequency()), (cpu - last_cpu) * 1000.0,
-                         wait_window_ms, wait_sound_ms, static_cast<unsigned long long>(prims - last_prims), static_cast<unsigned long long>(interpreted - last_interpreted), queued_ms);
+                         wait_window_ms, wait_sound_ms, static_cast<unsigned long long>(prims - last_prims), static_cast<unsigned long long>(interpreted - last_interpreted), queued_ms, gpu - last_gpu, own - last_own);
         last_counter = now;
-        last_cpu = cpu;
+        last_cpu = cpu, last_gpu = gpu, last_own = own;
         last_prims = prims;
         last_interpreted = interpreted;
         if (ps2::frames_run() % 60 == 0) std::fflush(file);

@@ -1335,6 +1335,9 @@ void boot(std::uint32_t entry, const std::vector<std::string> &args) {
 //   PS2_IDEAL=a,b,c    ideal logical processor of the emulation, vector-unit and window threads ('-' leaves one alone)
 //   PS2_AFFINITY=a,b,c hex masks of the logical processors each of the same three threads may use ('-' leaves one alone)
 //   PS2_PRIO=a,b,c     thread priority (-2 to 2) of the same three
+//   PS2_FAST_CORES=0   Processors with fast and small cores (Intel since the 12th generation): the three threads and the helpers are asked to stay
+//                      on the fast ones, unless there are fewer than four. A frame that lands on a small core takes about 1.7 times as long, and
+//                      Windows moves the busiest thread there now and then. This switches that off
 //   PS2_CORES=1        every 3 s: on which logical processors each thread was, from samples taken once per frame or work item
 #ifdef _WIN32
 extern "C" {
@@ -1346,6 +1349,8 @@ int __stdcall SetThreadPriority(void *, int);
 int __stdcall SetThreadInformation(void *, int, void *, unsigned long);
 int __stdcall SetProcessInformation(void *, int, void *, unsigned long);
 unsigned long __stdcall GetCurrentProcessorNumber(void);
+int __stdcall GetSystemCpuSetInformation(void *, unsigned long, unsigned long *, void *, unsigned long);
+int __stdcall SetThreadSelectedCpuSets(void *, const unsigned long *, unsigned long);
 }
 #endif
 
@@ -1371,6 +1376,47 @@ std::string tune_item(const char *name, int index) {
 }
 #endif
 
+#ifdef _WIN32
+// The Windows numbers (CPU set ids) of the fast cores; empty when all are alike or only a few are fast
+const std::vector<unsigned long> &fast_cores() {
+    static const std::vector<unsigned long> fast = [] {
+        std::vector<unsigned long> found;
+        const std::string wanted = os::env("PS2_FAST_CORES");
+        if (wanted == "0") return found;
+        struct Core { unsigned long id; std::uint8_t core, speed; };
+        std::vector<Core> all;
+        unsigned long bytes = 0;
+        GetSystemCpuSetInformation(nullptr, 0, &bytes, GetCurrentProcess(), 0);
+        std::vector<std::uint8_t> room(bytes);
+        if (!bytes || !GetSystemCpuSetInformation(room.data(), bytes, &bytes, GetCurrentProcess(), 0)) return found;
+        for (std::size_t at = 0; at + 24 <= bytes;) {  // SYSTEM_CPU_SET_INFORMATION: size, type, id, group (2), logical (1), core (1), cache (1), node (1), efficiency class (1)
+            std::uint32_t size, type, id;
+            std::memcpy(&size, &room[at], 4), std::memcpy(&type, &room[at + 4], 4), std::memcpy(&id, &room[at + 8], 4);
+            if (type == 0) all.push_back({id, room[at + 15], room[at + 18]});
+            if (!size) break;
+            at += size;
+        }
+        std::uint8_t best = 0, least = 255;
+        for (const Core &c : all) best = std::max(best, c.speed), least = std::min(least, c.speed);
+        if (best == least) return found;
+        std::vector<std::uint8_t> cores;
+        for (const Core &c : all)
+            if (c.speed == best) {
+                const bool second = std::find(cores.begin(), cores.end(), c.core) != cores.end();  // the other half of a core that is on the list
+                if (!second) cores.push_back(c.core);
+                if (!second || wanted == "2") found.push_back(c.id);
+            }
+        if (cores.size() < 4) found.clear();
+        return found;
+    }();
+    return fast;
+}
+
+void stay_on_fast_cores() {
+    if (const auto &fast = fast_cores(); !fast.empty()) SetThreadSelectedCpuSets(GetCurrentThread(), fast.data(), static_cast<unsigned long>(fast.size()));
+}
+#endif
+
 void thread_tune(Who who) {
 #ifdef _WIN32
     static const bool cores = !os::env("PS2_CORES").empty();
@@ -1386,6 +1432,7 @@ void thread_tune(Who who) {
     }
     const std::string ideal = tune_item("PS2_IDEAL", static_cast<int>(who));
     if (!ideal.empty() && ideal != "-") SetThreadIdealProcessor(GetCurrentThread(), static_cast<unsigned long>(std::atoi(ideal.c_str())));
+    if (tune_item("PS2_AFFINITY", static_cast<int>(who)).empty()) stay_on_fast_cores();
     const std::string mask = tune_item("PS2_AFFINITY", static_cast<int>(who));
     if (!mask.empty() && mask != "-") SetThreadAffinityMask(GetCurrentThread(), std::strtoull(mask.c_str(), nullptr, 16));
     const std::string prio = tune_item("PS2_PRIO", static_cast<int>(who));
@@ -1423,6 +1470,14 @@ void core_sample(Who who) {
 #endif
 }
 
+}
+
+void tune_helper_thread() {
+#ifdef _WIN32
+    struct { unsigned long version, control, state; } steady{1, 1, 0};  // never throttled, as PS2_QOS above
+    SetThreadInformation(GetCurrentThread(), 4, &steady, sizeof steady);
+    stay_on_fast_cores();
+#endif
 }
 
 int run() {

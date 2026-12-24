@@ -19,6 +19,7 @@ const Addresses kAddresses{
     .next_body = ENTER(0x1D8820), .next_pair = ENTER(0x1D8810), .body_kind = 16,
     .sound_back = {0x191858, 0x1918D0}, .sound_play = {0x1947A0, 0x194850}, .sound_queue = 0, .sound_queued = 0x3C8424, .sound_ready = 0, .crowd_noise = 0x3C894C,
     .pose_half = ENTER(0x1D5A50), .pose_done = ENTER(0x1D5AB0), .pose_record = 19, .pose_owner = 18, .pose_man = 17,
+    .pose_routine = 0x1D5740, .pose_back = 0x1D54F4, .pose_last = 0x31, .pose_more = 0x7C00, .pose_skipped = 21,
     .person_left_out = ENTER(0x1DBCC4), .listed_place = 19,
     .stage = 0, .names = 0x397A10,
 };

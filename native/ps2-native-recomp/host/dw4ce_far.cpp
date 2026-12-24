@@ -8,21 +8,30 @@
 // +0x28 his character, +0x2C and +0x2D whether the matrices of even and odd frames are there, +0x2F the kind of model (0: a person).
 // A bone (0x90 bytes): +0x80 and +0x84 its world matrix in even and odd frames. A place in a list: +0x396 how far away, in steps of 64, 0: not seen.
 //
-// Tests: DW4_FAR=0 switches it off, DW4_FAR=all does it for everybody but the players; DW4_COUNT prints how many there are.
+// Several processors: the poses are worked out by the helping threads (dw4ce_crew.hpp) before the game's own loop over them begins; the loop
+// then finds them done. The routine for one person reads and writes only what belongs to him, apart from tables nobody writes. A rider and his
+// horse hang together and are one job. The players, and whoever hangs on something else, stay with the loop. The cycles a pose costs are
+// taken from the main processor when the loop comes to it, as if it had been worked out there: the game's clock does not notice.
+//
+// Tests: DW4_CREW=0 no helpers, DW4_CREW_CHECK=<frame> tells what each pose writes outside its own memory. DW4_FAR=0 switches it off, DW4_FAR=all does it for everybody but the players; DW4_COUNT prints how many there are.
 
 #include "dw4ce.hpp"
 #include "dw4ce_addresses.hpp"
+#include "dw4ce_crew.hpp"
 
 #include "ps2/generated.hpp"
 #include "ps2/memory.hpp"
+#include "ps2/side.hpp"
 #include "ps2/system.hpp"
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <bit>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <vector>
 
 namespace dw4ce::far_people {
 
@@ -41,9 +50,13 @@ struct Pose {
 };
 std::array<Pose, kMost> g_poses;
 std::uint32_t g_turn = 0;       // counts the frames in which poses are worked out
-std::uint32_t g_carried = ~0u;  // the record whose bones only move along this time
-std::uint32_t g_full = 0, g_kept = 0;
-std::array<std::uint32_t, 5> g_steps{};
+thread_local std::uint32_t t_carried = ~0u;  // the record whose bones only move along this time
+std::atomic<std::uint32_t> g_full{0}, g_kept{0};
+std::array<std::atomic<std::uint32_t>, 5> g_steps{};
+void count(std::atomic<std::uint32_t> &n) {
+    static const bool on = std::getenv("DW4_COUNT") != nullptr;
+    if (on) n.fetch_add(1, std::memory_order_relaxed);
+}
 
 int mode() {
     static const int m = [] { const char *v = std::getenv("DW4_FAR"); return !v ? 1 : *v == 'a' ? 2 : std::atoi(v) != 0 ? 1 : 0; }();
@@ -74,10 +87,125 @@ std::uint32_t frames_for(std::uint32_t record) {
 
 }  // namespace
 
+// ---------------------------------------------------------------- by the helping threads
+namespace together {
+
+constexpr std::uint32_t kStacks = 0x7FE0000, kStack = 0x4000;      // memory of ours: 16 KB for each worker
+constexpr std::uint32_t kFewest = 24;                              // fewer people are not worth waking anybody
+struct Program { std::uint32_t address; std::uint64_t key; };
+constexpr Program kPrograms[] = {{0x50, 0x26DD2DFE787C76EAull}, {0x90, 0x9B4497F4AB7164B8ull}};  // joints; the length of an arm
+
+SideCpu g_sides[crew::kMost];
+std::uint32_t g_copied[crew::kMost];                               // the turn each of them was made ready for
+std::uint16_t g_list[kMost];                                       // the records, those that hang together one after another and as the loop would take them
+std::uint16_t g_first[kMost + 1];                                  // where the records of each job begin in it
+std::int32_t g_cost[kMost];                                        // cycles; -1: not done here
+std::uint32_t g_jobs = 0;
+
+SideCpu &side(std::uint32_t worker) {
+    SideCpu &s = g_sides[worker];
+    if (g_copied[worker] != g_turn) {
+        g_copied[worker] = g_turn;
+        side_copy(s);
+        s.cpu.r[29].d[0] = kStacks + (worker + 1) * kStack - 0x100;
+    }
+    return s;
+}
+
+void job(std::uint32_t n, std::uint32_t worker) {
+    SideCpu &s = side(worker);
+    for (std::uint32_t k = g_first[n]; k < g_first[n + 1]; ++k) {
+        const std::uint32_t index = g_list[k];
+        s.cpu.r[4].d[0] = index;
+        g_cost[index] = static_cast<std::int32_t>(side_call(s, here().pose_routine, here().pose_back));
+    }
+}
+
+// What does a pose write that is not his own? Everything else has to stay as it was, or the poses cannot be worked out side by side.
+void check(std::uint32_t n) {
+    static std::vector<std::uint8_t> before(kRamSize);
+    std::memcpy(before.data(), g_ram, kRamSize);
+    job(n, 0);
+    const auto own = [](std::uint32_t record, std::uint32_t at) {
+        const std::uint32_t man = character(ld32(record + 0x28)), bones = ld32(record + 0x10), number = ld16(record + 0x1E), moves = ld32(record + 0x30);
+        std::uint32_t low = ~0u, high = 0;
+        for (std::uint32_t i = 0; i < number; ++i)
+            for (std::uint32_t k = 0; k < 2; ++k) low = std::min(low, ld32(bones + i * 0x90 + 0x80 + k * 4)), high = std::max(high, ld32(bones + i * 0x90 + 0x80 + k * 4) + 0x40);
+        return (at >= (record & ~15u) && at < record + kDrawingSize) || (at >= (man & ~15u) && at < man + here().character_size) || (at >= (bones & ~15u) && at < bones + number * 0x90) ||
+               (at >= low && at < high) || (moves && at + 16 > moves && at < moves + number * 0x30);  // the last: what his face or second movement is made from
+    };
+    for (std::uint32_t at = 0, told = 0; at < kRamSize && told < 6; at += 16) {
+        if (!std::memcmp(&before[at], g_ram + at, 16) || (at >= kStacks && at < kStacks + kStack * crew::kMost)) continue;
+        bool his = false;
+        for (std::uint32_t k = g_first[n]; k < g_first[n + 1]; ++k) his = his || own(drawing_records() + g_list[k] * kDrawingSize, at);
+        if (his) continue;
+        const std::uint32_t record = drawing_records() + g_list[g_first[n]] * kDrawingSize;
+        std::fprintf(stderr, "[crew] the pose of record %u (character %u, kind %u, bones at %X, %u together) writes %X\n", g_list[g_first[n]], ld32(record + 0x28), ld8(record + 0x2F),
+                     ld32(record + 0x10), g_first[n + 1] - g_first[n], at), ++told;
+    }
+}
+
+void begin() {
+    for (std::int32_t &c : g_cost) c = -1;
+    g_jobs = 0;
+    if (settings().troops <= 48 || crew::size() < 2) return;  // the original number of people: exactly as the original does it
+    for (const Program &p : kPrograms)
+        if (!side_program(p.address, p.key)) return;
+    const std::uint32_t last = here().pose_last + ld32(here().pose_more), records = drawing_records();
+    if (last >= kMost) return;
+    // Who has which record, and who sits on whom: a rider's bones hang on those of his horse, so the two are one job
+    static std::array<std::uint16_t, kMost> record_of, rider_of;
+    constexpr std::uint16_t kNone = 0xFFFF;
+    record_of.fill(kNone), rider_of.fill(kNone);
+    for (std::uint32_t i = 0; i <= last; ++i) {
+        const std::uint32_t owner = ld32(records + i * kDrawingSize + 0x28);
+        if (owner == kNobody || owner >= kMost) continue;
+        record_of[owner] = static_cast<std::uint16_t>(i);
+        if (const std::uint32_t horse = ld8_wide(character(owner) + 0x1AF); horse != kNobody && horse < kMost) rider_of[horse] = static_cast<std::uint16_t>(owner);
+    }
+    std::uint32_t people = 0;
+    for (std::uint32_t i = last + 1; i-- > 0;) {
+        const std::uint32_t owner = ld32(records + i * kDrawingSize + 0x28);
+        if (owner == kNobody || owner < 2 || owner >= kMost) continue;
+        const std::uint32_t man = character(owner);
+        if (ld8_wide(man + 0x1AF) != kNobody) continue;  // he comes with his horse
+        if (ld32(man + 0x108) != 0) continue;            // hangs on something else
+        const std::uint32_t rider = rider_of[owner];
+        if (rider != kNone && (rider < 2 || rider_of[rider] != kNone)) continue;
+        g_first[g_jobs++] = static_cast<std::uint16_t>(people);
+        const std::uint32_t other = rider != kNone ? record_of[rider] : kNone;
+        if (other != kNone && other > i) g_list[people++] = static_cast<std::uint16_t>(other);  // the loop goes down
+        g_list[people++] = static_cast<std::uint16_t>(i);
+        if (other != kNone && other < i) g_list[people++] = static_cast<std::uint16_t>(other);
+    }
+    // the last job is left to the loop, so the registers end up as they always do
+    if (people <= kFewest) {
+        g_jobs = 0;
+        return;
+    }
+    g_first[g_jobs--] = static_cast<std::uint16_t>(people);
+    static const std::uint64_t checked = [] { const char *v = std::getenv("DW4_CREW_CHECK"); return v ? std::strtoull(v, nullptr, 10) : 0ull; }();
+    if (checked && frame_count() == checked) {
+        for (std::uint32_t n = 0; n < g_jobs; ++n) check(n);
+        std::fprintf(stderr, "[crew] %u poses in %u jobs checked\n", g_first[g_jobs], g_jobs);
+        return;
+    }
+    crew::run(g_jobs, job);
+}
+
+// The loop has come to one that is done
+bool done(Cpu &c, std::uint32_t index) {
+    if (&c != &g_cpu || !g_jobs || g_cost[index] < 0) return false;
+    c.budget -= g_cost[index] - here().pose_skipped;
+    return true;
+}
+
+}  // namespace together
+
 // After a state was loaded: what is remembered here belongs to another moment
 void forget() {
     for (Pose &p : g_poses) p.there = false;
-    g_carried = ~0u;
+    t_carried = ~0u;
 }
 
 // The poses of a frame begin
@@ -85,12 +213,14 @@ std::uint32_t new_turn(Cpu &) {
     ++g_turn;
     hidden::look();
     far_models::every_frame();
+    together::begin();
     return 0;
 }
 
 // In front of the work for one record that somebody has
 std::uint32_t pose_wanted(Cpu &c) {
-    g_carried = ~0u;
+    t_carried = ~0u;
+    if (const std::uint32_t i = (c.r[here().pose_record].w[0] - drawing_records()) / kDrawingSize; i < kMost && together::done(c, i)) return here().pose_done;
     const Settings &s = settings();
     if (!mode() || (s.troops <= 24 && s.troop_view <= 1)) return 0;
     const std::uint32_t record = c.r[here().pose_record].w[0], owner = c.r[here().pose_owner].w[0], index = (record - drawing_records()) / kDrawingSize;
@@ -100,11 +230,11 @@ std::uint32_t pose_wanted(Cpu &c) {
     const bool unseen = hidden::from_everyone(record), back = p.hidden && !unseen;  // who comes into sight gets a fresh pose at once
     p.hidden = unseen;
     const std::uint32_t frames = mode() == 2 || unseen ? 4 : back ? 1 : frames_for(record);
-    ++g_steps[frames];
+    count(g_steps[frames]);
     const bool rides = ld8_wide(man + 0x1AF) != kNobody;  // his bones hang on those of his horse
     if (owner < 2 || rides || frames < 2 || !p.there || p.owner != owner || !ld8(record + 0x2C + before) || (g_turn + index) % frames == 0) return 0;
     c.r[here().pose_man].sd[0] = static_cast<std::int32_t>(man);
-    g_carried = record;
+    t_carried = record;
     return here().pose_half;  // his own place is worked out as always
 }
 
@@ -114,22 +244,22 @@ std::uint32_t pose_next(Cpu &c) {
     if (index >= kMost) return 0;
     Pose &p = g_poses[index];
     const Matrix now = load(man + 0xC0);
-    if (g_carried != record) {
-        ++g_full;
+    if (t_carried != record) {
+        count(g_full);
         p.there = true;
         p.owner = c.r[here().pose_owner].w[0];
         std::memcpy(p.at, &now, sizeof p.at);
         return 0;
     }
-    ++g_kept;
-    g_carried = ~0u;
+    count(g_kept);
+    t_carried = ~0u;
     // From where he stood at the last frame to where he stands now: back by the old matrix (turned over, as it only turns), forward by the new one
     float move[4][3];
     for (int i = 0; i < 3; ++i)
         for (int k = 0; k < 3; ++k) move[i][k] = p.at[i] * now.m[0][k] + p.at[4 + i] * now.m[1][k] + p.at[8 + i] * now.m[2][k];
     for (int k = 0; k < 3; ++k) move[3][k] = now.m[3][k] - (p.at[12] * move[0][k] + p.at[13] * move[1][k] + p.at[14] * move[2][k]);
-    const std::uint32_t parity = ld32(kParity) & 1u, bones = ld32(record + 0x10), count = ld16(record + 0x1E);
-    for (std::uint32_t i = 0; i < count; ++i) {
+    const std::uint32_t parity = ld32(kParity) & 1u, bones = ld32(record + 0x10), number = ld16(record + 0x1E);
+    for (std::uint32_t i = 0; i < number; ++i) {
         const std::uint32_t bone = bones + i * 0x90;
         const Matrix from = load(ld32(bone + 0x80 + (parity ^ 1u) * 4));
         Matrix to;
@@ -149,9 +279,9 @@ std::uint32_t pose_next(Cpu &c) {
 }
 
 void report() {
-    std::fprintf(stderr, "[far] poses worked out %u, carried along %u; people at every frame %u, 2nd %u, 3rd %u, 4th %u\n", g_full, g_kept, g_steps[1], g_steps[2], g_steps[3], g_steps[4]);
+    std::fprintf(stderr, "[far] poses worked out %u, carried along %u; people at every frame %u, 2nd %u, 3rd %u, 4th %u\n", g_full.load(), g_kept.load(), g_steps[1].load(), g_steps[2].load(), g_steps[3].load(), g_steps[4].load());
     g_full = g_kept = 0;
-    g_steps.fill(0);
+    for (auto &n : g_steps) n = 0;
 }
 
 }  // namespace dw4ce::far_people

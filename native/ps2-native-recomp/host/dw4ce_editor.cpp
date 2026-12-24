@@ -2,7 +2,7 @@
 //
 // OFFICER EDIT of Xtreme Legends (overlay OVL_EDT.BIN) goes through SELECT FILE, ENTER NAME, SELECT GENDER, CREATE MODEL, SELECT MOTION and CONFIRM. In
 // place of SELECT GENDER comes one page with all of it, and CREATE MODEL, SELECT MOTION and CHANGE are left out: the six figures, six colours, four
-// parts, six voices, the moves of all 42 characters, the types and the skills of Empires. The background, the title, the 3D figure, turning it, the
+// parts, six voices, the moves of all 42 characters and of Fu Xi and Nu Wa, the types and the skills of Empires. The background, the title, the 3D figure, turning it, the
 // question before it is saved and the saving are the game's. An officer who is there already opens that page too; the game itself could only delete him.
 //
 // The editor has its two figures, and the moves and weapons of some characters, in memory from the beginning. Another figure, other moves or another
@@ -68,8 +68,11 @@ const char *const kTypes[] = {"Normal", "Berserker", "Defender", "Advisor", "War
 const char *const kSkills[] = {"Charge", "Shield", "Taunt", "Ambush", "Negotiate", "Support", "Rally", "Encourage", "Hawkeye"};
 const char *const kColours[] = {"Blue", "Red", "Green", "Purple", "White", "Yellow"};
 // The characters in the order of Empires' list: Wei, Wu, Shu, the others
-constexpr std::uint8_t kOrder[42] = {3,  4,  5,  11, 21, 22, 23, 28, 29, 30, 39, 6,  7,  8,  13, 15, 16, 24, 25, 31, 32,
-                                     37, 38, 40, 0,  1,  2,  10, 14, 19, 20, 26, 33, 34, 41, 9,  12, 17, 18, 27, 35, 36};
+// Whose moves can be chosen: the 42 characters as they stand in the character select, and two only edited officers have, the weapons of
+// Fu Xi and Nu Wa. Both games' editors call them Great Sword and Rapier
+constexpr std::uint32_t kFuXi = 42, kNuWa = 43, kMovesets = 44;
+constexpr std::uint8_t kOrder[kMovesets] = {3,  4,  5,  11, 21, 22, 23, 28, 29, 30, 39, 6,  7,  8,  13, 15, 16, 24, 25, 31, 32,
+                                     37, 38, 40, 0,  1,  2,  10, 14, 19, 20, 26, 33, 34, 41, 9,  12, 17, 18, 27, 35, 36, kFuXi, kNuWa};
 
 bool g_now = false;
 
@@ -110,6 +113,9 @@ void load_figure(const Cpu &c, std::uint32_t body, std::uint32_t figure) {
     // he goes, with everything he is made of
     const std::uint32_t shape = kShapes + (kFirstPerson + body) * 48;
     if (const std::uint32_t was = ld32(shape)) st8(was + 0x39A, 0), st32(shape, 0);
+    // Also the record he is drawn with: 0x1CE860 keeps one that is his, with the bones of the figure before. Those of a woman have three things that
+    // hang where the Warrior has four, elsewhere: his flaps stood up like spikes.
+    if (const std::uint32_t record = kShapeData + ld8(person(body) + 0x196) * 64 + 0x28; ld32(record) == kFirstPerson + body) st32(record, 255);
     st8(person(body) + 0x193, 0);
     const std::uint32_t near = kBodies + i * 0x80, far = kBodiesFar + i * 0x80, first = parts + body * 0x600;
     free_model(c, near), free_model(c, far);
@@ -210,7 +216,9 @@ void take_from(std::uint32_t slot) {
 }
 
 std::string name_of(std::uint32_t style) {
-    if (style >= 42) return "Original";  // one of the plain ones the old editor had
+    if (style == kFuXi) return "Great Sword";
+    if (style == kNuWa) return "Rapier";
+    if (style >= kMovesets) return "Original";  // one of the plain ones the old editor had
     std::string s;
     for (std::uint32_t p = ld32(kNames + style * 4), i = 0; i < 20 && ld8(p + i); ++i) s += static_cast<char>(ld8(p + i));
     return s;
@@ -467,8 +475,8 @@ std::uint32_t page_input(Cpu &c) {
     case row_type: step(kType, 7); break;
     case row_skill: step(kSkill, 9); break;
     case row_motion: {
-        const auto at = static_cast<std::uint32_t>(std::find(kOrder, kOrder + 42, value(kMoves)) - kOrder);
-        put(kMoves, kOrder[at >= 42 ? 0 : (at + (sides & kLeft ? 41 : 1)) % 42]);
+        const auto at = static_cast<std::uint32_t>(std::find(kOrder, kOrder + kMovesets, value(kMoves)) - kOrder);
+        put(kMoves, kOrder[at >= kMovesets ? 0 : (at + (sides & kLeft ? kMovesets - 1 : 1)) % kMovesets]);
         show_person(c, body);
         break;
     }
@@ -480,7 +488,7 @@ std::uint32_t page_input(Cpu &c) {
 
 // 0x621F90 makes the picture of what his moves are called (a1), at a2: SWORD 2 for Cao Cao's, nothing for most. It goes out of sight, for the name is written
 std::uint32_t file_label(Cpu &c) {
-    if (ours_now() && c.r[5].w[0] < 42) st32(c.r[6].w[0], 2000);
+    if (ours_now() && c.r[5].w[0] < kMovesets) st32(c.r[6].w[0], 2000);
     return 0;
 }
 
@@ -488,7 +496,7 @@ std::uint32_t file_label(Cpu &c) {
 std::uint32_t file_drawn(Cpu &c) {
     if (!ours_now()) return 0;
     const std::uint32_t page = ld32(kFilePage), slot = ld8(page + 0x4930);
-    if (slot > 3 || !ld8(kSlots + slot * kSlot) || ld8(kSlots + slot * kSlot + 0x1E) >= 42) return 0;
+    if (slot > 3 || !ld8(kSlots + slot * kSlot) || ld8(kSlots + slot * kSlot + 0x1E) >= kMovesets) return 0;
     Packet p(kPackets + (ld32(kBuffer) & 1) * kPacketSize);
     const std::string s = name_of(ld8(kSlots + slot * kSlot + 0x1E));
     text(p, s, 0x262 - width(s), 0xC8, 300, ld8(page + 0x4933), 0xFFC6);

@@ -219,7 +219,8 @@ struct Span {  // what is counted between two lines
     double longest = 0;
     std::uint64_t moves = 0, refreshes = 0, left_out = 0, kept = 0;
 };
-Span g_ten, g_one;
+Span g_ten, g_one, g_elsewhere;  // the last: menus, films and events
+Clock::time_point g_said_slow;
 Clock::time_point g_last, g_quiet_until;
 std::uint64_t g_last_moves = 0, g_last_control = 0;
 bool g_battle = false, g_fresh = true;
@@ -233,6 +234,14 @@ Span begin(Clock::time_point now) {
     s.began = now;
     hidden::totals(s.kept, s.left_out);
     return s;
+}
+
+// Of a second that was slow: at most every three seconds, and who used the graphics card then
+bool say_slow(Clock::time_point now) {
+    if (since(g_said_slow, now) <= 3000) return false;
+    g_said_slow = now;
+    card::look();
+    return true;
 }
 
 int speed_of(const Span &s) { return s.refreshes ? static_cast<int>(std::min<std::uint64_t>(100, (s.moves * 100 + s.refreshes / 2) / s.refreshes)) : 100; }
@@ -294,7 +303,8 @@ void start(const std::string &folder) {
                          "Something looks or feels wrong? Press F9.\n"
                          "The line \"MARK\" below then names the folder where that moment is kept.\n\n"
                          "f = frame, 60 are one second of the game. pictures a second: 60 is full. game speed: below 100 %% is slow motion.\n"
-                         "busiest threads: near 100 %% means the processor is the limit; slow with all of them low means the graphics card is.\n\n",
+                         "busiest threads: near 100 %% means the processor is the limit; slow with all of them low means the graphics card is.\n"
+                         "graphics card: the line after SLOW says how much of it other programs took (recording, video, other games).\n\n",
                  clock_text("%Y-%m-%d %H:%M").c_str(), __DATE__ " " __TIME__);
     std::fflush(w.file);
     std::thread(work).detach();
@@ -364,7 +374,18 @@ void every_frame() {
     }
     if (!battle && g_battle) say(0, "nobody in control (pause, event or end)");
     g_battle = battle;
-    if (!battle) return;
+    if (int ours = 0, others = 0; card::answered(ours, others))
+        say(0, "   graphics card then: this game %d %%, other programs %d %%%s", ours, others, others >= 25 ? ": they slow it down" : "");
+    if (!battle) {
+        if (g_elsewhere.began == Clock::time_point{} || ms >= kStandstill) g_elsewhere = begin(now);
+        ++g_elsewhere.frames, g_elsewhere.longest = std::max(g_elsewhere.longest, ms);
+        if (const double wall = since(g_elsewhere.began, now); wall >= 1000) {
+            if (const double rate = g_elsewhere.frames * 1000.0 / wall; rate < 50 && say_slow(now)) say(0, "SLOW outside a battle: %.0f pictures a second, longest picture %.0f ms", rate, g_elsewhere.longest);
+            g_elsewhere = begin(now);
+        }
+        return;
+    }
+    g_elsewhere = {};
 
     if (frame_count() % kSampleFrames == 0) sample_crowd();
     if (now < g_quiet_until) {
@@ -385,9 +406,7 @@ void every_frame() {
     // a slow second
     if (const double wall = since(g_one.began, now); wall >= 1000) {
         const double rate = g_one.frames * 1000.0 / wall;
-        static Clock::time_point said;
-        if ((rate < 55 || speed_of(g_one) < 93) && since(said, now) > 3000) {
-            said = now;
+        if ((rate < 55 || speed_of(g_one) < 93) && say_slow(now)) {
             say(0, "SLOW %.0f pictures a second, game speed %d %%, longest picture %.0f ms; %s", rate, speed_of(g_one), g_one.longest, crowd_text(g_one).c_str());
         }
         g_one = begin(now);

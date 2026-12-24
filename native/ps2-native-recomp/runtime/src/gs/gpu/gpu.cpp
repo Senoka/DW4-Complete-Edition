@@ -3291,6 +3291,50 @@ std::uint32_t snapshot_batch(std::uint32_t prims, std::uint32_t &lo, std::uint32
     return words;
 }
 
+// A picture the game copies over itself or over another nearly one to one, filtered (rt_copy in gs.wgsl; the haze over some battles of Dynasty Warriors 4 is
+// the last picture, a little larger). Upscaled, every sample of the copy needs all the samples of four console pixels, 64 at 4x. Their means are worked
+// out once here, behind the batch's copy in `scratch`. PS2_GPU_MEANS=0 turns it off.
+struct Means {
+    std::uint32_t lo = 0, hi = 0, at = 0;
+};
+Means means_batch(std::uint32_t prims, std::uint32_t taken) {
+    static const bool off = os::env("PS2_GPU_MEANS") == "0";
+    if (off || g_scale <= 1 || g_batch_reads.empty()) return {};
+    const Batch &b = g_batch;
+    Range all;
+    double area = 0;
+    for (std::uint32_t i = 0; i < prims; ++i) {
+        const std::uint32_t *rec = b.prims.data() + i * kPrimWords, *setup = b.setups.data() + rec[0] * kSetupWords;
+        if ((rec[1] & kKindMask) != 1 || (setup[0] & (2u | 16384u)) != (2u | 16384u) || setup[14] > PSMCT24 || setup[24] != 0xFFFFFFFFu) continue;
+        float f[4], uv[6];
+        std::memcpy(f, rec + 4, sizeof f);
+        std::memcpy(uv, rec + 15, sizeof uv);
+        const bool fst = setup[0] & 16u;
+        const double q = fst || uv[5] == 0.0f ? 1.0 : uv[5];
+        bool near = true, exact = true;
+        int lo[2], hi[2];
+        for (int axis = 0; axis < 2; ++axis) {
+            const double size = static_cast<double>(1u << (axis ? (setup[15] >> 8) : (setup[15] & 0xFFu))), k = fst ? 1.0 / 16.0 : size / q;
+            const double from = uv[axis] * k, to = uv[3 + axis] * k, d = std::fabs(f[2 + axis]);
+            if (!(std::fabs(from) < 4096) || !(std::fabs(to) < 4096)) return {};
+            near = near && std::fabs(std::fabs(to - from) - d) <= d * 0.05, exact = exact && std::fabs(to - from) >= d * 0.999;
+            lo[axis] = static_cast<int>(std::floor(std::min(from, to))) - 1, hi[axis] = static_cast<int>(std::ceil(std::max(from, to))) + 1;
+        }
+        if (!near || exact) continue;
+        const Range t = region(setup[12], setup[13], setup[14], std::max(lo[0], 0), std::max(lo[1], 0), std::max(hi[0], 0), std::max(hi[1], 0));
+        all.add(t.lo, t.hi);
+        area += std::fabs(static_cast<double>(f[2]) * f[3]);
+    }
+    if (all.lo >= all.hi) return {};
+    all.hi = std::min<std::uint64_t>(all.hi, kMemorySize);
+    if (all.lo >= all.hi) return {};
+    const std::uint32_t words = static_cast<std::uint32_t>((all.hi - all.lo) / 4), at = (taken + 63) & ~63u;
+    if (words > area * 8 + 8192 || static_cast<std::uint64_t>(at) + words > g_copy_words) return {};
+    const std::uint32_t lo = static_cast<std::uint32_t>(all.lo / 4);
+    dispatch_linear(kSnapshot, words, push_params({lo, words, 0, 0, 1, at}));
+    return {lo, lo + words, at};
+}
+
 void note_raster(std::uint32_t prims, std::uint32_t tiles, std::uint32_t entries, std::uint32_t snapshot) {
     if (g_bench.capturing) {
         const Batch &b = g_batch;
@@ -3764,6 +3808,7 @@ void flush_batch() {
     }
     std::uint32_t snapshot_lo, snapshot_hi, snapshot_stride, snapshot_run;
     const std::uint32_t snapshot = snapshot_batch(prims, snapshot_lo, snapshot_hi, snapshot_stride, snapshot_run, shared_depth);
+    const Means means = shared_depth.lo < shared_depth.hi ? Means{} : means_batch(prims, snapshot);
     std::uint32_t alias_serial = 0, alias_list = 0, alias_x = 0, alias_y = 0, alias_w = 0, alias_h = 0;
     if (shared_depth.lo < shared_depth.hi) {
         static std::uint32_t serial = 0;
@@ -3781,6 +3826,7 @@ void flush_batch() {
     }
     const std::uint32_t param = push_params({tile_offset, prim_offset, setup_offset, lists.tiles, list_offset, snapshot_lo, snapshot_hi, snapshot_stride, snapshot_run, mip_offset,
                                              alias_list, alias_serial, alias_x, alias_y, alias_w, alias_h});
+    g_param_records[param][24] = means.lo, g_param_records[param][25] = means.hi, g_param_records[param][26] = means.at;
     note_raster(prims, lists.tiles, lists.total, snapshot);
     if (stat::g_on) {
         stat::batch(prims, kWhyName[g_why]);
@@ -4374,8 +4420,21 @@ void blit_check() {
     wgpuTextureRelease(tex[1]);
 }
 
+// An empty pass that only writes a timestamp: before or after work that is encoded somewhere else
+void stamp(WGPUCommandEncoder enc, WGPUQuerySet set, std::uint32_t index, bool before) {
+    WGPUPassTimestampWrites w = WGPU_PASS_TIMESTAMP_WRITES_INIT;
+    w.querySet = set;
+    w.beginningOfPassWriteIndex = before ? index : WGPU_QUERY_SET_INDEX_UNDEFINED;
+    w.endOfPassWriteIndex = before ? WGPU_QUERY_SET_INDEX_UNDEFINED : index;
+    WGPUComputePassDescriptor cd = WGPU_COMPUTE_PASS_DESCRIPTOR_INIT;
+    cd.timestampWrites = &w;
+    WGPUComputePassEncoder pass = wgpuCommandEncoderBeginComputePass(enc, &cd);
+    wgpuComputePassEncoderEnd(pass);
+    wgpuComputePassEncoderRelease(pass);
+}
+
 // PS2_GPU_PROFILE in a window also times the picture's render pass (blit and overlay), as a line "present" after the frame's commands.
-void profile_submit(WGPUTextureView present_view) {
+void profile_submit(WGPUTextureView present_view, const std::vector<enhance::Job> &jobs) {
     constexpr std::uint32_t kMax = 2048;
     if (!g_profile_queries) {
         WGPUQuerySetDescriptor qd = WGPU_QUERY_SET_DESCRIPTOR_INIT;
@@ -4392,7 +4451,12 @@ void profile_submit(WGPUTextureView present_view) {
     const std::uint32_t n = static_cast<std::uint32_t>(std::min<std::size_t>(g_commands.size(), kMax));
     for (std::uint32_t i = 0; i < g_commands.size(); ++i) {
         const Command &c = g_commands[i];
-        if (c.pipeline == kEnhance) continue;
+        if (c.pipeline == kEnhance) {
+            if (i < n) stamp(enc, g_profile_queries, i * 2, true);
+            enhance::encode(enc, g_data, jobs, c.x);
+            if (i < n) stamp(enc, g_profile_queries, i * 2 + 1, false);
+            continue;
+        }
         ++g_dispatches[c.pipeline];  // as submit() counts them: present() skips an unchanged picture by these counts
         WGPUPassTimestampWrites writes = WGPU_PASS_TIMESTAMP_WRITES_INIT;
         writes.querySet = g_profile_queries;
@@ -4403,7 +4467,7 @@ void profile_submit(WGPUTextureView present_view) {
         WGPUComputePassEncoder pass = wgpuCommandEncoderBeginComputePass(enc, &cd);
         wgpuComputePassEncoderSetPipeline(pass, pipeline_of(c));
         const std::uint32_t offset = c.param * kParamStride;
-        wgpuComputePassEncoderSetBindGroup(pass, 0, g_group, 1, &offset);
+        wgpuComputePassEncoderSetBindGroup(pass, 0, c.marks ? g_marking_group : g_group, 1, &offset);
         wgpuComputePassEncoderDispatchWorkgroups(pass, c.x, c.y, 1);
         wgpuComputePassEncoderEnd(pass);
         wgpuComputePassEncoderRelease(pass);
@@ -4438,7 +4502,8 @@ void profile_submit(WGPUTextureView present_view) {
         std::size_t info = 0;
         for (std::uint32_t i = 0; t && i < n; ++i) {
             while (info < g_command_info.size() && g_command_info[info].index < i) ++info;
-            std::fprintf(g_profile_out, "%llu %u %s %llu %u %u", static_cast<unsigned long long>(frame_count()), i, kEntryPoints[g_commands[i].pipeline],
+            std::fprintf(g_profile_out, "%llu %u %s %llu %u %u", static_cast<unsigned long long>(frame_count()), i,
+                         g_commands[i].pipeline == kEnhance ? (g_commands[i].x < jobs.size() && jobs[g_commands[i].x].what == enhance::Job::kLight ? "light" : "finish") : kEntryPoints[g_commands[i].pipeline],
                          static_cast<unsigned long long>(t[i * 2 + 1] > t[i * 2] ? t[i * 2 + 1] - t[i * 2] : 0), g_commands[i].x, g_commands[i].y);
             if (info < g_command_info.size() && g_command_info[info].index == i)
                 for (std::uint32_t v : g_command_info[info].values) std::fprintf(g_profile_out, " %u", v);
@@ -4590,7 +4655,7 @@ void submit(WGPUTextureView present_view, int line) {
     if (g_profile_out && g_timestamps && frame_count() >= g_profile_from && frame_count() < g_profile_to) {
         write_blit();
         post::g_presented_async = false;
-        profile_submit(present_view);
+        profile_submit(present_view, jobs);
         return;
     }
     ensure_capacity();
@@ -4642,8 +4707,8 @@ void submit(WGPUTextureView present_view, int line) {
     if (card_work) hw::live_encode_stage(enc);
     WGPUPassTimestampWrites writes = WGPU_PASS_TIMESTAMP_WRITES_INIT;
     writes.querySet = g_queries;
-    writes.beginningOfPassWriteIndex = 0;
-    writes.endOfPassWriteIndex = 1;
+    writes.beginningOfPassWriteIndex = 0;                          // the first pass takes the time at its start, an empty one behind the picture's
+    writes.endOfPassWriteIndex = WGPU_QUERY_SET_INDEX_UNDEFINED;   // own pass the time at the end: the enhanced graphics have many passes in between
     WGPUComputePassDescriptor cd = WGPU_COMPUTE_PASS_DESCRIPTOR_INIT;
     if (measure) cd.timestampWrites = &writes;
     WGPUComputePassEncoder pass = nullptr;
@@ -4651,6 +4716,7 @@ void submit(WGPUTextureView present_view, int line) {
         wt::Scope s(wt::kBeginPass);
         pass = wgpuCommandEncoderBeginComputePass(enc, &cd);
     }
+    cd.timestampWrites = nullptr;
     Pipeline current = kPipelines;
     bool current_mip = false, current_strips = false, current_marks = false, current_filter = false;  // a batch kept per strip runs another program (g_raster_strips)
     ++g_submits;
@@ -4710,13 +4776,14 @@ void submit(WGPUTextureView present_view, int line) {
         wgpuComputePassEncoderRelease(pass);
     }
     if (!part) probes_copy(enc);  // (what the scene asked for has not been worked out yet)
-    if (measure) {
-        wgpuCommandEncoderResolveQuerySet(enc, g_queries, 0, 2, g_query_resolve, 0);
-        wgpuCommandEncoderCopyBufferToBuffer(enc, g_query_resolve, 0, g_query_read, 0, 16);
-    }
     if (present_view) {
         wt::Scope s(wt::kRenderPass);
         encode_present(enc, present_view, nullptr);
+    }
+    if (measure) {
+        stamp(enc, g_queries, 1, false);
+        wgpuCommandEncoderResolveQuerySet(enc, g_queries, 0, 2, g_query_resolve, 0);
+        wgpuCommandEncoderCopyBufferToBuffer(enc, g_query_resolve, 0, g_query_read, 0, 16);
     }
     if (async) {
         post::Job &j = post::slot();

@@ -16,6 +16,9 @@ inline constexpr std::uint32_t kIdle = 0x00001010u;
 
 extern Cpu g_cpu;
 
+// For a thread the host starts to help the emulation thread: on Windows it is not throttled and stays on the fast cores (system.cpp).
+void tune_helper_thread();
+
 struct Press {
     std::uint64_t frame;
     std::uint32_t frames;

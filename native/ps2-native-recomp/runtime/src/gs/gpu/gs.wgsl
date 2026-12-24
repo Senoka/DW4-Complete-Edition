@@ -782,22 +782,42 @@ fn unpack4(c: u32) -> vec4<f32> {
     return vec4<f32>(vec4<u32>(c & 0xFFu, (c >> 8u) & 0xFFu, (c >> 16u) & 0xFFu, c >> 24u));
 }
 
-// A bilinear read on the inner-resolution grid (u, v in inner texels, the half-texel shift already taken off).
-fn bilinear_sub(s: Setup, u: f32, v: f32) -> vec4<f32> {
-    let x0 = i32(floor(u));
-    let y0 = i32(floor(v));
-    let fx = u - f32(x0);
-    let fy = v - f32(y0);
-    let top = lerp4(unpack4(fetch_sub(s, x0, y0)), unpack4(fetch_sub(s, x0 + 1, y0)), fx);
-    let bottom = lerp4(unpack4(fetch_sub(s, x0, y0 + 1)), unpack4(fetch_sub(s, x0 + 1, y0 + 1)), fx);
-    return lerp4(top, bottom, fy);
-}
-
 // The console's bilinear filter spreads over one console texel each way (a tent of half-width 1); on the inner grid that tent is
 // exactly the sum of inner-grid bilinear reads at offsets m = -(SCALE-1)..SCALE-1 inner texels, weighted (SCALE - |m|) per axis
 // (the tent is linear between multiples of 1/SCALE). So the copy keeps the inner resolution and the blur the game asked for: a
 // narrower blur showed the previous frame's fine stripes crisp next to the current ones (flickering lines on striped lights).
+// Those (2 SCALE - 1)^2 bilinear reads of four samples each only touch 2 SCALE by 2 SCALE samples, which lie in at most 3 by 3 console
+// texels, and each sample's weight is a column's times a row's. So every texel is found once and every sample read once: at 4x 64 reads and 9
+// addresses instead of 196 of both (a full-screen copy, Dynasty Warriors 4's soft focus, took 3.5 ms a picture on a fast card).
+// The weight of sample j of the 2 SCALE, 0 to 2 SCALE - 1: up to the middle it rises, 1 - f, 2 - f ..., then it falls, ... 1 + f, f.
+fn tent(j: i32, f: f32) -> f32 {
+    return select(f32(2 * i32(SCALE) - 1 - j) + f, f32(j + 1) - f, j < i32(SCALE));
+}
+
+// The same copy from a picture already brought down to the console's own pixels (gpu.cpp, means_batch; each the mean of its SCALE by SCALE samples):
+// the console's own filter between four of them. 4 reads instead of 64, and no fine stripes either, they went into the means.
+var<private> mean_lo: u32 = 0u;
+var<private> mean_hi: u32 = 0u;
+var<private> mean_at: u32 = 0u;
+
+fn mean_word(s: Setup, x: i32, y: i32) -> u32 {
+    return addr(s.tf, texel_x(s, x), texel_y(s, y)).word - mean_lo;  // outside the means it is not below their number
+}
+
 fn sample_scaled(s: Setup, uin: f32, vin: f32) -> u32 {
+    if (mean_hi > mean_lo && s.tpsm <= PSMCT24 && has(s, F_BILINEAR)) {
+        let x = i32(floor(uin - 0.5));
+        let y = i32(floor(vin - 0.5));
+        let a = mean_word(s, x, y);
+        let b = mean_word(s, x + 1, y);
+        let c = mean_word(s, x, y + 1);
+        let d = mean_word(s, x + 1, y + 1);
+        if (max(max(a, b), max(c, d)) < mean_hi - mean_lo) {
+            let bits = select(0xFFFFFFFFu, 0x00FFFFFFu, s.tpsm == PSMCT24);
+            return blend4(convert(s, scratch[mean_at + a] & bits), convert(s, scratch[mean_at + b] & bits), convert(s, scratch[mean_at + c] & bits),
+                          convert(s, scratch[mean_at + d] & bits), uin - 0.5 - f32(x), vin - 0.5 - f32(y));
+        }
+    }
     let nf = f32(SCALE);
     if (!has(s, F_BILINEAR)) {
         return fetch_sub(s, i32(floor(uin * nf)), i32(floor(vin * nf)));
@@ -805,11 +825,42 @@ fn sample_scaled(s: Setup, uin: f32, vin: f32) -> u32 {
     let u = uin * nf - 0.5;
     let v = vin * nf - 0.5;
     let n = i32(SCALE);
+    let x0 = i32(floor(u));
+    let y0 = i32(floor(v));
+    let fx = u - f32(x0);
+    let fy = v - f32(y0);
+    let bx = x0 + 1 - n;  // the first sample of the 2 SCALE each way
+    let by = y0 + 1 - n;
+    let tx = select(bx / n, (bx - n + 1) / n, bx < 0);  // and the console texel it is in
+    let ty = select(by / n, (by - n + 1) / n, by < 0);
     var acc = vec4<f32>(0.0);
-    for (var my = 1 - n; my < n; my = my + 1) {
-        for (var mx = 1 - n; mx < n; mx = mx + 1) {
-            let w = f32((n - abs(mx)) * (n - abs(my)));
-            acc = acc + w * bilinear_sub(s, u + f32(mx), v + f32(my));
+    for (var row = 0; row < 3; row = row + 1) {
+        let top = (ty + row) * n - by;
+        if (top >= 2 * n) {
+            break;
+        }
+        let y = texel_y(s, ty + row);
+        for (var column = 0; column < 3; column = column + 1) {
+            let left = (tx + column) * n - bx;
+            if (left >= 2 * n) {
+                break;
+            }
+            let l = addr(s.tf, texel_x(s, tx + column), y);
+            let copied = in_snapshot(l.word);
+            let base = select(l.word, l.word - snapshot_lo, copied) * SCALE * SCALE;
+            for (var r = max(0, -top); r < min(n, 2 * n - top); r = r + 1) {
+                var part = vec4<f32>(0.0);
+                for (var c = max(0, -left); c < min(n, 2 * n - left); c = c + 1) {
+                    var raw = 0u;
+                    if (copied) {
+                        raw = scratch[base + u32(r * n + c)];
+                    } else {
+                        raw = atomicLoad(&vram[base + u32(r * n + c)]);
+                    }
+                    part = part + tent(left + c, fx) * unpack4(convert(s, (raw >> l.shift) & l.mask));
+                }
+                acc = acc + tent(top + r, fy) * part;
+            }
         }
     }
     let o = vec4<u32>(clamp(acc / f32(n * n * n * n) + vec4<f32>(0.5), vec4<f32>(0.0), vec4<f32>(255.0)));
@@ -1989,6 +2040,17 @@ fn snapshot(@builtin(global_invocation_id) gid: vec3<u32>) {
     if (i >= prm(1u)) {
         return;
     }
+    if (prm(4u) != 0u) {  // the means of the samples of each word (sample_scaled)
+        let n = SCALE * SCALE;
+        var sum = vec4<u32>(n / 2u);
+        for (var j = 0u; j < n; j = j + 1u) {
+            let c = atomicLoad(&vram[(prm(0u) + i) * n + j]);
+            sum = sum + vec4<u32>(c & 0xFFu, (c >> 8u) & 0xFFu, (c >> 16u) & 0xFFu, c >> 24u);
+        }
+        sum = sum / n;
+        scratch[prm(5u) + i] = sum.x | (sum.y << 8u) | (sum.z << 16u) | (sum.w << 24u);
+        return;
+    }
     let run = prm(3u) * SCALE * SCALE;
     let at = (i / run) * prm(2u) * SCALE * SCALE + i % run;
     scratch[at] = atomicLoad(&vram[prm(0u) * SCALE * SCALE + at]);
@@ -2083,6 +2145,9 @@ fn raster(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) l
     snapshot_stride = max(prm(7u), 1u);
     snapshot_run = prm(8u);
     snapshot_inv = 1.0 / f32(snapshot_stride);
+    mean_lo = prm(24u);
+    mean_hi = prm(25u);
+    mean_at = prm(26u);
     let mips = prm(9u);
     alias_serial = prm(11u);
     // Every set-up of a batch has the same frame and depth buffer: the batch key (gpu.cpp, cache.key) is FRAME's base, width and format and

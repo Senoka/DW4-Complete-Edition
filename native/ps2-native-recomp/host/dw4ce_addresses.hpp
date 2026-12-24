@@ -66,6 +66,8 @@ struct Addresses {
     std::uint32_t crowd_noise;
     // drawing
     std::uint32_t pose_half, pose_done;
+    std::uint32_t pose_routine, pose_back, pose_last, pose_more;  // (number of the record): one person; where its loop goes on; the first number, and where stands what is added to it
+    std::int32_t pose_skipped;        // cycles of the routine when it comes to its end from the hook at once
     int pose_record, pose_owner, pose_man;  // registers
     std::uint32_t person_left_out;
     int listed_place;                 // a register
