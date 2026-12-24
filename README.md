@@ -1,24 +1,26 @@
 # Dynasty Warriors 4 Complete Edition
 
+<a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
+
 ![The launcher](native/launcher/art/launcher.png)
 
 Dynasty Warriors 4, Xtreme Legends and Empires in one native Windows game. No emulator: the games' own code is translated to C++ on
 your PC and compiled there, from your own discs.
 
-**No part of the games is in here.** You need your own copy of Dynasty Warriors 4: Xtreme Legends (USA) as an `.iso` file. All of Dynasty
+**No part of the games is in here.** You need your own copy of Dynasty Warriors 4: Xtreme Legends (USA) as an `.iso` or `.chd` file. All of Dynasty
 Warriors 4 is on that disc too, so its own disc is not needed. Dynasty Warriors 4: Empires (USA) is optional: it adds Empire Mode, its
 officer editor, and the moves and voices of the officers.
 
 ## How to install
 
-### [Download DW4-Complete-Edition.zip](../../releases/latest/download/DW4-Complete-Edition.zip) (about 100 MB)
+### [Download DW4-Complete-Edition-Windows-x64.zip](../../releases/latest/download/DW4-Complete-Edition-Windows-x64.zip) (about 100 MB)
 
 That one file is all there is to download, for new and old PCs alike. Everything the setup needs is in it; it does not use the internet.
 
 1. Unpack the zip into a folder of its own (right-click it, **Extract All**).
 2. Double-click **Dynasty Warriors 4 Complete Edition**. If Windows asks because the file is from the internet: *Run*, or *More info* and
    *Run anyway*.
-3. Drop your `.iso` files, or the folder they are in, onto the window.
+3. Drop your disc images, or the folder they are in, onto the window.
 4. Press **Set up the game**. Your PC makes the game from your discs. That takes about 1 to 10 minutes and is needed only once.
 5. Press **Play**.
 
@@ -26,11 +28,15 @@ Nothing is installed into Windows and no administrator rights are needed. To rem
 `native\saves`). For an update, close the game, unpack the new zip over the old folder, start
 **Dynasty Warriors 4 Complete Edition** again and press **Update the game**; your saves and settings stay.
 
+**With RecompLauncher:** the same download works with [RecompLauncher](https://recomplauncher.com). It asks for your discs, makes the game
+and starts it, and has the settings on the game's page. Saves are then in `recompdata\saves`, where it can back them up.
+
 (The green **Code** button gives you only the source code, not the game.)
 
 **What you need:** Windows 10 or 11 (64-bit), a graphics card with Direct3D 12 or Vulkan, 8 GB of memory, 2 GB of free space besides the
 discs. The setup makes the game to match your processor; newer ones (Intel since 2013, AMD since 2015) are the fastest. Other versions
-of the discs (European, Japanese) do not work, and neither do packed images (`.chd`, `.zip`).
+of the discs (European, Japanese) do not work, and neither do `.zip` files or other packed images than `.chd`. A `.chd` is unpacked once, which
+takes 4 GB more for each.
 
 ## What is new
 
