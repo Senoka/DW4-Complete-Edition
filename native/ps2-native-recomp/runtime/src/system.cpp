@@ -135,6 +135,9 @@ void (*g_state_complete)(bool, bool) = nullptr;
 
 std::atomic<std::uint32_t> g_video_options{0};
 std::atomic<std::uint32_t> g_video_scale{1};
+std::atomic<std::uint32_t> g_texture_filter{0};
+std::atomic<bool> g_fine_depth{false};
+std::atomic<int> g_wanted_api{0}, g_used_api{0};
 
 std::uint64_t next_event_time() {
     std::uint64_t t = UINT64_MAX;
@@ -597,6 +600,14 @@ bool request_state_operation(bool loading, const char *path, void (*complete)(bo
 
 void set_video_options(std::uint32_t options) { g_video_options.store(options, std::memory_order_relaxed); }
 std::uint32_t video_options() { return g_video_options.load(std::memory_order_relaxed); }
+void set_texture_filter(std::uint32_t places) { g_texture_filter.store(places, std::memory_order_relaxed); }
+std::uint32_t texture_filter() { return g_texture_filter.load(std::memory_order_relaxed); }
+void want_graphics_api(int api) { g_wanted_api.store(api); }
+int wanted_graphics_api() { return g_wanted_api.load(); }
+void note_graphics_api(int api) { g_used_api.store(api); }
+int graphics_api() { return g_used_api.load(); }
+void set_fine_depth(bool on) { g_fine_depth.store(on, std::memory_order_relaxed); }
+bool fine_depth() { return g_fine_depth.load(std::memory_order_relaxed); }
 void set_video_scale(std::uint32_t scale) { g_video_scale.store(scale, std::memory_order_relaxed); }
 std::uint32_t video_scale() { return g_video_scale.load(std::memory_order_relaxed); }
 

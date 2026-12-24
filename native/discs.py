@@ -20,9 +20,9 @@ import disc  # noqa: E402  (the engine's reader of disc images)
 # key, folder in extracted/, name, program, its SHA-1, size of the whole disc in bytes
 GAMES = [
     ('XL', 'xl', 'Dynasty Warriors 4: Xtreme Legends', 'SLUS_208.12', '0369de24020b3eec441ac3e4d2e642a00ea886d7', 3620831232),
-    ('DW4', 'dw4', 'Dynasty Warriors 4', 'SLUS_206.53', '31aa06a42d576a6d08fbeb0869760b3d0a0a0b9d', 3723919360),
     ('EMPIRES', 'emp', 'Dynasty Warriors 4: Empires', 'SLUS_209.38', '5ff7ba1071543719a64708776b044dd3d846dbbb', 3740958720),
 ]
+NOT_NEEDED = 'SLUS_206.53'  # Dynasty Warriors 4 itself: all of it, down to every film, is on the disc of Xtreme Legends too
 REGIONS = {'SLUS': 'USA', 'SCUS': 'USA', 'SLES': 'European', 'SCES': 'European', 'SLPM': 'Japanese', 'SLPS': 'Japanese', 'SCPS': 'Japanese', 'SLKA': 'Korean',
            'SCKA': 'Korean', 'SLAJ': 'Asian', 'SCAJ': 'Asian'}
 PACKED = {'.chd', '.cso', '.zso', '.zip', '.7z', '.rar', '.gz', '.bin', '.img', '.cue', '.nrg', '.mdf'}
@@ -61,6 +61,8 @@ def look(path):
         return None, 'not a PlayStation 2 disc image, or a damaged one (%s)' % problem
     if not name:
         return None, 'not a PlayStation 2 game disc'
+    if name == NOT_NEEDED:
+        return None, 'Dynasty Warriors 4 is not needed: all of it is on the disc of Xtreme Legends too'
     for key, _, title, wanted, sha1, whole in GAMES:
         if name == wanted:
             if size < whole:
@@ -70,7 +72,7 @@ def look(path):
             return key, '%s (USA)' % title
     region = REGIONS.get(name[:4])
     if region and region != 'USA':
-        return None, 'the %s version of a game (%s). Only the USA versions of the three games work' % (region, name)
+        return None, 'the %s version of a game (%s). Only the USA versions work' % (region, name)
     return None, 'another game (%s)' % name
 
 
@@ -108,7 +110,7 @@ def find(native, places):
     print()
     for key, _, title, _, _, _ in GAMES:
         print('%-36s %s' % (title, 'found' if key in found else 'not found' + (' (optional: without it there is no EMPIRE MODE)' if key == 'EMPIRES' else ' (needed)')))
-    return 0 if 'XL' in found and 'DW4' in found else 1
+    return 0 if 'XL' in found else 1
 
 
 def known(native):

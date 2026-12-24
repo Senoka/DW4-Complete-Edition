@@ -1,0 +1,19 @@
+#pragma once
+// The six figures of Empires' officer editor in Xtreme Legends (dw4ce_figures.cpp)
+
+#include "ps2/generated.hpp"
+
+#include <cstdint>
+
+namespace dw4ce::figures {
+
+bool here();                                  // figures.bin is there
+int of_slot(std::uint32_t i);                 // which of the six the edited officer in this place is; -1: the old man or woman
+void show(std::uint32_t body, int figure);    // from now on body 42 or 43 (0, 1) is this figure
+std::uint32_t place_of(std::uint32_t first, std::uint32_t step, std::uint32_t part);  // where the texture of a part lies; 0: unknown
+void battle();                                // a battle begins: the bodies of the players' edited officers
+std::uint32_t tone_of(std::uint32_t voice);   // which of Empires' four other voices the man's (42) or the woman's (43) is in this battle, 1 to 4; 0: itself
+std::uint32_t tone_cries(ps2::Cpu &, std::uint32_t voice, std::uint32_t which), tone_line(ps2::Cpu &, std::uint32_t number), lines_listed(ps2::Cpu &);
+bool file(std::uint32_t &number);             // the number of one of our files becomes one the game can use
+
+}

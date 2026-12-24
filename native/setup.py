@@ -205,11 +205,10 @@ def main():
     say('== 1 of 4: the discs')
     if len(sys.argv) > 1 or not os.path.exists(os.path.join(HERE, 'discs.txt')):
         if discs.find(HERE, sys.argv[1:] or [game.ROOT]):
-            stop('Dynasty Warriors 4 and Xtreme Legends are both needed.')
+            stop('Dynasty Warriors 4: Xtreme Legends is needed.')
     image = game.discs()
-    for key in ('XL', 'DW4'):
-        if not os.path.exists(image[key]):
-            stop('This disc image is not there any more: %s' % image[key])
+    if not os.path.exists(image['XL']):
+        stop('This disc image is not there any more: %s' % image['XL'])
     discs.unpack(HERE, game.UNPACKED)
     empires = os.path.exists(image['EMPIRES']) and os.path.exists(os.path.join(game.UNPACKED, 'emp', 'LINKDATA.IDX'))
     if empires:

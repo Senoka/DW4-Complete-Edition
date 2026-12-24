@@ -348,6 +348,10 @@ if(EMSCRIPTEN OR EXISTS "${PS2_WGPU_DIR}/lib/libwgpu_native.a")
     add_custom_command(OUTPUT "${PS2_GS_WGSL}"
         COMMAND ${CMAKE_COMMAND} -DSRC=${CMAKE_SOURCE_DIR}/runtime/src/gs/gpu/gs.wgsl -DOUT=${PS2_GS_WGSL} -DNAME=kGsShader -P ${CMAKE_SOURCE_DIR}/cmake/embed.cmake
         DEPENDS runtime/src/gs/gpu/gs.wgsl cmake/embed.cmake VERBATIM)
+    set(PS2_ENHANCE_WGSL "${CMAKE_BINARY_DIR}/enhance_wgsl.cpp")
+    add_custom_command(OUTPUT "${PS2_ENHANCE_WGSL}"
+        COMMAND ${CMAKE_COMMAND} -DSRC=${CMAKE_SOURCE_DIR}/runtime/src/gs/gpu/enhance.wgsl -DOUT=${PS2_ENHANCE_WGSL} -DNAME=kEnhanceShader -P ${CMAKE_SOURCE_DIR}/cmake/embed.cmake
+        DEPENDS runtime/src/gs/gpu/enhance.wgsl cmake/embed.cmake VERBATIM)
     set(PS2_BLIT_WGSL "${CMAKE_BINARY_DIR}/blit_wgsl.cpp")
     add_custom_command(OUTPUT "${PS2_BLIT_WGSL}"
         COMMAND ${CMAKE_COMMAND} -DSRC=${CMAKE_SOURCE_DIR}/runtime/src/gs/gpu/blit.wgsl -DOUT=${PS2_BLIT_WGSL} -DNAME=kBlitShader -P ${CMAKE_SOURCE_DIR}/cmake/embed.cmake
@@ -371,7 +375,7 @@ if(EMSCRIPTEN OR EXISTS "${PS2_WGPU_DIR}/lib/libwgpu_native.a")
         list(APPEND PS2_HW_SOURCES "${PS2_HW_WGSL}" "${PS2_HW_SYNC_WGSL}" "${PS2_CACHE_WGSL}")
     endif()
     if(NOT PS2_PREBUILT)
-        target_sources(ps2runtime PRIVATE runtime/src/gs/gpu/gpu.cpp runtime/src/gs/gpu/tiles.cpp "${PS2_GS_WGSL}" "${PS2_BLIT_WGSL}" ${PS2_HW_SOURCES})
+        target_sources(ps2runtime PRIVATE runtime/src/gs/gpu/gpu.cpp runtime/src/gs/gpu/enhance.cpp runtime/src/gs/gpu/tiles.cpp "${PS2_GS_WGSL}" "${PS2_ENHANCE_WGSL}" "${PS2_BLIT_WGSL}" ${PS2_HW_SOURCES})
     endif()
     target_compile_definitions(ps2runtime ${PS2_API} PS2_GPU)
     if(EMSCRIPTEN)
@@ -913,7 +917,7 @@ if(PS2_GENERATED)
         return()
     endif()
 
-    add_executable(ps2run host/main.cpp host/crash.cpp host/switch_file.cpp host/dw4ce.cpp host/dw4ce_empires.cpp host/dw4ce_empires_limits.cpp host/dw4ce_empires_menu.cpp host/dw4ce_camera.cpp host/dw4ce_wide.cpp host/dw4ce_near.cpp host/dw4ce_addresses.cpp host/dw4ce_empires_addresses.cpp host/dw4ce_menu.cpp host/dw4ce_mainmenu.cpp host/dw4ce_crowd.cpp host/dw4ce_squads.cpp host/dw4ce_officers.cpp host/dw4ce_officer_list.cpp host/dw4ce_officer_painting.cpp host/dw4ce_officer_names.cpp host/dw4ce_officer_moves.cpp host/dw4ce_far.cpp host/dw4ce_hidden.cpp host/dw4ce_models.cpp host/dw4ce_thin.cpp host/dw4ce_playlog.cpp)  # crash.cpp: the lines a crash writes to the log; switch_file.cpp: switches.txt
+    add_executable(ps2run host/main.cpp host/crash.cpp host/switch_file.cpp host/dw4ce.cpp host/dw4ce_empires.cpp host/dw4ce_empires_limits.cpp host/dw4ce_empires_menu.cpp host/dw4ce_edited.cpp host/dw4ce_figures.cpp host/dw4ce_editor.cpp host/dw4ce_camera.cpp host/dw4ce_wide.cpp host/dw4ce_enhance.cpp host/dw4ce_near.cpp host/dw4ce_addresses.cpp host/dw4ce_empires_addresses.cpp host/dw4ce_menu.cpp host/dw4ce_mainmenu.cpp host/dw4ce_crowd.cpp host/dw4ce_squads.cpp host/dw4ce_officers.cpp host/dw4ce_officer_list.cpp host/dw4ce_officer_painting.cpp host/dw4ce_officer_names.cpp host/dw4ce_officer_moves.cpp host/dw4ce_far.cpp host/dw4ce_hidden.cpp host/dw4ce_models.cpp host/dw4ce_thin.cpp host/dw4ce_playlog.cpp)  # crash.cpp: the lines a crash writes to the log; switch_file.cpp: switches.txt
     if(PS2_SECOND_GENERATED)
         target_link_libraries(ps2run PRIVATE ps2game2)
         target_compile_definitions(ps2run PRIVATE PS2_SECOND_PROGRAM="${PS2_SECOND_NAME}")
@@ -995,7 +999,7 @@ if(PS2_GENERATED)
         # the game controller path tested with SDL's virtual controllers, no game needed: ninja -C build/native-<game> ps2padtest
         add_executable(ps2padtest EXCLUDE_FROM_ALL host/pad_test.cpp host/window.cpp host/keymap.cpp host/quickmenu.cpp host/stretch.cpp)
         target_include_directories(ps2padtest PRIVATE runtime/src)
-        target_link_libraries(ps2padtest PRIVATE ps2runtime SDL2::SDL2)
+        target_link_libraries(ps2padtest PRIVATE ps2runtime SDL2::SDL2 $<$<PLATFORM_ID:Windows>:dwmapi>)
         # the keys.ini widescreen line, no game and no window needed: ninja -C build/native-<game> ps2keymapwidescreentest
         add_executable(ps2keymapwidescreentest EXCLUDE_FROM_ALL tests/keymap_widescreen.cpp host/keymap.cpp)
         target_include_directories(ps2keymapwidescreentest PRIVATE runtime/src host)

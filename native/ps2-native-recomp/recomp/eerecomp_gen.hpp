@@ -27,6 +27,17 @@ struct Entries {
 };
 Entries read_entries(const std::string &path);
 
+// What the native port changes in the program while it is translated: hooks (CodegenOptions::probes), switched and edited instructions.
+struct CodeChanges {
+    std::set<std::uint32_t> probes;
+    std::map<std::uint32_t, Toggle> toggles;
+    std::map<std::uint32_t, Edit> edits;
+};
+std::map<std::uint32_t, Toggle> read_toggles(const std::string &path);
+std::map<std::uint32_t, Edit> read_edits(const std::string &path);
+// hooks.txt, toggles.txt and edits.txt of a game folder; a file that is not there changes nothing.
+CodeChanges read_changes(const std::filesystem::path &game_dir);
+
 // Jumps and calls of the program that go to an address resolved when the game runs (imports of a relocatable module).
 std::set<std::uint32_t> dynamic_sites(const Links &links);
 
@@ -110,6 +121,8 @@ struct LiveRequest {
     bool sparse_checks = false;          // true: the image is checked by the first words of its functions (entry_head_checks)
     std::vector<std::uint32_t> candidates;  // words of memory that point into the image: possible function starts (Search::candidates)
     std::uint32_t text_begin = 0, text_end = 0;   // not 0: the image holds code only in [text_begin, text_end), the rest is data and no pointer into it is a function
+    const CodeChanges *changes = nullptr;  // what the build changes in this program: code translated now has to be changed like the build's
+    bool program_code = false;             // the image is a piece of the program itself (the edits are meant for it, not for what lies in a window)
     std::vector<std::uint32_t> served;      // calls and jumps to these addresses of the image are not followed: something else translated them (Search::served)
 };
 

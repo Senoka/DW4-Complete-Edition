@@ -125,39 +125,6 @@ std::vector<std::pair<std::string, std::filesystem::path>> read_programs(const s
     return found;
 }
 
-// One switched instruction per line: ADDRESS WORD COND_ADDRESS VALUE, all hex; '#' starts a comment.
-std::map<std::uint32_t, Toggle> read_toggles(const std::string &path) {
-    std::ifstream in(ps2::os::path(path));
-    if (!in) throw std::runtime_error("cannot read " + path);
-    std::map<std::uint32_t, Toggle> toggles;
-    for (std::string text; std::getline(in, text);) {
-        text = text.substr(0, text.find('#'));
-        std::istringstream fields(text);
-        std::uint32_t address, word, cond, value;
-        if (!(fields >> std::hex >> address >> word >> cond >> value)) continue;
-        toggles[address] = {word, cond, static_cast<std::uint16_t>(value)};
-    }
-    return toggles;
-}
-
-// One changed instruction per line: ADDRESS wide, ADDRESS var ADDRESS_OF_THE_WORD, or ADDRESS plus ADDRESS_OF_THE_WORD (added to the instruction's own number), hex; '#' starts a comment.
-std::map<std::uint32_t, Edit> read_edits(const std::string &path) {
-    std::ifstream in(ps2::os::path(path));
-    if (!in) throw std::runtime_error("cannot read " + path);
-    std::map<std::uint32_t, Edit> edits;
-    for (std::string text; std::getline(in, text);) {
-        text = text.substr(0, text.find('#'));
-        std::istringstream fields(text);
-        std::uint32_t address, var = 0;
-        std::string kind;
-        if (!(fields >> std::hex >> address >> kind)) continue;
-        if (kind == "wide") edits[address].wide = true;
-        else if ((kind == "var" || kind == "plus") && fields >> std::hex >> var) edits[address].var = var, edits[address].plus = kind == "plus";
-        else throw std::runtime_error("cannot understand \"" + text + "\" in " + path);
-    }
-    return edits;
-}
-
 int usage() {
     std::fprintf(stderr, "usage: eerecomp <elf> [--entries file] [--modules dir] [--overlays dir] [--programs dir] [--probes file] [--toggles file] [--edits file] [--out dir] [--stats]\n");
     std::fprintf(stderr, "       eerecomp --live-image <captured.bin> --base <hex> --stamp <hex> --out <dir> [--entry <hex>]... [--expect-name <base_crc>] [--dense-checks]\n");

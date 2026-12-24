@@ -14,6 +14,7 @@
 
 #include "dw4ce.hpp"
 #include "dw4ce_addresses.hpp"
+#include "dw4ce_figures.hpp"
 #include "dw4ce_guest.hpp"
 
 #include "ps2/disc.hpp"
@@ -118,6 +119,7 @@ bool for_others_only(std::uint32_t style) { return style == 46 || style == 50 ||
 }  // namespace
 
 std::uint32_t moves_wanted(Cpu &) {  // 0x1CBC80: the styles this battle needs are about to be put together
+    figures::battle();
     const bool wanted = officer_plays(0) || officer_plays(1);
     for (const Row &row : moves().rows)
         for (std::uint32_t k = 0; k < kStyleSize; ++k) st8(kStyles + row.style * kStyleSize + k, wanted ? row.is[k] : row.was[k]);
@@ -153,7 +155,10 @@ std::uint32_t rank_of(Cpu &c) {  // 0x1C8B00: a0 the person; the rank, or 7 for 
 // a0 the number of a file: read it, at once or when the disc is free, and say where it is going to be
 std::uint32_t file_wanted(Cpu &c) {  // 0x130140 and 0x130800
     const std::uint32_t number = c.r[4].w[0] & 0xFFFF;
-    if (number < kFirstFile || number - kFirstFile >= moves().places.size()) return 0;
+    static const bool log = std::getenv("DW4_FILES") != nullptr;  // DW4_FILES=1: which files (one less than in the .IDX) are asked for, and by whom
+    if (log) std::fprintf(stderr, "[file] f%llu %u from %X (s0-s5 %X %X %X %X %X %X)\n", static_cast<unsigned long long>(frame_count()), number, c.r[31].w[0], c.r[16].w[0], c.r[17].w[0], c.r[18].w[0], c.r[19].w[0], c.r[20].w[0], c.r[21].w[0]);
+    if (std::uint32_t figure = number; figures::file(figure)) return set(c.r[4], figure), editor::reads_now(c) ? c.r[31].w[0] | kReturn : 0;
+    if (number < kFirstFile || number - kFirstFile >= moves().places.size()) return editor::reads_now(c) ? c.r[31].w[0] | kReturn : 0;
     const Place &p = moves().places[number - kFirstFile];
     for (std::uint32_t i = 0; i < p.size; ++i) st8(p.address + i, moves().file[p.at + i]);
     set(c.r[2], p.address);

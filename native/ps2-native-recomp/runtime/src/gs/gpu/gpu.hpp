@@ -35,6 +35,7 @@ void load_clut(std::uint64_t tex0, std::uint64_t texclut);
 void flush();
 void texflush();
 void depth_view(const State &s, std::uint64_t id);  // ps2/depth_view.hpp
+void enhance_view(const State &s, std::uint64_t id);  // ps2/enhance.hpp
 void wait_idle();
 void download(std::uint8_t *memory, std::uint32_t offset = 0, std::uint32_t bytes = kMemorySize);
 bool download_async(std::uint8_t *memory, std::uint32_t offset, std::uint32_t bytes, std::uint32_t serial);

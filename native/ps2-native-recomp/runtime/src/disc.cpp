@@ -2,6 +2,7 @@
 #include "ps2/disc_bundle.hpp"
 #include "ps2/hitch.hpp"
 #include "ps2/os.hpp"
+#include "ps2/system.hpp"
 #include "disc_folder.hpp"
 #include "load_stats.hpp"
 
@@ -231,18 +232,22 @@ void swap_disc() {
 }
 
 namespace {
-std::uint32_t g_extra_first = 0xFFFFFFFFu;
-std::vector<std::uint8_t> g_extra;
+std::uint32_t g_extra_first = 0xFFFFFFFFu;  // the lowest of the places below
+struct Extra { std::uint32_t first; std::vector<std::uint8_t> data; };
+std::vector<Extra> g_extras;                // the highest place first
 }
 
 void add_extra(std::uint32_t first_sector, std::vector<std::uint8_t> data) {
-    g_extra_first = first_sector;
-    g_extra = std::move(data);
+    g_extras.push_back({first_sector, std::move(data)});
+    std::sort(g_extras.begin(), g_extras.end(), [](const Extra &a, const Extra &b) { return a.first > b.first; });
+    g_extra_first = g_extras.back().first;
 }
 
 bool read(std::uint32_t sector, std::uint32_t count, void *out) {
     if (sector >= g_extra_first) {
-        const std::uint64_t from = std::uint64_t{sector - g_extra_first} * kSector, want = std::uint64_t{count} * kSector;
+        const Extra &extra = *std::find_if(g_extras.begin(), g_extras.end(), [sector](const Extra &e) { return sector >= e.first; });
+        const std::vector<std::uint8_t> &g_extra = extra.data;
+        const std::uint64_t from = std::uint64_t{sector - extra.first} * kSector, want = std::uint64_t{count} * kSector;
         const std::uint64_t got = from < g_extra.size() ? std::min<std::uint64_t>(want, g_extra.size() - from) : 0;
         if (got) std::memcpy(out, g_extra.data() + from, static_cast<std::size_t>(got));
         std::memset(static_cast<std::uint8_t *>(out) + got, 0, static_cast<std::size_t>(want - got));
@@ -263,6 +268,8 @@ bool read(std::uint32_t sector, std::uint32_t count, void *out) {
     // boundary is not a gap in the image. Say so once, and say it when a read comes back short (the rest is filled with
     // zeros, which would otherwise go unnoticed). PS2_TRACE_DISC=1 prints every read in layer 1 and past the 4 GiB line.
     static const bool trace = !os::env("PS2_TRACE_DISC").empty();
+    static const bool every = os::env("PS2_TRACE_DISC") == "2";  // and every read at all, to see which files a scene needs
+    if (every) std::fprintf(stderr, "[disc] f%llu read sector %u count %u\n", static_cast<unsigned long long>(frame_count()), sector, count);
     static std::uint32_t short_reads = 0, layer1_reads = 0;
     if (g_indexed && g_layer1 && count && sector + count > g_layer1 && (!layer1_reads++ || trace))
         std::fprintf(stderr, "[disc] read in layer 1: sector %u count %u (read %u)\n", sector, count, layer1_reads);

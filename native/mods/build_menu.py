@@ -14,18 +14,23 @@ import sys
 BASE = 0x05000000
 WORD_DROP = 0  # how much lower the choices' words stand in their cells
 MAGIC = 0x4D344544  # "DE4M"
-VERSION = 6         # dw4ce_menu.cpp knows it too
+VERSION = 10         # dw4ce_menu.cpp knows it too
 ARCHIVE = 178       # the pictures of the Option menu in LINKDATA
 SELECT_ARCHIVE, SELECT_MODEL = 21, 13  # those of the character select screen; SELECT MODEL among them
-OFFICERS = 0x80     # where in the header the address of SELECT OFFICER is
+OFFICERS = 0x80     # where in the header the address of SELECT OFFICER is; behind it that of the second page's letters, and their height
 SECTOR = 2048
 
 LABEL_ROW, CELL_W, CELL_H = 30, 96, 32
 PAGE_W = 256
 # the labels of the page in the order of its rows, two for the game's own Settings page and one for its Sound page, then the words of the choices
-LABELS = ['ORIGINAL GAME', 'VIEW DISTANCE', 'TROOP DISTANCE', 'SOLDIERS', 'RESOLUTION', 'ASPECT RATIO', 'FIELD OF VIEW', 'CAMERA HEIGHT', 'CPU POWER', 'DEFAULT',
-          'SQUAD SIZE', 'MASS BATTLES', 'SOUNDS AT ONCE']
-WORDS = ['NORMAL', 'LARGE', 'HUGE', 'OFF', 'ON', '4:3', '16:9']
+LABELS = ['ORIGINAL GAME', 'VIEW DISTANCE', 'TROOP DISTANCE', 'SOLDIERS', 'RESOLUTION', 'TEXTURE FILTER', 'ASPECT RATIO', 'FIELD OF VIEW', 'CAMERA HEIGHT', 'CPU POWER', 'DEFAULT',
+          'SOUNDS AT ONCE']  # the last one for the SOUND page
+WORDS = ['OFF', 'ON', '4:3', '16:9']
+SETTINGS = ['ORIGINAL GAME', 'SQUAD SIZE', 'MASS BATTLES', 'TURN LOCK']  # our rows of the SETTINGS page
+SIZES = ['NORMAL', 'LARGE', 'HUGE', 'OFF', 'ON']
+EFFECTS = ['EFFECTS', 'SHADOWS', 'AMBIENT SHADE', 'LIGHTING', 'SURFACES', 'GLOW', 'SUNBEAMS', 'COLORS', 'SMOOTH EDGES', 'RENDERER', 'DEFAULT']  # the second page
+SWITCH = ['OFF', 'ON', 'DIRECTX', 'VULKAN']
+WIDE_WORDS, WIDE_CELL = ('DIRECTX', 'VULKAN'), 124  # drawn narrower, like the game's own BEGINNER
 GAME_WORDS = {'NORMAL': (96, 0), 'OFF': (96, 32), 'ON': (0, 32)}  # their cells in the pictures of the choices
 
 
@@ -253,6 +258,30 @@ def from_art(text):
     return [[0.0 if c == '.' else (int(c, 16) - 6) / 8 for c in r.ljust(width, '.')] for r in rows]
 
 
+def cross(v):
+    """An X from a V: the V at half its height, and below it the same turned round."""
+    rows = [y for y, r in enumerate(v) if max(r) > 0.3]
+    v = v[rows[0]:rows[-1] + 1]
+    h, w = len(v), len(v[0])
+    out = [[0.0] * w for _ in range(h)]
+    for y in range((h + 1) // 2):
+        pair = [v[min(2 * y + k, h - 1)] for k in (0, 1)]
+        for x in range(w):
+            b = 0.6 * max(pair[0][x], pair[1][x]) + 0.4 * min(pair[0][x], pair[1][x])
+            for to_y, to_x in ((y, x), (h - 1 - y, w - 1 - x)):
+                out[to_y][to_x] = max(out[to_y][to_x], b)
+    return out
+
+
+def k_of(stem, v):
+    """A K from an I and a V."""
+    rows = [y for y, r in enumerate(v) if max(r) > 0.3]
+    x = cross(v)
+    stem = stem[rows[0]:rows[-1] + 1]
+    half = len(x[0]) // 2
+    return [a[:-1] + [max(a[-1], b[half])] + b[half + 1:] for a, b in zip(stem, x)]
+
+
 def outlined(fill, top, height=LABEL_ROW, margin=3):
     """Puts the black outline of the game's lettering around the bright pixels of `fill`."""
     w, h = len(fill[0]) + 2 * margin, height
@@ -288,6 +317,11 @@ def letters(p):
     global WORD_DROP
     WORD_DROP = top - 7
     out['Z'] = outlined(from_art(Z_ART), 7)
+    i, row, x0, x1 = SOURCES['V']
+    out['X'] = outlined(cross([[light(p[i], x, row * LABEL_ROW + y, 188.0)[0] for x in range(x0, x1 + 1)] for y in range(LABEL_ROW)]), 7)
+    # K: the stem is the I, the arms are the right half of the X
+    stem = [[light(p[SOURCES['I'][0]], x, SOURCES['I'][1] * LABEL_ROW + y, 188.0)[0] for x in range(SOURCES['I'][2], SOURCES['I'][3] + 1)] for y in range(LABEL_ROW)]
+    out['K'] = outlined(k_of(stem, [[light(p[i], x, row * LABEL_ROW + y, 188.0)[0] for x in range(x0, x1 + 1)] for y in range(LABEL_ROW)]), 7)
     for c, art in DIGITS.items():
         out[c] = outlined(from_art(art), 7)
     tail = from_art(Q_TAIL)
@@ -385,6 +419,41 @@ TITLE = {'G': (8, 132, 150, 0), 'R': (2, 104, 121, 0), 'A': (10, 26, 44, 0), 'P'
          'C': (2, 27, 44, 0), 'S': (1, 27, 41, 0)}
 
 
+def lettering(p, alphabet, styles, palette, labels, words):
+    """The picture of a page's lettering: its labels, below one another, then the words of its choices in grey and in yellow."""
+    page_h = (len(labels) * LABEL_ROW + len(words) * CELL_H - 1) // 4 * 4  # the last four rows of a cell are empty, and not drawn: 640 rows end with a page of video memory
+    assert page_h <= 640
+    clear = next(k for k, v in enumerate(palette) if v[3] == 0)
+    page, ends = [clear] * (PAGE_W * page_h), []
+    for i, text in enumerate(labels):
+        rows, end = compose(alphabet, text)
+        ends.append(end)
+        for y, line in enumerate(rows):
+            for x, (b, a) in enumerate(line):
+                if a > 0.02 and x < PAGE_W:
+                    page[(i * LABEL_ROW + y) * PAGE_W + x] = nearest(styles[0][0], b, a, styles[0][1], styles[0][2])
+    for i, text in enumerate(words):
+        rows, end = compose(alphabet, text)
+        cell_w = WIDE_CELL if text in WIDE_WORDS else CELL_W
+        shift = (cell_w - (end - 13)) // 2 - 13
+        top = len(labels) * LABEL_ROW + i * CELL_H
+        if text in GAME_WORDS:  # the menu has it in both colours
+            for k in (1, 2):
+                for y in range(CELL_H):
+                    for x in range(CELL_W):
+                        v = p[k - 1].at(GAME_WORDS[text][0] + x, GAME_WORDS[text][1] + y)
+                        if styles[k][0][v][3]:
+                            assert y < CELL_H - 4
+                            page[(top + y) * PAGE_W + (k - 1) * CELL_W + x] = k * 16 + v
+            continue
+        for k in (1, 2):
+            for y, line in enumerate(rows):
+                for x, (b, a) in enumerate(line):
+                    if a > 0.02 and y + WORD_DROP < CELL_H - 4:
+                        page[(top + y + WORD_DROP) * PAGE_W + (k - 1) * cell_w + shift + x] = k * 16 + nearest(styles[k][0], b, a, styles[k][1], styles[k][2])
+    return page, page_h, ends
+
+
 def main():
     iso, idx, out_path = sys.argv[1:4]
     preview = sys.argv[4] if len(sys.argv) > 4 else None
@@ -408,34 +477,10 @@ def main():
     styles = [(p[50].palette, (188, 188, 188), 128), (p[0].palette, (124, 124, 124), 128), (p[1].palette, (226, 225, 74), 128)]
     palette = [c for style in styles for c in (style[0] + [(0, 0, 0, 0)] * 16)[:16]]
     palette += [(0, 0, 0, 0)] * (256 - len(palette))
-    page_h = len(LABELS) * LABEL_ROW + len(WORDS) * CELL_H
-    page_h = (page_h + 15) // 16 * 16
-    clear = next(k for k, v in enumerate(palette) if v[3] == 0)
-    page, ends = [clear] * (PAGE_W * page_h), []
-    for i, text in enumerate(LABELS):
-        rows, end = compose(alphabet, text)
-        ends.append(end)
-        for y, line in enumerate(rows):
-            for x, (b, a) in enumerate(line):
-                if a > 0.02 and x < PAGE_W:
-                    page[(i * LABEL_ROW + y) * PAGE_W + x] = nearest(styles[0][0], b, a, styles[0][1], styles[0][2])
-    for i, text in enumerate(WORDS):
-        rows, end = compose(alphabet, text)
-        shift = (CELL_W - (end - 13)) // 2 - 13
-        top = len(LABELS) * LABEL_ROW + i * CELL_H
-        if text in GAME_WORDS:  # the menu has it in both colours
-            for k in (1, 2):
-                for y in range(CELL_H):
-                    for x in range(CELL_W):
-                        v = p[k - 1].at(GAME_WORDS[text][0] + x, GAME_WORDS[text][1] + y)
-                        if styles[k][0][v][3]:
-                            page[(top + y) * PAGE_W + (k - 1) * CELL_W + x] = k * 16 + v
-            continue
-        for k in (1, 2):
-            for y, line in enumerate(rows):
-                for x, (b, a) in enumerate(line):
-                    if a > 0.02 and y + WORD_DROP < CELL_H:
-                        page[(top + y + WORD_DROP) * PAGE_W + (k - 1) * CELL_W + shift + x] = k * 16 + nearest(styles[k][0], b, a, styles[k][1], styles[k][2])
+    page, page_h, ends = lettering(p, alphabet, styles, palette, LABELS, WORDS)
+    effects, effects_h, more = lettering(p, alphabet, styles, palette, EFFECTS, SWITCH)
+    settings, settings_h, rest = lettering(p, alphabet, styles, palette, SETTINGS, SIZES)
+    ends += more + rest
 
     # 4. the title of the officers' list on the character select screen
     model = select_model(iso, idx)
@@ -443,14 +488,16 @@ def main():
 
     # the block: header, then the pictures, each at a multiple of 16
     parts = [bytes(listing[i] | listing[i + 1] << 4 for i in range(0, len(listing), 2)), bytes(title), bytes(page),
-             b''.join(struct.pack('<4B', *palette[(k & 0xE7) | ((k & 8) << 1) | ((k & 16) >> 1)]) for k in range(256)), bytes(officer)]
+             b''.join(struct.pack('<4B', *palette[(k & 0xE7) | ((k & 8) << 1) | ((k & 16) >> 1)]) for k in range(256)), bytes(officer), bytes(effects), bytes(settings)]
     header, at, blob = [MAGIC, VERSION], 0x100, b''
     for part in parts:
         header.append(BASE + at + len(blob))
         blob += part + bytes(-len(part) % 16)
-    officers = header.pop()
-    header += [height, page_h, graphics_end] + ends
-    header += [0] * (OFFICERS // 4 - len(header)) + [officers]
+    third, second, officers = header.pop(), header.pop(), header.pop()
+    header += [height, page_h, graphics_end]
+    header += [0] * (OFFICERS // 4 - len(header)) + [officers, second, effects_h, third] + ends
+    assert len(header) <= 0xFC // 4
+    header += [0] * (0xFC // 4 - len(header)) + [settings_h]
     with open(out_path, 'wb') as out:
         out.write(struct.pack('<%dI' % len(header), *header).ljust(0x100, b'\0') + blob)
     assert 0x100 + len(blob) <= 0x80000, 'the moves of the officers begin at 0x05080000'
@@ -459,6 +506,8 @@ def main():
         save(preview, 'list', pic.w, height, listing, pic.palette)
         save(preview, 'title', 240, 624, title, p[47].palette)
         save(preview, 'page', PAGE_W, page_h, page, palette)
+        save(preview, 'effects', PAGE_W, effects_h, effects, palette)
+        save(preview, 'settings', PAGE_W, settings_h, settings, palette)
         save(preview, 'officer', model.w, model.h, officer, model.palette)
         save(preview, 'model', model.w, model.h, model.index, model.palette)
 

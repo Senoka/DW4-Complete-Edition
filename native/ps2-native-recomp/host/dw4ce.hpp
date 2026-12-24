@@ -25,6 +25,11 @@ struct Settings {
     bool crowded = false;  // no limit on the squads in one place, so none waits behind the front line
     int fov = 45;          // how wide the camera sees in battle, in degrees across a 4:3 picture: 45 (the original) to 90. 16:9 shows more at the sides
     int height = 0;        // how much higher the camera behind the player is, 0 (the original) to graphics::kHeights
+    int filter = 0;        // how textures are read, 0 (the original) to graphics::kFilters
+    // The effects (ps2/enhance.hpp), all 0 in the original: 0 to 3, the last two 0 or 1
+    int shadows = 0, shade = 0, light = 0, surfaces = 0, glow = 0, colors = 0, sunbeams = 0, edges = 0;
+    bool turn_lock = true; // an attack turns to the one it hits, whatever the stick says. Off: as in Empires, where the stick comes first (Xtreme Legends only)
+    bool vulkan = false;   // which interface of the graphics card draws, from the next start on: Vulkan, or Direct3D 12
     bool original = false; // ORIGINAL GAME: none of the above counts
     bool operator==(const Settings &) const = default;
 };
@@ -54,20 +59,64 @@ void starts();   // the program was just started, or a state of it was loaded
 void every_frame();
 }
 
+// The four officers one can make, the same in both games (dw4ce_edited.cpp)
+struct Made { std::uint32_t figure, voice, type, skill, colour, parts[4], moves; };  // what is chosen in the officer editor
+
+namespace figures { std::uint32_t lines_listed(ps2::Cpu &), part_placed(ps2::Cpu &), parts_placed(ps2::Cpu &); }  // dw4ce_figures.cpp
+
+// Empires' officer editor inside Xtreme Legends' own (dw4ce_editor.cpp)
+namespace editor {
+constexpr std::uint32_t kFrontDepth = 0xFFB6;  // the page lies at this depth and the four below; nothing else on a menu does
+bool on();
+bool reads_now(ps2::Cpu &);
+bool help_text(ps2::Cpu &);  // the line at the bottom of SELECT FILE, with Delete in it
+bool question(std::uint32_t z, float x0, float y0, float x1, float y1);  // whether this is a piece of the question that is open over a page of the editor
+std::uint32_t files_wanted(ps2::Cpu &), file_shown(ps2::Cpu &), file_chosen(ps2::Cpu &), file_input(ps2::Cpu &), page_wanted(ps2::Cpu &), page_begins(ps2::Cpu &), page_input(ps2::Cpu &),
+    page_drawn(ps2::Cpu &), file_label(ps2::Cpu &), file_drawn(ps2::Cpu &), confirm_drawn(ps2::Cpu &), officer_made(ps2::Cpu &);
+}
+
+namespace edited {
+void write_made(std::uint32_t at, std::uint32_t slot, const Made &);  // the 64 bytes of an officer, his name in them already
+void starts(bool empires);      // this program begins, or goes on
+void forget();                  // a state was loaded
+void main_menu(ps2::Cpu &);     // of Xtreme Legends
+void taken_xl();                // Xtreme Legends takes a save, or goes back to the last one
+void written_xl(ps2::Cpu &);    // it packs one
+std::uint32_t entry_chosen(ps2::Cpu &), taken_empires(ps2::Cpu &), written_empires(ps2::Cpu &), mode_begins(ps2::Cpu &);
+bool opens_editor(ps2::Cpu &);
+}
+
 std::string speed_text();                  // how fast the battle ran since the last call, for the window's title; empty outside a battle
 void every_frame();                        // at every vertical blank, on the emulation thread, before the pads are read
 
-// The rows of our settings, in both games (dw4ce_menu.cpp): the first eight are the GRAPHICS page's, the others stand on the games' own pages
+// The rows of our settings, in both games (dw4ce_menu.cpp): those of the two GRAPHICS pages, the others stand on the games' own pages
 namespace graphics {
-enum Row { original_game, level_view, troop_view, soldiers, resolution, aspect, field_of_view, camera_height, cpu_power, defaults, squad_size, mass_battles, sounds_at_once };
-constexpr int kRowCount = 10;
+enum Row { original_game, level_view, troop_view, soldiers, resolution, texture_filter, aspect, field_of_view, camera_height, cpu_power, defaults,
+           effects, fx_shadows, fx_shade, fx_light, fx_surfaces, fx_glow, fx_sunbeams, fx_colors, fx_edges, renderer, fx_defaults,
+           squad_size, mass_battles, turn_lock, sounds_at_once };
+constexpr int kAllRows = squad_size, kMostRows = effects;  // of both pages, and of the longer one
+constexpr int page_of(int row) { return row >= effects ? 1 : 0; }
+constexpr int first_of(int page) { return page ? effects : 0; }
+constexpr int rows_of(int page) { return page ? squad_size - effects : effects; }  // the last is DEFAULT
+constexpr bool resets(int row) { return row == defaults || row == fx_defaults; }
+constexpr int other_page(int row) {                                                // the row beside it there
+    const int to = 1 - page_of(row), at = row - first_of(page_of(row)), last = rows_of(to) - 1;
+    return first_of(to) + (resets(row) || at > last ? last : at == last ? last - 1 : at);
+}
+constexpr int kFilters = 5;       // steps of the texture filter above the original's: blended levels, then 2, 4, 8 and 16 places along a slant
+inline std::uint32_t filter_places(int step) { return step <= 0 ? 0u : 1u << (step - 1); }
+constexpr int kLevels = 3;        // of an effect, besides off
+int fx_level(int row);            // where an effect stands
+bool fx_switch(int row);          // it can only be on or off
+std::string effects_text();       // for the log
 constexpr int kHeights = 3;       // how many steps the camera can go up
 constexpr int kFov = 45, kFovStep = 5, kFovMost = 90;
 int troop_step(), troop_steps(), fov_step(), fov_steps(), squad_step(), scale();  // where the settings stand
 bool wide();                      // the picture is 16:9
 bool off(int row);                // ORIGINAL GAME is on and the row has no say: drawn in grey
 bool change(int row, int step);   // whether there was anything to change
-bool set_defaults();              // the GRAPHICS page's; not while ORIGINAL GAME is on, like the next two
+bool set_defaults();              // the first GRAPHICS page's; not while ORIGINAL GAME is on, like the next three
+bool set_effects_off();           // the second's
 void set_battle_defaults();       // those of squad size and mass battles
 void set_sound_defaults();        // that of sounds at once
 std::string description(int row);
@@ -81,6 +130,13 @@ void view_made(const ps2::Cpu &c, std::uint32_t view);  // they have been made
 std::uint32_t angle_wanted(ps2::Cpu &), follows(ps2::Cpu &), follows_attack(ps2::Cpu &);
 }
 
+// Shadows, light and the like (dw4ce_enhance.cpp; the work itself is the engine's, ps2/enhance.hpp)
+namespace enhanced {
+void every_frame();
+bool on();
+std::uint64_t view_number(std::uint32_t view);  // what the drawing list says where the land of a view is drawn and its people begin
+}
+
 // The flat pictures of a 16:9 picture: menus and displays (dw4ce_wide.cpp)
 namespace layout {
 void start();
@@ -91,7 +147,7 @@ void every_frame();
 namespace menu {
 void every_frame();
 std::uint32_t rows_made(ps2::Cpu &), row_count_v0(ps2::Cpu &), row_count_a1(ps2::Cpu &), row_search(ps2::Cpu &), list_labels(ps2::Cpu &), list_tenth(ps2::Cpu &),
-    list_glow(ps2::Cpu &), chosen(ps2::Cpu &), title(ps2::Cpu &), input(ps2::Cpu &), glow(ps2::Cpu &), icon(ps2::Cpu &), draw(ps2::Cpu &);
+    list_glow(ps2::Cpu &), chosen(ps2::Cpu &), title(ps2::Cpu &), input(ps2::Cpu &), glow(ps2::Cpu &), events_places(ps2::Cpu &), icon(ps2::Cpu &), draw(ps2::Cpu &);
 }
 
 // The hooks of the Sound page there: one more row, SOUNDS AT ONCE
@@ -102,7 +158,7 @@ std::uint32_t opens(ps2::Cpu &), opened(ps2::Cpu &), down(ps2::Cpu &), up(ps2::C
 
 // The main menu: the original's modes from the start, and EMPIRE MODE (dw4ce_mainmenu.cpp)
 namespace main_menu {
-std::uint32_t original_loaded(ps2::Cpu &), entries_made(ps2::Cpu &), unknown_mode(ps2::Cpu &);
+std::uint32_t logos(ps2::Cpu &), original_loaded(ps2::Cpu &), entries_made(ps2::Cpu &), unknown_mode(ps2::Cpu &);
 }
 
 // The tables of people of the battle that runs (dw4ce.cpp)

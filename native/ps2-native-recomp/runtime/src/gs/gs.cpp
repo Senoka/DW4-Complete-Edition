@@ -866,6 +866,8 @@ void film_over() {
     if (g_film.exchange(false)) std::fprintf(stderr, "[film] frame %llu: the film is over\n", static_cast<unsigned long long>(frame_count()));
 }
 
+std::uint32_t g_corners = 0;
+
 static void draw_shape(State &s, int needed) {
     if (!trace::any() || trace::draw(s, needed)) {
         if (cpu_raster()) raster::draw(s, s.queue, needed);
@@ -912,14 +914,16 @@ static void draw_shape(State &s, int needed) {
     }
 }
 
-[[gnu::always_inline]] static inline void vertex(std::uint32_t x, std::uint32_t y, std::uint32_t z, std::uint8_t f, bool draw) {
+[[gnu::always_inline]] static inline void vertex(std::uint32_t x, std::uint32_t y, std::uint32_t z, std::uint8_t f, bool draw, std::uint8_t part = 0) {
     State &s = g_state;
     if (s.count >= 3) s.count = 2;
+    ++g_corners;
     Vertex &v = s.queue[s.count++];
     v.x = x;
     v.y = y;
     v.z = z;
     v.f = f;
+    v.part = part;
     v.r = static_cast<std::uint8_t>(s.rgbaq);
     v.g = static_cast<std::uint8_t>(s.rgbaq >> 8);
     v.b = static_cast<std::uint8_t>(s.rgbaq >> 16);
@@ -955,6 +959,7 @@ void write(std::uint32_t reg, std::uint64_t value) {
     case 0x00:
         s.prim = value;
         s.count = 0;
+        g_corners = 0;
         break;
     case 0x01: s.rgbaq = value; break;
     case 0x02: s.st = value; break;
@@ -1045,6 +1050,9 @@ void write(std::uint32_t reg, std::uint64_t value) {
 #ifdef PS2_GPU
     case 0x63:  // ours: kDepthViewRegister (ps2/depth_view.hpp)
         if (gpu_on()) gpu::depth_view(s, value);
+        break;
+    case 0x64:  // ours: kViewRegister (ps2/enhance.hpp)
+        if (gpu_on()) gpu::enhance_view(s, value);
         break;
 #endif
     default:
@@ -1137,7 +1145,7 @@ static void write_packed_generic(std::uint32_t reg, const Reg128 &q);
     case 0x4: {
         const bool adc = (q.d[1] >> 47) & 1u;
         ++g_writes[adc ? 0x0C : 0x04];
-        vertex(q.w[0] & 0xFFFFu, q.w[1] & 0xFFFFu, (q.w[2] >> 4) & 0xFFFFFFu, static_cast<std::uint8_t>((q.w[3] >> 4) & 0xFFu), !adc);
+        vertex(q.w[0] & 0xFFFFu, q.w[1] & 0xFFFFu, (q.w[2] >> 4) & 0xFFFFFFu, static_cast<std::uint8_t>((q.w[3] >> 4) & 0xFFu), !adc, static_cast<std::uint8_t>(q.w[2] & 0xFu));
         break;
     }
     case 0x5: {
@@ -1188,7 +1196,9 @@ template <bool Xyzf>
         const bool adc = (q2.d[1] >> 47) & 1u;
         ++g_writes[Xyzf ? (adc ? 0x0C : 0x04) : (adc ? 0x0D : 0x05)];
         if (s.count >= 3) s.count = 2;
+        ++g_corners;
         Vertex &v = s.queue[s.count++];
+        v.part = Xyzf ? static_cast<std::uint8_t>(q2.w[2] & 0xFu) : 0;
         v.x = q2.w[0] & 0xFFFFu;
         v.y = q2.w[1] & 0xFFFFu;
         v.z = Xyzf ? ((q2.w[2] >> 4) & 0xFFFFFFu) : q2.w[2];

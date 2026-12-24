@@ -27,7 +27,11 @@ struct Vertex {
     float q, s, t;
     std::uint32_t u, v;
     std::uint8_t f;
+    std::uint8_t part;  // four more bits below z that PACKED XYZF2 has and the GS drops (gpu/enhance.cpp); in what was padding
 };
+
+// Drawing thread: the corners since the last write to PRIM. Every second triangle of a strip turns the other way round (gpu/enhance.cpp)
+extern std::uint32_t g_corners;
 
 struct Context {
     std::uint64_t tex0, clamp, tex1, tex2, xyoffset, miptbp1, miptbp2, scissor, alpha, test, fba, frame, zbuf;

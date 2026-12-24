@@ -13,14 +13,15 @@ import struct
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from build_menu import Picture, from_art, linkdata_start, save
+from build_menu import Picture, cross, from_art, k_of, linkdata_start, save
 
-MAGIC, VERSION = 0x45344544, 3  # "DE4E"
+MAGIC, VERSION = 0x45344544, 6  # "DE4E"
 ARCHIVE, SECTOR = 38, 2048
 LABELS, WORDS, ICONS, ROWS, CHOICES = 10, 14, 15, 8, 22  # pictures of the archive: the list, the words behind it, its icons, the rows of the pages, their choices
 ROW_W, ROW_H, CELL_W = 160, 24, 80
 PAGE = ['ORIGINAL GAME', 'VIEW DISTANCE', 'TROOP DISTANCE', 'SOLDIERS', 'RESOLUTION', 'ASPECT RATIO', 'FIELD OF VIEW', 'CAMERA HEIGHT', 'CPU POWER',
-        'SQUAD SIZE', 'MASS BATTLES', 'SOUNDS AT ONCE']  # the last three for GAME SETTINGS and SOUND
+        'SQUAD SIZE', 'MASS BATTLES', 'SOUNDS AT ONCE',  # these for GAME SETTINGS and SOUND, the others for the second page of GRAPHICS
+        'EFFECTS', 'SHADOWS', 'AMBIENT SHADE', 'LIGHTING', 'SURFACES', 'GLOW', 'SUNBEAMS', 'COLORS', 'SMOOTH EDGES']
 CELLS = [['LARGE', 'HUGE'], ['4:3', '16:9']]  # NORMAL, ON, OFF and RESET TO DEFAULT are in the game's pictures
 
 
@@ -294,6 +295,14 @@ def serif(pic):
         out[c] = blank(len(fill[0]))
         for y, line in enumerate(fill):
             out[c][7 + y] = list(line)
+    out['X'] = blank(len(out['V'][0]))
+    for y, line in enumerate(cross(out['V'])):
+        out['X'][7 + y] = line
+    out['K'] = blank(1)
+    k = k_of(out['I'], out['V'])
+    out['K'] = blank(len(k[0]))
+    for y, line in enumerate(k):
+        out['K'][7 + y] = line
     tail = from_art(Q_TAIL)
     width = max(len(out['O'][0]), len(tail[0]))
     out['Q'] = [r + [0.0] * (width - len(r)) for r in out['O']]
@@ -420,6 +429,12 @@ def main():
         for y in range(ROW_H):
             for cell in cells:
                 page += cell[y * CELL_W:(y + 1) * CELL_W]
+    page += painted(line_of(alphabet, 'TEXTURE FILTER', ROW_W), p[ROWS].palette, 204)  # a row of the first page of GRAPHICS
+    page += painted(line_of(alphabet, 'RENDERER', ROW_W), p[ROWS].palette, 204)  # one of the second, and its two words
+    cells = [painted(line_of(alphabet, text, CELL_W), grey_palette, max(c[0] for c in grey_palette)) for text in ('DIRECTX', 'VULKAN')]
+    for y in range(ROW_H):
+        for cell in cells:
+            page += cell[y * CELL_W:(y + 1) * CELL_W]
     page_h = len(page) // ROW_W
 
     parts = [packed(label), packed(word), packed(landscape), tim2(ROW_W, page_h, page, p[ROWS].palette)]

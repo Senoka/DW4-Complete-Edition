@@ -18,6 +18,7 @@
 
 #include "dw4ce.hpp"
 #include "dw4ce_addresses.hpp"
+#include "dw4ce_figures.hpp"
 #include "dw4ce_guest.hpp"
 
 #include "ps2/generated.hpp"
@@ -368,6 +369,7 @@ void set_rank_record(std::uint32_t place, std::uint32_t record) {
 //  - The answer to a challenge, see below.
 constexpr std::uint32_t kEditedMan = 42, kFirstVoice = 44, kVoices = 50, kOwnBanks = 0x3623B8, kBankOfAll = 10;
 std::uint32_t voice_head(Cpu &c) {  // 0x171B80: a0 the kind of file, a1 the voice; the description of its sounds
+    if (c.r[4].w[0] == 1 && figures::tone_of(c.r[5].w[0])) return figures::tone_cries(c, c.r[5].w[0], 0);
     if (c.r[4].w[0] != 1 || c.r[5].w[0] < kFirstVoice) return 0;
     if (own_cries(c.r[5].w[0])) return cries_description(c, c.r[5].w[0]);
     set(c.r[5], kEditedMan);
@@ -375,7 +377,9 @@ std::uint32_t voice_head(Cpu &c) {  // 0x171B80: a0 the kind of file, a1 the voi
 }
 std::uint32_t voice_sound(Cpu &c) {  // 0x1719A0: the sounds themselves, and (kind 6) what is said, by the number of the line
     constexpr std::uint32_t kLines = 6;
+    if (c.r[4].w[0] == kLines && c.r[5].w[0] >= 9200) return figures::tone_line(c, c.r[5].w[0]);
     if (c.r[4].w[0] == kLines) return line_sound(c, c.r[5].w[0]);
+    if (c.r[4].w[0] == 1 && figures::tone_of(c.r[5].w[0])) return figures::tone_cries(c, c.r[5].w[0], 1);
     if (c.r[4].w[0] != 1 || c.r[5].w[0] < kFirstVoice) return 0;
     if (own_cries(c.r[5].w[0])) return cries_sound(c, c.r[5].w[0]);
     set(c.r[5], kEditedMan);
@@ -426,10 +430,12 @@ std::uint32_t begins_new(Cpu &) {  // 0x13C710: everybody gets what he begins wi
 }
 std::uint32_t from_card(Cpu &) {  // 0x13AB30 data from the card is taken, 0x13AA90 back to what was saved last
     st32(kMark, 0);  // the next one who asks reads the file
+    edited::taken_xl();
     return 0;
 }
-std::uint32_t to_card(Cpu &) {  // 0x13ABB0
+std::uint32_t to_card(Cpu &c) {  // 0x13ABB0
     save();
+    edited::written_xl(c);
     return 0;
 }
 

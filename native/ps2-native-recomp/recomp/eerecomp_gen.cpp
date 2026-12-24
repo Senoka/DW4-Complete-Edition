@@ -8,6 +8,7 @@
 #include <chrono>
 #include <cstring>
 #include <fstream>
+#include <sstream>
 #include <stdexcept>
 
 namespace recomp {
@@ -283,6 +284,50 @@ std::pair<std::uint32_t, std::uint32_t> StaticProgram::code_range() const {
     return first < last ? std::pair<std::uint32_t, std::uint32_t>{first, last} : std::pair<std::uint32_t, std::uint32_t>{0, 0};
 }
 
+// One switched instruction per line: ADDRESS WORD COND_ADDRESS VALUE, all hex; '#' starts a comment.
+std::map<std::uint32_t, Toggle> read_toggles(const std::string &path) {
+    std::ifstream in(ps2::os::path(path));
+    if (!in) throw std::runtime_error("cannot read " + path);
+    std::map<std::uint32_t, Toggle> toggles;
+    for (std::string text; std::getline(in, text);) {
+        text = text.substr(0, text.find('#'));
+        std::istringstream fields(text);
+        std::uint32_t address, word, cond, value;
+        if (!(fields >> std::hex >> address >> word >> cond >> value)) continue;
+        toggles[address] = {word, cond, static_cast<std::uint16_t>(value)};
+    }
+    return toggles;
+}
+
+// One changed instruction per line: ADDRESS wide, ADDRESS var ADDRESS_OF_THE_WORD, or ADDRESS plus ADDRESS_OF_THE_WORD (added to the instruction's own number), hex; '#' starts a comment.
+std::map<std::uint32_t, Edit> read_edits(const std::string &path) {
+    std::ifstream in(ps2::os::path(path));
+    if (!in) throw std::runtime_error("cannot read " + path);
+    std::map<std::uint32_t, Edit> edits;
+    for (std::string text; std::getline(in, text);) {
+        text = text.substr(0, text.find('#'));
+        std::istringstream fields(text);
+        std::uint32_t address, var = 0;
+        std::string kind;
+        if (!(fields >> std::hex >> address >> kind)) continue;
+        if (kind == "wide") edits[address].wide = true;
+        else if ((kind == "var" || kind == "plus") && fields >> std::hex >> var) edits[address].var = var, edits[address].plus = kind == "plus";
+        else throw std::runtime_error("cannot understand \"" + text + "\" in " + path);
+    }
+    return edits;
+}
+
+CodeChanges read_changes(const std::filesystem::path &game_dir) {
+    CodeChanges changes;
+    std::error_code error;
+    const auto there = [&](const char *name) { return std::filesystem::is_regular_file(game_dir / name, error); };
+    if (there("hooks.txt"))
+        for (const std::uint32_t a : read_entries(ps2::os::utf8(game_dir / "hooks.txt")).main) changes.probes.insert(a);
+    if (there("toggles.txt")) changes.toggles = read_toggles(ps2::os::utf8(game_dir / "toggles.txt"));
+    if (there("edits.txt")) changes.edits = read_edits(ps2::os::utf8(game_dir / "edits.txt"));
+    return changes;
+}
+
 LiveResult generate_live(const LiveRequest &request, const std::filesystem::path &out_dir) {
     LiveResult result;
     try {
@@ -342,6 +387,21 @@ LiveResult generate_live(const LiveRequest &request, const std::filesystem::path
         options.output = ps2::os::utf8(out_dir);
         options.live_stamp = request.stamp;
         options.quiet = true;
+        if (request.changes) {
+            const auto inside = [&](std::uint32_t a) { return a - request.base < size; };
+            for (const std::uint32_t a : request.changes->probes)
+                if (inside(a)) options.probes.insert(a);
+            for (const auto &[a, t] : request.changes->toggles)
+                if (inside(a)) options.toggles[a] = t;
+            options.edit_modules = request.program_code;
+            if (request.program_code)
+                for (const auto &[a, e] : request.changes->edits) {
+                    std::uint32_t word = 0;
+                    if (!inside(a) || size - (a - request.base) < 4u) continue;
+                    std::memcpy(&word, request.image.data() + (a - request.base), 4);
+                    if (fits(e, word)) options.edits[a] = e;  // (the game may have put other code there meanwhile)
+                }
+        }
         const auto coding = std::chrono::steady_clock::now();
         generate(translations, options);
         result.codegen_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - coding).count();

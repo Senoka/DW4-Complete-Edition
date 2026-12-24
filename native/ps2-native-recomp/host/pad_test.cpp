@@ -170,6 +170,13 @@ constexpr Expect kButtons[] = {
 
 }
 
+// what window.cpp asks the game's own part for, which is not in this test
+namespace dw4ce {
+void open_settings(const std::string &) {}
+std::string speed_text() { return {}; }
+namespace playlog { void start(const std::string &) {} }
+}
+
 int main() {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     SDL_SetMainReady();
@@ -207,11 +214,6 @@ int main() {
     std::printf("each button\n");
     for (const Expect &e : kButtons) {
         button(0, e.sdl, true);
-        // the window holds Select back for 300 ms (the quick menu is Select, then Start), then gives it to the game
-        if (e.sdl == SDL_CONTROLLER_BUTTON_BACK) {
-            SDL_Delay(320);
-            pump();
-        }
         const auto a = poll_state(0);
         const bool pressure_ok = e.pressure < 0 || a[9 + e.pressure] == 0xFF;
         int others = 0;
@@ -220,23 +222,20 @@ int main() {
         check(buttons(a) == (1u << e.bit) && pressure_ok && !others, "%-24s buttons %04X%s", e.name, buttons(a),
               e.pressure < 0 ? "" : (std::string(", pressure ") + std::to_string(a[9 + e.pressure])).c_str());
         button(0, e.sdl, false);
-        // a Select that was let go is still given to the game for 80 ms
-        if (e.sdl == SDL_CONTROLLER_BUTTON_BACK) {
-            SDL_Delay(120);
-            pump();
-        }
         check(buttons(poll_state(0)) == 0, "%-24s released", e.name);
     }
+    // no button of the controller opens the quick menu: Select and Start together are the games' own way back to the title
+    button(0, SDL_CONTROLLER_BUTTON_BACK, true);
+    button(0, SDL_CONTROLLER_BUTTON_START, true);
+    check(buttons(poll_state(0)) == 0x9u, "Select and Start together reach the game: %04X", buttons(poll_state(0)));
+    button(0, SDL_CONTROLLER_BUTTON_BACK, false);
+    button(0, SDL_CONTROLLER_BUTTON_START, false);
     button(0, SDL_CONTROLLER_BUTTON_GUIDE, true);
-    // the Guide / Xbox / PS button has no PS2 button; it opens the quick menu (since 2026-10-26), which keeps every button from the game
-    // until it is closed, and pressing Guide again closes it
-    check(buttons(poll_state(0)) == 0, "Guide/Xbox/PS button: no PS2 button (it has none; it opens the quick menu)");
+    check(buttons(poll_state(0)) == 0, "Guide/Xbox/PS button: the PS2 has none");
     button(0, SDL_CONTROLLER_BUTTON_GUIDE, false);
     button(0, SDL_CONTROLLER_BUTTON_A, true);
-    check(buttons(poll_state(0)) == 0, "quick menu open: the game gets no button");
+    check(buttons(poll_state(0)) == (1u << 14), "and the game goes on getting buttons");
     button(0, SDL_CONTROLLER_BUTTON_A, false);
-    button(0, SDL_CONTROLLER_BUTTON_GUIDE, true);
-    button(0, SDL_CONTROLLER_BUTTON_GUIDE, false);
 
     std::printf("triggers (L2, R2) with pressure\n");
     for (const auto &[sdl, name, bit, index] : {std::tuple{SDL_CONTROLLER_AXIS_TRIGGERLEFT, "LT -> L2", 8, 19}, std::tuple{SDL_CONTROLLER_AXIS_TRIGGERRIGHT, "RT -> R2", 9, 20}}) {

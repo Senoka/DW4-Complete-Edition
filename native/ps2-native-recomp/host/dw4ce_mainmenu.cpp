@@ -228,9 +228,19 @@ bool write_words(std::uint32_t kind) {
 
 }  // namespace
 
+// 0x12E0F0: the first mode, three films with the logos. s0: whether they were cut short, which leads straight to the menu, without the opening too.
+// The owner wants to be in the menu at once; the opening is still in OPTION. DW4_INTRO=1: with them, for recordings of button presses made before.
+std::uint32_t logos(Cpu &c) {
+    static const char *v = std::getenv("DW4_INTRO");
+    if (!complete_edition() || chosen().original || (v && *v == '1') || as_before()) return 0;
+    c.r[16].sd[0] = 1;
+    return ENTER(0x12E138);
+}
+
 // 0x1F5140, before the menu asks whether the original is loaded
-std::uint32_t original_loaded(Cpu &) {
-    if (complete_edition() && disc::has_disc(1) && !as_before()) st32(kOriginalLoaded, 1);
+std::uint32_t original_loaded(Cpu &c) {
+    edited::main_menu(c);
+    if (complete_edition() && !as_before()) st32(kOriginalLoaded, 1);
     return 0;
 }
 

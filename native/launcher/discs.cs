@@ -13,7 +13,7 @@ namespace Dw4
 {
     public class Answer
     {
-        public string Path, Key = "", Text;  // Key: XL, DW4, EMPIRES, or nothing when the image cannot be used
+        public string Path, Key = "", Text;  // Key: XL, EMPIRES, or nothing when the image cannot be used
         public bool Named;                   // the player chose this very file, so it gets an answer in any case
     }
 
@@ -22,7 +22,6 @@ namespace Dw4
         class Game { public string Key, Title, Program, Sha1; public long Size; }
         static readonly Game[] Games = {
             new Game { Key = "XL", Title = "Dynasty Warriors 4: Xtreme Legends", Program = "SLUS_208.12", Sha1 = "0369de24020b3eec441ac3e4d2e642a00ea886d7", Size = 3620831232 },
-            new Game { Key = "DW4", Title = "Dynasty Warriors 4", Program = "SLUS_206.53", Sha1 = "31aa06a42d576a6d08fbeb0869760b3d0a0a0b9d", Size = 3723919360 },
             new Game { Key = "EMPIRES", Title = "Dynasty Warriors 4: Empires", Program = "SLUS_209.38", Sha1 = "5ff7ba1071543719a64708776b044dd3d846dbbb", Size = 3740958720 } };
         const string Packed = ".chd.cso.zso.zip.7z.rar.gz.bin.img.cue.nrg.mdf.";
 
@@ -74,6 +73,7 @@ namespace Dw4
                     Match boot = Regex.Match(start == null ? "" : Encoding.ASCII.GetString(start), @"BOOT2\s*=\s*cdrom0?:\\*([^;\s]+)", RegexOptions.IgnoreCase);
                     if (!boot.Success) { a.Text = "not a PlayStation 2 game disc"; return a; }
                     string name = boot.Groups[1].Value.ToUpperInvariant();
+                    if (name == "SLUS_206.53") { a.Text = "Dynasty Warriors 4 itself is not needed, all of it is on the disc of Xtreme Legends too"; return a; }
                     foreach (Game g in Games)
                     {
                         if (g.Program != name) continue;

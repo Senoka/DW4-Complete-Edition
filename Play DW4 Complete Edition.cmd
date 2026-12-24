@@ -1,5 +1,5 @@
 @echo off
-rem Dynasty Warriors 4 + Xtreme Legends + Empires, recompiled. View distance, soldiers, 16:9 and field of view: Option, GRAPHICS in the game; squads: Option, SETTINGS. F1 opens the quick menu (picture size, keys, saves).
+rem Dynasty Warriors 4 + Xtreme Legends + Empires, recompiled. View distance, soldiers, 16:9 and field of view: Option, GRAPHICS in the game; squads: Option, SETTINGS. F5 saves, F8 loads, F11 is full screen; other keys: native\saves\keys.ini.
 setlocal DisableDelayedExpansion
 chcp 65001 > nul
 cd /d "%~dp0"
@@ -21,16 +21,15 @@ if not exist "%PORT%\build\native-dw4ce\ps2run.exe" (
 )
 rem Where the discs are: native\discs.txt, written by the setup. Beside this file they are found as well.
 set "XL=%~dp0Dynasty Warriors 4 - Xtreme Legends (USA).iso"
-set "DW4=%~dp0Dynasty Warriors 4 (USA).iso"
 set "EMPIRES=%~dp0Dynasty Warriors 4 - Empires (USA).iso"
 if exist "%~dp0native\discs.txt" for /f "usebackq tokens=1* delims==" %%a in ("%~dp0native\discs.txt") do set "%%a=%%b"
 if not exist "%XL%" set "GONE=%XL%" & goto gone
-if not exist "%DW4%" set "GONE=%DW4%" & goto gone
+rem The disc of Dynasty Warriors 4 itself is not needed: all of it is on the one of Xtreme Legends.
 rem EMPIRE MODE in the main menu needs the disc of Empires; without it the game is Dynasty Warriors 4 and Xtreme Legends.
 set "THIRD="
 if exist "%EMPIRES%" set THIRD=--third-disc "%EMPIRES%"
 if not exist "%~dp0native\saves" mkdir "%~dp0native\saves"
-start "" "%PORT%\build\native-dw4ce\ps2run.exe" "%PORT%\games\dw4ce\core.elf" --window --disc "%XL%" --second-disc "%DW4%" %THIRD% --game-dir "%PORT%\games\dw4ce" --memcard "%~dp0native\saves\dw4ce.ps2" %*
+start "" "%PORT%\build\native-dw4ce\ps2run.exe" "%PORT%\games\dw4ce\core.elf" --window --disc "%XL%" %THIRD% --game-dir "%PORT%\games\dw4ce" --memcard "%~dp0native\saves\dw4ce.ps2" %*
 exit /b 0
 
 :gone

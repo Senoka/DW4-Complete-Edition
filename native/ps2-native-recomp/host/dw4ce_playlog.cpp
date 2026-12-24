@@ -263,7 +263,7 @@ void battle_line(const char *what) {
     const std::uint32_t man = character(0);
     const bool two = two_players();
     say(0, "%s %s, %s%s%s, tables for %s", what, here().stage ? ("stage " + std::to_string(ld8(here().stage))).c_str() : "Empires", name_of(0).c_str(), two ? " and " : "", two ? name_of(1).c_str() : "", people() > 208 ? "384 soldiers" : people() > 128 ? "192 soldiers" : "the original number");
-    say(0, "   settings: %s; at %.0f %.0f %.0f", settings_text().c_str(), ldf(man), ldf(man + 4), ldf(man + 8));
+    say(0, "   settings: %s, %s; at %.0f %.0f %.0f", settings_text().c_str(), graphics::effects_text().c_str(), ldf(man), ldf(man + 4), ldf(man + 8));
 }
 
 }  // namespace
@@ -291,7 +291,7 @@ void start(const std::string &folder) {
     }
     std::fprintf(stderr, "[play] the play log is %s\n", path.c_str());
     std::fprintf(w.file, "Dynasty Warriors 4 Complete Edition, play log of %s (build of %s)\n"
-                         "Something looks or feels wrong? Press F9, or open the quick menu (F1, or Select and Start) and choose \"Something looks wrong\".\n"
+                         "Something looks or feels wrong? Press F9.\n"
                          "The line \"MARK\" below then names the folder where that moment is kept.\n\n"
                          "f = frame, 60 are one second of the game. pictures a second: 60 is full. game speed: below 100 %% is slow motion.\n"
                          "busiest threads: near 100 %% means the processor is the limit; slow with all of them low means the graphics card is.\n\n",

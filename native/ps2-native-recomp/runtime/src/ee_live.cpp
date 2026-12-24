@@ -5,6 +5,7 @@
 // The browser build has no compiler to call: code the build does not know still stops the game there.
 namespace ps2::ee::live {
 void start(const std::string &, const std::string &, const std::string &) {}
+void changes_of(const std::string &, const std::string &) {}
 void start(std::span<const std::uint8_t>, const std::string &, const std::string &) {}
 bool active() { return false; }
 bool translate_missing(std::uint32_t) { return false; }
@@ -63,7 +64,7 @@ namespace {
 
 // Bump when recomp/codegen.cpp or recomp/analysis.cpp change what they write for the same code in a way the headers do not show: an
 // old library would otherwise still be loaded (the cache also drops libraries of another runner version by the stamp).
-constexpr const char *kGeneratorVersion = "ee-live 6";   // 6: a delay slot where a register points runs
+constexpr const char *kGeneratorVersion = "ee-live 7";   // 6: a delay slot where a register points runs; 7: the hooks, switches and edits of the build (changes_of)
 
 using Clock = lb::Clock;
 
@@ -130,6 +131,7 @@ struct State {
     std::vector<std::uint8_t> program;  // ELF bytes, also available without an external boot file
     fs::path cache;         // ee-live: the libraries
     fs::path game_dir;      // the folder port.sh made, or empty (entries.txt, overlays\)
+    std::map<std::string, recomp::CodeChanges> changes;   // by program (its module name, "" the boot program): what the build changed in it. Filled by start(), only read then
     bool told_unpacked = false;   // file_has_code: said once
     fs::path compiler;
     std::vector<std::uint32_t> windows;   // bases of the code windows of the program
@@ -626,6 +628,13 @@ Built build_library(recomp::LiveRequest request, const std::string &what, bool b
                            (background ? "b" : "") + (request.focused ? "" : "w") + (quick ? "q" : "");
     request.prefix = "m_" + request.name + "_" + id + "_";
     request.stamp = g->stamp;
+    {
+        std::lock_guard lock(g->prep_mutex);
+        const auto of = g->changes.find(g->program_module);
+        request.changes = of == g->changes.end() ? nullptr : &of->second;
+        for (const auto &[address, bytes] : g->segments) request.program_code |= request.base - address < bytes;
+        for (const auto &[address, bytes] : g->file_segments) request.program_code |= request.base - address < bytes;
+    }
     b.work = g->cache / ("work-" + id);
     const fs::path src = b.work / "src";
     std::error_code error;
@@ -2009,6 +2018,15 @@ void boot_program_runs() {
     set_program(boot, std::string());
 }
 
+namespace {
+std::map<std::string, std::string> &folders() {
+    static std::map<std::string, std::string> all;
+    return all;
+}
+}  // namespace
+
+void changes_of(const std::string &program, const std::string &folder) { folders()[program] = folder; }
+
 void start(const std::string &program, const std::string &cache, const std::string &game_dir) {
     const auto elf = read_file(ps2::os::path(program));
     start(elf, cache, game_dir);
@@ -2057,6 +2075,21 @@ void start(std::span<const std::uint8_t> program, const std::string &cache, cons
     for (const std::string &f : g->flags)
         if (f.rfind("-O", 0) != 0) h = lb::fnv(h, f.data(), f.size() + 1);   // the level of optimisation does not change what a library computes
     h = lb::fnv(h, elf.data(), elf.size());
+    // ... and what the build changes in the programs: a library made without a hook must not stand before the code that has it.
+    folders()[""] = "";
+    for (const auto &[name, folder] : folders()) {
+        if (g->game_dir.empty()) break;
+        const fs::path from = folder.empty() ? g->game_dir : g->game_dir / ps2::os::path(folder);
+        for (const char *file : {"hooks.txt", "toggles.txt", "edits.txt"}) {
+            const auto text = read_file(from / file);
+            h = lb::fnv(h, text.data(), text.size());
+        }
+        try {
+            g->changes[name] = recomp::read_changes(from);
+        } catch (const std::exception &error) {
+            say("%s: the code translated while the game runs goes without the changes of %s", error.what(), ps2::os::utf8(from).c_str());
+        }
+    }
     const std::size_t layout = sizeof(Cpu);
     h = lb::fnv(h, &layout, sizeof layout);
     g->stamp = h;

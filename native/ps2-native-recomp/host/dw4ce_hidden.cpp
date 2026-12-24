@@ -17,6 +17,7 @@
 #include "dw4ce_addresses.hpp"
 
 #include "ps2/depth_view.hpp"
+#include "ps2/enhance.hpp"
 #include "ps2/generated.hpp"
 #include "ps2/memory.hpp"
 
@@ -264,31 +265,41 @@ bool from_everyone(std::uint32_t record) {
     return !second || g_views[2].frames[i] >= kPatience;
 }
 
+// Writes to registers of our own go into the drawing list: this ends what is open there, then one tag with a FLUSH and a DIRECT
+void tell(const std::pair<std::uint32_t, std::uint64_t> *writes, std::uint32_t count) {
+    const std::uint32_t pk = here().packet + (ld32(kParity) & 1u) * 0x20;
+    std::uint32_t at = ld32(pk);
+    while (at & 0xCu) st32(at, 0), at += 4;
+    if (const std::uint32_t tag = ld32(pk + 8)) st32(tag, ld32(tag) + ((at - tag) >> 4) - 1);
+    st32(at, 0x10000000u | (count + 1)), st32(at + 4, 0), st32(at + 8, 0x11000000u), st32(at + 12, 0x50000000u | (count + 1));
+    st64(at + 16, 0x1000000000008000ull | count), st64(at + 24, 0xEull);
+    for (std::uint32_t i = 0; i < count; ++i) st64(at + 32 + i * 16, writes[i].second), st64(at + 40 + i * 16, writes[i].first);
+    st32(pk, at + 32 + count * 16), st32(pk + 8, 0);
+}
+
 // The people of a view (a0) are about to be drawn; the level is
 std::uint32_t people_begin(Cpu &c) {
     const std::uint32_t view = c.r[4].w[0];
     far_models::view_begins(view);
     g_drawing = 9;
-    if (view > 2 || !on()) return 0;
+    if (view > 5) return 0;  // 0 one player, 1 and 2 the halves of two, 4 events and duels
+    std::pair<std::uint32_t, std::uint64_t> writes[2];
+    std::uint32_t count = 0;
+    if (enhanced::on()) writes[count++] = {ps2::enhance::kViewRegister, enhanced::view_number(view)};
+    if (view > 2 || !on()) {
+        if (count) tell(writes, count);
+        return 0;
+    }
     g_drawing = view;
     if (view < 2) ++g_turn;
     View &v = g_views[view];
     v.before = v.last;
     v.last = camera_of(here().view_matrix + view * 0x40, g_turn * 4 + view);
     v.cameras[g_turn % v.cameras.size()] = v.last;
-    if (!v.last.fine) return 0;
-    // The write to our register goes into the drawing list: ends what is open there, then one tag with a FLUSH and a DIRECT of two quadwords
-    const std::uint32_t pk = here().packet + (ld32(kParity) & 1u) * 0x20;
-    std::uint32_t at = ld32(pk);
-    while (at & 0xCu) st32(at, 0), at += 4;
-    if (const std::uint32_t tag = ld32(pk + 8)) st32(tag, ld32(tag) + ((at - tag) >> 4) - 1);
-    st32(at, 0x10000002u), st32(at + 4, 0), st32(at + 8, 0x11000000u), st32(at + 12, 0x50000002u);
-    st64(at + 16, 0x1000000000008001ull), st64(at + 24, 0xEull);
-    st64(at + 32, v.last.id), st64(at + 40, kDepthViewRegister);
-    st32(pk, at + 48), st32(pk + 8, 0);
+    if (v.last.fine) writes[count++] = {kDepthViewRegister, v.last.id};
+    if (count) tell(writes, count);
     return 0;
 }
-
 // A model (s4, in Empires s3) is about to be put on the list of those to draw
 std::uint32_t person_listed(Cpu &c) {
     if (g_drawing > 2) return 0;

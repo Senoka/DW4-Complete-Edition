@@ -19,6 +19,12 @@
 
 namespace recomp {
 
+bool fits(const Edit &edit, std::uint32_t word) {
+    const Op op = decode(word, 0).op;
+    const bool memory = op == Op::Lb || op == Op::Lbu || op == Op::Lh || op == Op::Lhu || op == Op::Lw || op == Op::Lwu || op == Op::Ld || op == Op::Lq || op == Op::Sb || op == Op::Sh || op == Op::Sw || op == Op::Sd || op == Op::Sq;
+    return edit.wide ? op == Op::Lb || op == Op::Lbu || op == Op::Sb || op == Op::Andi : memory || op == Op::Addiu || op == Op::Slti || op == Op::Sltiu || op == Op::Sll || op == Op::Ori;
+}
+
 namespace {
 
 namespace fs = std::filesystem;
@@ -127,7 +133,7 @@ private:
     bool changed(std::uint32_t a) const { return options_.toggles.count(a) || options_.edits.count(a); }
     const Edit *edit(const Insn &i) const {
         const auto e = options_.edits.find(i.pc);
-        return e == options_.edits.end() || !prefix_.empty() ? nullptr : &e->second;
+        return e == options_.edits.end() || (!prefix_.empty() && !options_.edit_modules) ? nullptr : &e->second;
     }
     // The immediate of an instruction whose limit is a variable, or nothing.
     std::optional<std::string> var(const Insn &i) const {
@@ -325,11 +331,8 @@ private:
     // switched (no branch, no delay slot).
     void check_edits() const {
         for (const auto &[a, e] : options_.edits) {
-            if (!prefix_.empty() || !p_.is_code(a)) continue;
-            const Op op = at(a).op;
-            const bool memory = op == Lb || op == Lbu || op == Lh || op == Lhu || op == Lw || op == Lwu || op == Ld || op == Lq || op == Sb || op == Sh || op == Sw || op == Sd || op == Sq;
-            const bool ok = e.wide ? op == Lb || op == Lbu || op == Sb || op == Andi : memory || op == Addiu || op == Slti || op == Sltiu || op == Sll || op == Ori;
-            if (!ok) throw std::runtime_error(std::format("the changed instruction at {:08X} ({}) is of a kind that cannot be changed that way", a, name(op)));
+            if ((!prefix_.empty() && !options_.edit_modules) || !p_.is_code(a)) continue;
+            if (!fits(e, at(a).word)) throw std::runtime_error(std::format("the changed instruction at {:08X} ({}) is of a kind that cannot be changed that way", a, name(at(a).op)));
         }
     }
 

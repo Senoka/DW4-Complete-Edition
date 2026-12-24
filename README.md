@@ -5,17 +5,15 @@
 Dynasty Warriors 4, Xtreme Legends and Empires in one native Windows game. No emulator: the games' own code is translated to C++ on
 your PC and compiled there, from your own discs.
 
-**No part of the games is in here.** You need your own copies of Dynasty Warriors 4 and Dynasty Warriors 4: Xtreme Legends (USA) as
-`.iso` files. Dynasty Warriors 4: Empires (USA) is optional and adds Empire Mode.
+**No part of the games is in here.** You need your own copy of Dynasty Warriors 4: Xtreme Legends (USA) as an `.iso` file. All of Dynasty
+Warriors 4 is on that disc too, so its own disc is not needed. Dynasty Warriors 4: Empires (USA) is optional: it adds Empire Mode, its
+officer editor, and the moves and voices of the officers.
 
 ## How to install
 
-### [Download DW4-Complete-Edition.zip](../../releases/latest/download/DW4-Complete-Edition.zip) (about 95 MB)
+### [Download DW4-Complete-Edition.zip](../../releases/latest/download/DW4-Complete-Edition.zip) (about 100 MB)
 
-**Older PC**, or the setup says that your processor is too old? Take
-[DW4-Complete-Edition_Older-PCs.zip](../../releases/latest/download/DW4-Complete-Edition_Older-PCs.zip) instead (about 100 MB).
-
-That one file is all there is to download. Everything the setup needs is in it; it does not use the internet.
+That one file is all there is to download, for new and old PCs alike. Everything the setup needs is in it; it does not use the internet.
 
 1. Unpack the zip into a folder of its own (right-click it, **Extract All**).
 2. Double-click **Dynasty Warriors 4 Complete Edition**. If Windows asks because the file is from the internet: *Run*, or *More info* and
@@ -25,23 +23,28 @@ That one file is all there is to download. Everything the setup needs is in it; 
 5. Press **Play**.
 
 Nothing is installed into Windows and no administrator rights are needed. To remove everything, delete the folder (your saves are in
-`native\saves`). For an update, unpack the new zip over the old folder and press **Discs**, then **Update the game**; your saves stay.
+`native\saves`). For an update, close the game, unpack the new zip over the old folder, start
+**Dynasty Warriors 4 Complete Edition** again and press **Update the game**; your saves and settings stay.
 
 (The green **Code** button gives you only the source code, not the game.)
 
-**What you need:** Windows 10 or 11 (64-bit), a processor with AVX2 (Intel since 2013, AMD since 2015, but not every Pentium and Celeron;
-for all others there is the second download above), a graphics card with Direct3D 12 or Vulkan, 8 GB of memory, 2 GB of free space besides
-the discs. Other versions of the discs (European, Japanese) do not work, and neither do packed images (`.chd`, `.zip`).
+**What you need:** Windows 10 or 11 (64-bit), a graphics card with Direct3D 12 or Vulkan, 8 GB of memory, 2 GB of free space besides the
+discs. The setup makes the game to match your processor; newer ones (Intel since 2013, AMD since 2015) are the fastest. Other versions
+of the discs (European, Japanese) do not work, and neither do packed images (`.chd`, `.zip`).
 
 ## What is new
 
 With everything at its default the game plays as it did on the PlayStation 2. The rest is up to you, in the game's own option menus:
 
-- **One game:** all modes of the three games from one main menu, with one memory card. No disc swapping, no "load original".
+- **One game:** all modes of the three games from one main menu, with one memory card. It starts right in the menu. No disc swapping, no "load original".
 - **Bigger battles:** up to 384 soldiers on screen, squads of up to 20, and whole armies that join the fight at once.
-- **Picture:** true 16:9, a field of view up to 90 degrees, a higher camera, more view distance, sharper resolution.
+- **Picture:** true 16:9, a field of view up to 90 degrees, a higher camera, more view distance, sharper resolution, a texture filter.
+- **Enhanced graphics:** shadows, lighting, surfaces, glow, sunbeams, colors and smooth edges, together or one by one.
+- **Officer Edit:** the whole editor of Empires in Xtreme Legends' own: six models, six voices, the motions of all 42 characters, and the same
+  officers in every mode.
 - **Additional Officers:** the generic officers of every kingdom are playable, with the moves and lines Empires has for them.
 - **Sound:** many more sounds at once, so big fights do not cut each other off.
+- **Turn lock:** off lets you turn your attacks the way Empires does.
 - **ORIGINAL GAME:** one switch that turns all of this off.
 
 ## Keys
@@ -49,7 +52,7 @@ With everything at its default the game plays as it did on the PlayStation 2. Th
 A game controller works at once. On the keyboard: **W A S D** moves, the arrow keys are the D-pad, **I J K L** is the right stick, the
 mouse buttons, **Space**, **E**, **Q**, **R**, **F** and **Shift** are the buttons, **Esc** is Start.
 
-**F1** quick menu (keys, resolution, picture) · **F5** quick save · **F8** quick load · **F11** full screen
+**F5** quick save · **F8** quick load · **F9** report a problem · **F11** full screen. All settings are in the games' own options; other keyboard keys: `native/saves/keys.ini`.
 
 ## When something goes wrong
 
@@ -58,7 +61,7 @@ mouse buttons, **Space**, **E**, **Q**, **R**, **F** and **Shift** are the butto
 - **The game does not start:** update the driver of your graphics card.
 - **Windows blocks it and offers no *Run anyway*:** that is Smart App Control of Windows 11, which refuses every program without a paid
   signature, so also the one your PC has just made.
-- **It is slow on an older PC:** keep *Soldiers* and the squad size at their original settings; the resolution matters too (**F1**).
+- **It is slow on an older PC:** keep *Soldiers*, the squad size and *Effects* at their original settings; a lower *Resolution* on the GRAPHICS page helps too.
 - **It is slow with the biggest armies:** lower *Soldiers* on the GRAPHICS page, or raise *CPU power* there.
 
 Still wrong? [Tell us here](../../issues/new/choose); the form asks for what is needed. This is young software that has been played on few

@@ -30,6 +30,7 @@ struct Addresses {
     std::uint32_t ahead_x, ahead_z;   // the way the first camera looks
     std::uint32_t view_far;           // how far one sees in each view, 36 bytes apart
     std::uint32_t packet;             // the drawing list being made, 0x20 bytes for each of two frames
+    std::uint32_t lights;             // for each view 0xA0 bytes, 4 floats each: the way the sun shines, its colour, the colour of the shade; then three more like these
     // routines of the game
     std::uint32_t goal_of;            // (member): where he belongs in his squad's formation
     std::uint32_t ground_at;          // (x, high up, z): the ground below

@@ -46,6 +46,7 @@ namespace ps2 {
     X(std::uint64_t, slow_ld64, (std::uint32_t a), (a))                                                                        \
     X(void, slow_ld128, (std::uint32_t a, Reg128 &out), (a, out))                                                              \
     X(void, slow_st8, (std::uint32_t a, std::uint8_t v), (a, v))                                                               \
+    X(void, slow_st8_wide, (std::uint32_t a, std::uint32_t v), (a, v))                                                         \
     X(void, slow_st16, (std::uint32_t a, std::uint16_t v), (a, v))                                                             \
     X(void, slow_st32, (std::uint32_t a, std::uint32_t v), (a, v))                                                             \
     X(void, slow_st64, (std::uint32_t a, std::uint64_t v), (a, v))                                                             \

@@ -124,10 +124,9 @@ double g_mouse_vx = 0.0, g_mouse_vy = 0.0;  // counts per millisecond, smoothed
 Uint32 g_wheel_up_until = 0, g_wheel_down_until = 0;
 int g_last_dx = 0, g_last_dy = -1;  // the last direction the walk keys gave, for a roll without one
 
-// The picture look (F2): how the picture is enlarged and smoothed for the window (display only, the game and the saved pictures do not
-// change). The choice sits in keys.ini ('look = ...'); PS2_LOOK=0..5 or a look word overrides it for a run and is not written.
-int g_look = keymap::kDefaultLook;
-bool g_look_forced = false;
+// The picture look: how the picture is enlarged and smoothed for the window (display only, the game and the saved pictures do not
+// change): sharp, with smooth edges. The number is the video option bits (ps2/video.hpp); PS2_LOOK=0..5 is another one for a test.
+int g_look = 5;
 constexpr int kOverscanCount = 5;  // 0=off, 1=3%, 2=5%, 3=7%, 4=10%
 int g_overscan = 0;
 
@@ -139,14 +138,14 @@ void apply_video_options() {
 std::string g_speed_title = "ps2-native-recomp";
 std::string g_game_title;  // optional PS2_WINDOW_TITLE, supplied by the launcher
 std::string g_notice_text;
-const char *const kStartNotice = "F1 = menu";  // the title for the first 30 s
+const char *const kStartNotice = "F5 = quick save, F8 = quick load, F11 = full screen";  // the title for the first 30 s
 Uint32 g_notice_until = 0;
 // A short tone mixed into the game's sound says that a key worked, which the title cannot do in full screen. 0 none, else the kind of
 // the message (1 saved, 2 loaded, 3 report written, 4 trouble). PS2_NO_BEEP=1 turns it off.
 std::atomic<int> g_beep_request{0};
 bool g_beep_on = true;
 
-// The quick menu (F1, the extra menu key of keys.ini (none by default), hold Select then press Start or the Guide button on a controller;
+// The quick menu: since 2026-12-23 no key opens it any more, the settings are in the games' own options. (Was: F1, the extra menu key of keys.ini, hold Select then press Start or the Guide button on a controller;
 // host/quickmenu.cpp). While it is open the
 // emulation thread waits at the end of its frame (on_vblank), so the game stands still and makes no sound, and the window thread keeps
 // drawing the last picture with the panel over it. The game's controller ports get nothing while it is open, and after it a port gets
@@ -534,8 +533,6 @@ void load_keys() {
     if (have) keymap::parse(text, config, problems);
     for (const std::string &p : problems) std::fprintf(stderr, "[keys] %s, %s\n", g_keys_path.c_str(), p.c_str());
     g_keys = config;
-    if (!g_look_forced && config.look >= 0) g_look = config.look;
-    g_keys.look = g_look;
     apply_video_options();
     remember_keys_time();
     std::fprintf(stderr, "[keys] %s: %s%zu problem%s; mouse stick %s\n", g_keys_path.c_str(), have ? "read, " : "defaults, ", problems.size(),
@@ -790,26 +787,7 @@ void poll_port(int port) {
     if (port == 0) read_keyboard(pressed, lx, ly, rx, ry);
     if (pad) {
         for (const PadBinding &b : kPadButtons)
-            if (b.button != SDL_CONTROLLER_BUTTON_BACK && SDL_GameControllerGetButton(pad, b.button)) pressed |= b.mask;
-        // Select, then Start opens the quick menu, and the game must get neither. So the game gets this Select late: once it has been
-        // held for 300 ms without Start, or as a short press when it is let go without Start. (Start first and then Select would
-        // already have reached the game: the way is Select first.) A Select of the keyboard (Tab) is not held back.
-        static Uint32 select_since[4] = {}, select_tap_until[4] = {};
-        static bool select_combo[4] = {};
-        const bool sel = SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_BACK), st = SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_START);
-        const Uint32 now = SDL_GetTicks();
-        bool select_to_game = false;
-        if (sel) {
-            if (!select_since[port]) select_since[port] = now ? now : 1;
-            if (st) select_combo[port] = true;
-            select_to_game = !select_combo[port] && now - select_since[port] >= 300;
-        } else {
-            if (select_since[port] && !select_combo[port]) select_tap_until[port] = now + 80;
-            select_since[port] = 0;
-            select_combo[port] = false;
-        }
-        if (select_to_game || static_cast<Sint32>(select_tap_until[port] - now) > 0) pressed |= kSelect;
-        if (sel && st) pressed &= ~kStart;
+            if (SDL_GameControllerGetButton(pad, b.button)) pressed |= b.mask;
         const auto trigger = [&](SDL_GameControllerAxis a, std::uint16_t bit, std::uint8_t &pressure) {
             const int v = SDL_GameControllerGetAxis(pad, a);
             if (v <= 2000 || (pressed & bit)) return;
@@ -854,7 +832,7 @@ void poll_port(int port) {
     ps2::set_pad_axis(3, ly, port);
 }
 
-// keys.ini with some lines changed (`change` maps the file's text to the new text, e.g. with keymap::with_look), the other lines as they are
+// keys.ini with some lines changed (`change` maps the file's text to the new text, e.g. with keymap::with_scale), the other lines as they are
 void rewrite_keys_file(const std::function<std::string(const std::string &)> &change, const char *what) {
     if (g_keys_path.empty()) return;
     std::string text;
@@ -874,20 +852,6 @@ void rewrite_keys_file(const std::function<std::string(const std::string &)> &ch
     } else {
         std::fprintf(stderr, "[keys] cannot write %s: the %s is kept until the game closes\n", g_keys_path.c_str(), what);
     }
-}
-
-// F2: the next look (step -1: the one before, from the quick menu). The title says which one, and the choice goes into keys.ini (the
-// other lines of the file stay as they are).
-void cycle_look(int step = 1) {
-    g_look = (g_look + step + keymap::kLookCount) % keymap::kLookCount;
-    g_keys.look = g_look;
-    apply_video_options();
-    g_notice_text = std::string("Picture look (F2): ") + keymap::look_name(g_look);
-    g_notice_until = SDL_GetTicks() + 4000;
-    refresh_title();
-    std::fprintf(stderr, "[video] picture look %d: %s\n", g_look, keymap::look_name(g_look));
-    if (g_look_forced) return;
-    rewrite_keys_file([](const std::string &t) { return keymap::with_look(t, g_look); }, "look");
 }
 
 // --- the quick menu ---
@@ -918,7 +882,6 @@ void menu_paint(bool show_again = true) {
     if (g_menu.is_open()) {
         g_scale_now = g_scale_next = static_cast<int>(ps2::video_scale());
         quickmenu::Values v;
-        v.look = keymap::look_name(g_look);
         v.scale_now = g_scale_now;
         v.scale_next = g_scale_next;
         v.scale_locked = false;
@@ -1109,7 +1072,6 @@ void menu_command(quickmenu::Command c, int step) {
         g_note_wanted = true;
         ps2::quick_request(ps2::QuickKey::report);
         return;
-    case Command::look: cycle_look(step); break;
     case Command::scale:
         g_scale_now = g_scale_next = (static_cast<int>(ps2::video_scale()) - 1 + step + 4) % 4 + 1;
         ps2::set_video_scale(static_cast<std::uint32_t>(g_scale_next));
@@ -1188,7 +1150,7 @@ bool is_help_key(SDL_Scancode k) {
 
 bool is_menu_key(SDL_Scancode k) {
     const std::vector<int> &keys = g_keys.inputs[keymap::Menu];
-    return k == SDL_SCANCODE_F1 || std::find(keys.begin(), keys.end(), static_cast<int>(k)) != keys.end();
+    return std::find(keys.begin(), keys.end(), static_cast<int>(k)) != keys.end();
 }
 
 // the pointer in window pixels (events can be in the SDL renderer's logical units; the mouse state is not)
@@ -1208,16 +1170,7 @@ bool menu_event(const SDL_Event &e) {
             open_menu((std::string("key ") + SDL_GetScancodeName(e.key.keysym.scancode)).c_str());
             return true;
         }
-        if (e.type == SDL_CONTROLLERBUTTONDOWN) {
-            SDL_GameController *pad = SDL_GameControllerFromInstanceID(e.cbutton.which);
-            const int b = e.cbutton.button;
-            const bool both = pad && ((b == SDL_CONTROLLER_BUTTON_START && SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_BACK)) ||
-                                      (b == SDL_CONTROLLER_BUTTON_BACK && SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_START)));
-            if (b == SDL_CONTROLLER_BUTTON_GUIDE || both) {
-                open_menu(b == SDL_CONTROLLER_BUTTON_GUIDE ? "the controller's Guide button" : "Select + Start on the controller");
-                return true;
-            }
-        }
+        // (no button of the controller: Select and Start together are the game's own way back to the title)
         return false;
     }
     const auto side = [](int step) { menu_command(g_menu.side(), step); };
@@ -1250,7 +1203,6 @@ bool menu_event(const SDL_Event &e) {
             if (!e.key.repeat) back(k == SDL_SCANCODE_ESCAPE ? "Esc" : "Backspace");
             break;
         // the program's keys keep working; those that need the game running close the menu first
-        case SDL_SCANCODE_F2: if (!e.key.repeat) menu_command(Command::look, 1); break;
         case SDL_SCANCODE_F5: if (!e.key.repeat) menu_command(Command::save, 1); break;
         case SDL_SCANCODE_F8: if (!e.key.repeat) menu_command(Command::load, 1); break;
         case SDL_SCANCODE_F9:
@@ -1373,12 +1325,11 @@ void poll() {
         }
         if (menu_event(e)) continue;
         if (e.type == SDL_KEYDOWN && e.key.keysym.scancode == SDL_SCANCODE_F11 && !e.key.repeat) toggle_fullscreen();
-        // F1 the quick menu (menu_event), F5 quick save, F8 quick load, F9 "something is wrong here" (the game's own buttons: keys.ini,
+        // F5 quick save, F8 quick load, F9 "something is wrong here" (the game's own buttons: keys.ini,
         // host/keymap.cpp); a help key of the player's own shows the key card at once
         if (e.type == SDL_KEYDOWN && !e.key.repeat) {
             if (is_help_key(e.key.keysym.scancode))
                 show_key_card((std::string("key ") + SDL_GetScancodeName(e.key.keysym.scancode) + " went down").c_str());
-            if (e.key.keysym.scancode == SDL_SCANCODE_F2) cycle_look();
             if (e.key.keysym.scancode == SDL_SCANCODE_F5) ps2::quick_request(ps2::QuickKey::save);
             else if (e.key.keysym.scancode == SDL_SCANCODE_F8) ps2::quick_request(ps2::QuickKey::load);
             else if (e.key.keysym.scancode == SDL_SCANCODE_F9) ps2::quick_request(ps2::QuickKey::report);
@@ -2054,9 +2005,7 @@ bool open_window(bool fullscreen) {
     dw4ce::open_settings(ps2::os::env("DW4_SETTINGS").empty() ? ps2::quick_folder("graphics.ini") : ps2::os::env("DW4_SETTINGS"));
     dw4ce::playlog::start(ps2::quick_folder("logs"));
     if (const std::string word = ps2::os::env("PS2_LOOK"); !word.empty()) {
-        for (int i = 0; i < keymap::kLookCount; ++i)
-            if (word == keymap::look_word(i) || word == std::to_string(i)) g_look = i, g_look_forced = true;
-        if (!g_look_forced) std::fprintf(stderr, "[video] PS2_LOOK=%s is not crisp, crisp_edges, soft, soft_edges, sharp, sharp_edges or 0 to 5, ignored\n", word.c_str());
+        g_look = std::clamp(std::atoi(word.c_str()), 0, 5);
     }
     load_keys();
     // Widescreen: the 'widescreen' line of keys.ini (the quick menu writes it) wins over --widescreen, so the player's last choice stays.
@@ -2163,7 +2112,7 @@ bool open_window(bool fullscreen) {
         if (SDL_IsGameController(i)) open_pad(i);
     SDL_ShowCursor(SDL_DISABLE);  // no pointer over the game (the title bar and the window's edge still show it)
     g_notice_text = kStartNotice;
-    std::fprintf(stderr, "[menu] the quick menu: F1%s on the keyboard, hold Select then press Start (or Guide) on a controller\n",
+    if (!g_keys.inputs[keymap::Menu].empty()) std::fprintf(stderr, "[menu] the quick menu:%s on the keyboard\n",
                  g_keys.inputs[keymap::Menu].empty() ? "" : (" or " + keymap::input_name(g_keys.inputs[keymap::Menu][0])).c_str());
     g_notice_until = SDL_GetTicks() + 30000;
     refresh_title();

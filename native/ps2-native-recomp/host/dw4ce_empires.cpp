@@ -42,6 +42,7 @@ std::uint32_t logos(Cpu &c) {
 
 // 0x1F265C, every frame of the menu before the buttons are looked at. s1: the mode it returns.
 std::uint32_t menu_buttons(Cpu &c) {
+    if (edited::opens_editor(c)) return ENTER(0x1F27B4);
     if (!complete_edition() || !(ld32(kPressed) & kTriangle)) return 0;
     Guest g(c);
     g.arg(0, kSoundBack), g.call(kPlaySound);
@@ -80,6 +81,11 @@ constexpr Hook kHooks[] = {
     HOOK(0x1F2BF0, menu_drawn),
     HOOK(0x1F28EC, menu_ends),
     HOOK(0x12E2C0, unknown_mode),
+    HOOK(0x12E104, edited::mode_begins),
+    HOOK(0x13AFF0, edited::taken_empires),
+    HOOK(0x13B140, edited::taken_empires),
+    HOOK(0x13B2B0, edited::taken_empires),
+    HOOK(0x13B490, edited::written_empires),
     // larger tables
     HOOK(0x16E7F0, tables_made),
     HOOK(0x12E830, memory_wanted),
@@ -169,11 +175,12 @@ const Hook *hooks(std::size_t &count) {
     return kHooks;
 }
 
-void starts() { limits_forget(); }
+void starts() { limits_forget(), sheet_forget(); }
 
 void every_frame() {
     if (complete_edition()) set_ee_speed(settings().power * 100);
     limits_every_frame();
+    sheet_every_frame();
 }
 
 }  // namespace dw4ce::empires

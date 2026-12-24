@@ -21,7 +21,7 @@ $Saves = Join-Path $Native 'saves'
 $OwnFile = Join-Path $Saves 'launcher.txt'
 $LogFile = Join-Path $Native 'setup.log'
 $PlayFile = Join-Path $Root 'Play DW4 Complete Edition.cmd'
-$Titles = @{ DW4 = 'Dynasty Warriors 4'; XL = 'Xtreme Legends'; EMPIRES = 'Empires' }
+$Titles = @{ XL = 'Xtreme Legends'; EMPIRES = 'Empires' }
 $Utf8 = New-Object Text.UTF8Encoding $false
 
 $reader = [Xml.XmlReader]::Create((Join-Path $PSScriptRoot 'window.xaml'))
@@ -45,7 +45,7 @@ function Open-Picture([string]$name, [int]$width) {
 # ---- what is there
 function Test-Built { (Test-Path -LiteralPath $Game) -and (Test-Path -LiteralPath $Core) }
 function Test-Disc([string]$key) { $State.Discs[$key] -and (Test-Path -LiteralPath $State.Discs[$key]) }
-function Test-Discs { (Test-Disc 'DW4') -and (Test-Disc 'XL') }
+function Test-Discs { Test-Disc 'XL' }  # Dynasty Warriors 4 itself is not needed: all of it is on this disc too
 function Test-EmpiresBuilt { Test-Path -LiteralPath (Join-Path $Engine 'games\dw4ce\menu_emp.bin') }  # port.sh makes it only with the disc of Empires
 function Test-Ready { Test-Path -LiteralPath (Join-Path $Engine 'ready\made.txt') }  # the download, with everything in it; else the source code alone
 function Test-Update {  # a newer download was unpacked over the old one
@@ -62,7 +62,7 @@ function Read-Discs {
 }
 
 function Save-Discs {
-    $lines = foreach ($k in 'XL', 'DW4', 'EMPIRES') { if ($State.Discs[$k]) { "$k=" + $State.Discs[$k].Replace('\', '/') } }
+    $lines = foreach ($k in 'XL', 'EMPIRES') { if ($State.Discs[$k]) { "$k=" + $State.Discs[$k].Replace('\', '/') } }
     [IO.File]::WriteAllText($DiscFile, (@($lines) -join "`n") + "`n", $Utf8)
 }
 
@@ -82,10 +82,10 @@ function Show-HomeNote([string]$text) {
 }
 
 function Update-Setup {
-    foreach ($k in 'DW4', 'XL', 'EMPIRES') {
+    foreach ($k in 'XL', 'EMPIRES') {
         $there = Test-Disc $k
         $Ui["Disc$k"].Text = if ($there) { $State.Discs[$k].Replace('/', '\') } elseif ($State.Search) { 'Looking...' } elseif ($State.Discs[$k]) { 'No longer at ' + $State.Discs[$k].Replace('/', '\') } `
-            elseif ($k -eq 'EMPIRES') { 'Optional. Without it there is no Empire Mode' } else { 'Still needed (USA version)' }
+            elseif ($k -eq 'EMPIRES') { 'Optional. Without it there is no Empire Mode, and OFFICER EDIT is the old one' } else { 'Still needed (USA version)' }
         $Ui["Disc$k"].ToolTip = $Ui["Disc$k"].Text
         $Ui["Disc$k"].Foreground = Brush 'Quiet'
         $Ui["Mark$k"].Text = [string][char]$(if ($there) { 0xE73E } else { 0xECCA })
@@ -116,10 +116,10 @@ function Complete-Search {
         if ($a.Key) { $good++; if (-not $taken[$a.Key]) { $taken[$a.Key] = 1; $State.Discs[$a.Key] = $a.Path } }
     }
     foreach ($a in $answers) {
-        if (-not $a.Key -and ($a.Named -or $a.Text -like 'Dynasty Warriors 4*' -or $a.Text -like 'packed*' -or (Split-Path -Leaf $a.Path) -match 'dynasty.*(4|iv\b)')) { $wrong += (Split-Path -Leaf $a.Path) + ': ' + $a.Text + '.' }
+        if (-not $a.Key -and -not ($good -and -not $a.Named -and $a.Text -like '*is not needed*') -and ($a.Named -or $a.Text -like 'Dynasty Warriors 4*' -or $a.Text -like 'packed*' -or (Split-Path -Leaf $a.Path) -match 'dynasty.*(4|iv\b)')) { $wrong += (Split-Path -Leaf $a.Path) + ': ' + $a.Text + '.' }
     }
     if ($good) { Save-Discs }
-    $Ui.SetupNote.Text = if ($wrong.Count) { @($wrong | Select-Object -First 2) -join "`n" } elseif (-not $good) { 'None of the three games is in there. They have to be .iso files.' } else { '' }
+    $Ui.SetupNote.Text = if ($wrong.Count) { @($wrong | Select-Object -First 2) -join "`n" } elseif (-not $good) { 'Neither of the two games is in there. They have to be .iso files.' } else { '' }
     Update-Setup
 }
 
@@ -353,9 +353,9 @@ if ($Pictures) {  # every page as it would look, drawn without a window on the s
         $map.Render($content)
         $png = New-Object Windows.Media.Imaging.PngBitmapEncoder; $png.Frames.Add([Windows.Media.Imaging.BitmapFrame]::Create($map))
         $out = [IO.File]::Create((Join-Path $Pictures "$name.png")); $png.Save($out); $out.Dispose() }
-    $State.Discs = @{ DW4 = "$DiscFile"; XL = "$DiscFile" }  # any file that is there; the picture shows made-up places
+    $State.Discs = @{ XL = "$DiscFile" }  # any file that is there; the picture shows made-up places
     Show-Page 'Home'; $Ui.HomeNote.Text = ''; & $shot 'home'
-    Show-Page 'Setup'; $Ui.DiscDW4.Text = 'D:\Discs\Dynasty Warriors 4.iso'; $Ui.DiscXL.Text = 'D:\Discs\Xtreme Legends.iso'; $Ui.Install.Content = 'Set up the game'; $Ui.SetupBack.Visibility = 'Collapsed'
+    Show-Page 'Setup'; $Ui.DiscXL.Text = 'D:\Discs\Xtreme Legends.iso'; $Ui.Install.Content = 'Set up the game'; $Ui.SetupBack.Visibility = 'Collapsed'
     $Ui.SetupCost.Text = 'Your PC makes the game from your discs. That takes about 1 to 10 minutes and is needed only once.'
     & $shot 'discs'
     $State.Discs.EMPIRES = "$DiscFile"; Show-Work; foreach ($k in 'discs', 'emp', 'ce') { Set-Row $k 'done' }; Set-Row 'build' 'now'

@@ -33,21 +33,13 @@ struct Config {
     double mouse_speed = 1.0;  // 0.1 to 10
     int mouse_invert = 0;      // 0 none, 1 left-right, 2 up-down, 3 both
     double mouse_deadzone = 0; // 0 to 0.9: how far the stick jumps out as soon as the mouse moves
-    int look = -1;             // the picture look (F2) written in keys.ini, -1 when the file has no 'look' line
     int scale = 0;             // the inner resolution (1 to 4 times the console's) used at the next start, 0 when the file has no 'scale' line
     int sharp_2d = -1;         // how upscaled 2D art is filtered (0 soft, 1 sharp, 2 sharpest) at the next start, -1 when the file has no line
     std::string pace;          // the picture pace ('30', '60', 'off', ...; ps2/pace.hpp) used at the next start, "" when the file has no 'pace' line
     int widescreen = -1;       // the quick menu's widescreen switch: 1 on (16:9), 0 off (4:3), -1 when the file has no 'widescreen' line
 };
 
-// The picture looks the F2 key goes through. The number is also the video option bits (ps2/video.hpp): bit 0 smooth edges, bit 1 soft, bit 2 sharp (look 4: cubic enlargement + light sharpening; look 5 = sharp + smooth edges).
-constexpr int kLookCount = 6;
-constexpr int kDefaultLook = 5;
-const char *look_name(int look);           // "Soft + smooth edges", for the title and the key card
-const char *look_word(int look);           // the word written in keys.ini
-// keys.ini text with its 'look' line set to `look` (other lines untouched; the line is added at the end when missing)
-std::string with_look(const std::string &file_text, int look);
-// the same for the 'scale' line (the quick menu's resolution, used when the game starts the next time)
+// keys.ini text with its 'scale' line set (other lines untouched; the line is added at the end when missing; the quick menu's resolution, used when the game starts the next time)
 std::string with_scale(const std::string &file_text, int scale);
 // the same for the 'sharp_2d' line (the quick menu's 2D art filter, used when the game starts the next time)
 std::string with_sharp_2d(const std::string &file_text, int sharp);
@@ -79,7 +71,7 @@ void parse(const std::string &text, Config &config, std::vector<std::string> &pr
 std::string input_name(int input);              // "Left Shift", "Left Mouse"
 std::string default_file_text();                // keys.ini as written on the first start
 std::string card_text(const Config &config);    // the lines of the key card
-// the program's own keys cannot be given to the game: F1, F2, F5, F8, F9, F11
+// the program's own keys cannot be given to the game: F1, F5, F8, F9, F11
 bool is_reserved(int input);
 
 }  // namespace keymap

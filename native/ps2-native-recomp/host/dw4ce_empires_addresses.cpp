@@ -9,7 +9,7 @@ namespace dw4ce::empires {
 const Addresses kAddresses{
     .characters = 0x3C7E48, .character_size = 0x240, .member_size = 0x4C, .squads = 0x508FF0, .free_members = 0x518190, .players = 0x3C8708, .flags = 0x3C8130, .cells = 0x516510,
     .models = 0, .models_at = 0x3C84C8,
-    .view_matrix = 0x4C0970, .views = 0x4BFB30, .matrices = 0x4C01F0, .ahead_x = 0x4C04F8, .ahead_z = 0x4C0518, .view_far = 0x508F1C, .packet = 0x4B3800,
+    .view_matrix = 0x4C0970, .views = 0x4BFB30, .matrices = 0x4C01F0, .ahead_x = 0x4C04F8, .ahead_z = 0x4C0518, .view_far = 0x508F1C, .packet = 0x4B3800, .lights = 0x5E35E0,
     .goal_of = 0x204650, .ground_at = 0x1363E0, .put_at = 0x1E9180, .wall_between = 0x16E6C0, .sight = 0x1359A0, .view_turned = 0x139CF0, .stop_feet = 0x1E9BE0, .look_at_target = 0x202040,
     .squad_goes = ENTER(0x1683F8), .squad_stays = ENTER(0x16841C), .squad_asked = ENTER(0x15F39C), .squad_asked_again = ENTER(0x15F448), .placed_member = 17,
     .looks_back = {0x16D3D0, 0x16D4E8, 0x16D0CC, 0x16CF18, 0x16D208}, .wants_back = {0x16D3B0, 0x16D4C8, 0x16D0AC, 0x16CEF8, 0x20208C}, .target_found = ENTER(0x2D6E28),

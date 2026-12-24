@@ -16,6 +16,8 @@
 #include "dw4ce_empires.hpp"
 #include "dw4ce_guest.hpp"
 
+#include "../runtime/src/gs/gif.hpp"
+#include "ps2/disc.hpp"
 #include "ps2/generated.hpp"
 #include "ps2/memory.hpp"
 #include "ps2/os.hpp"
@@ -56,10 +58,10 @@ constexpr std::uint32_t kFirstSprite = 50, kSpriteRoom = 50;  // those of the bu
 constexpr std::uint32_t kPictures = 26, kLabels = 10, kWords = 14, kIcons = 15, kRowNames = 8, kChoices = 22, kChoicesLit = 23, kBar = 17, kBarLit = 18;
 
 // ---------------------------------------------------------------- ours: the file, then what has to stay with a saved state
-constexpr std::uint32_t kFile = 0x3E00000, kFileRoom = 0x20000, kMagic = 0x45344544, kVersion = 3;
+constexpr std::uint32_t kFile = 0x3E00000, kFileRoom = 0x20000, kMagic = 0x45344544, kVersion = 6;
 constexpr std::uint32_t kReady = kFile + kFileRoom, kPhase = kReady + 4, kStep = kReady + 8, kRow = kReady + 12, kTex0 = kReady + 16;
 constexpr std::uint32_t kGuests = kReady + 0x40, kGuestsPhase = kGuests + 4, kGuestsStep = kGuests + 8, kGuestsRow = kGuests + 12, kGuestsSay = kGuests + 16;  // our rows on another page: which page
-constexpr std::uint32_t kPageTexture = 0x3100;  // in video memory, between the background (its last page ends at 0x30CC) and the font (0x34C0)
+constexpr std::uint32_t kPageTexture = 0x3100;  // in video memory, between the background (its last page ends at 0x30CC) and the font (0x34C0): on the sheet of the weapons (weapon_sheet)
 constexpr std::uint32_t kOwnTexture = 0x80;     // numbers of pictures from here on are ours: the page's, its words in grey and in yellow
 enum Phase : std::uint32_t { closed, open, closing };
 constexpr std::uint32_t kOpened = 29, kClosed = 12;  // frames
@@ -103,10 +105,16 @@ bool replace_row(std::uint32_t picture, int with) {
 struct Box {
     int x, y, w, h;
 };
-constexpr int kNames = 50, kNameW = 160, kValues = 222, kValueW = 368, kBoxH = 20, kTop = 107, kPitch = 25, kLast = 335;
+constexpr int kNames = 50, kNameW = 160, kValues = 222, kValueW = 368, kBoxH = 20, kTop = 107, kLast = 335;
 constexpr Box kFrame{53, 115, 534, 266}, kSaid{kValues, 335, kValueW, 50}, kSaidBelow{232, 336, 358, 50};
-constexpr int kWordRow = 12;    // the row of the page's picture with LARGE and HUGE; the names of all rows are above it, and 4:3 and 16:9 below
-constexpr int row_y(int row) { return row == graphics::defaults ? kLast : kTop + row * kPitch; }
+constexpr int kWordRow = 21;    // the row of the page's picture with LARGE and HUGE; the names of all rows are above it, and 4:3 and 16:9 below
+constexpr int row_y(int row) {  // the last one stands apart
+    const int page = graphics::page_of(row), at = row - graphics::first_of(page);
+    return graphics::resets(row) ? kLast : kTop - 3 + at * 23;
+}
+constexpr int name_row(int row) {  // where its name is in the page's picture
+    return row == graphics::texture_filter ? 23 : row == graphics::renderer ? 24 : row < graphics::defaults ? row - (row > graphics::texture_filter) : row >= graphics::squad_size ? row - graphics::squad_size + 9 : row - graphics::effects + 12;
+}
 
 void put(std::uint32_t at, Box b) { st16(at, static_cast<std::uint16_t>(b.x)), st16(at + 2, static_cast<std::uint16_t>(b.y)), st16(at + 4, static_cast<std::uint16_t>(b.w)), st16(at + 6, static_cast<std::uint16_t>(b.h)); }
 
@@ -121,12 +129,12 @@ struct Sprites {
     std::uint32_t next = 0, alpha;
     int middle = 14;    // of a row's box: 28 on the game's own pages
     bool grey = false;  // what is added now has no say while ORIGINAL GAME is on
-    void add(std::uint32_t picture, Box to, int u, int v) {
+    void add(std::uint32_t picture, Box to, int u, int v, int h = 0) {  // h: how high the piece is in its picture, when it is drawn lower
         if (next == kSpriteRoom) return;
         const std::uint32_t at = kSprites + (kFirstSprite + next++) * kSpriteSize;
         st8(at, 0x80), st8(at + 1, 0x80), st8(at + 2, static_cast<std::uint8_t>(picture)), st8(at + 3, static_cast<std::uint8_t>(grey ? alpha * 3 / 10 : alpha));
         put(at + 4, to);
-        put(at + 12, {u, v, to.w, to.h});
+        put(at + 12, {u, v, to.w, h ? h : to.h});
     }
 };
 
@@ -163,27 +171,31 @@ void say(const Cpu &c, const Box &in, const std::string &s, std::uint32_t alpha)
 float share(std::uint32_t step, std::uint32_t from, std::uint32_t frames) { return std::clamp((static_cast<float>(step) - static_cast<float>(from)) / static_cast<float>(frames), 0.0f, 1.0f); }
 
 // The bar of a volume, 15 blocks of 20, and one of the words to choose from: the game's or, with `ours`, one of the page's picture
-void bar(Sprites &p, int y, int at, int steps) {
-    p.add(kBar, {254, y + p.middle - 16, 300, 32}, 0, 0), p.add(kBarLit, {254, y + p.middle - 16, (15 * at + steps / 2) / steps * 20, 32}, 0, 0);
+void bar(Sprites &p, int y, int at, int steps, int h = 32) {
+    p.add(kBar, {254, y + p.middle - h / 2, 300, h}, 0, 0, 32);
+    if (at) p.add(kBarLit, {254, y + p.middle - h / 2, (15 * at + steps / 2) / steps * 20, h}, 0, 0, 32);
 }
 void word(Sprites &p, int x, int y, bool ours, int u, int v, bool lit) {
     p.add(ours ? kOwnTexture + (lit ? 2 : 1) : lit ? kChoicesLit : kChoices, {x, y + p.middle - 12, 80, 24}, u, v);
 }
 void on_or_off(Sprites &p, int x, int y, bool on) { word(p, x, y, false, 0, 48, on), word(p, x + 84, y, false, 0, 72, !on); }
-void name(Sprites &p, int x, int y, int row) { p.add(kOwnTexture, {x, y + p.middle - 12, kNameW, 24}, 0, 24 * (row < graphics::defaults ? row : row - 1)); }
+void name(Sprites &p, int x, int y, int row) { p.add(kOwnTexture, {x, y + p.middle - 12, kNameW, 24}, 0, 24 * name_row(row)); }
 
 void show(const Cpu &c) {
     using namespace graphics;
     const Settings &s = settings();
     const std::uint32_t step = ld32(kStep), row = ld32(kRow);
+    const int page = page_of(static_cast<int>(row)), first = first_of(page), last = first + rows_of(page) - 1;  // of the page that shows
     const bool opens = ld32(kPhase) == open;
     const float frame = opens ? share(step, 16, 8) : 1 - share(step, 4, 8), boxes = opens ? share(step, 20, 8) : 1 - share(step, 0, 8);
     const std::uint32_t alpha = static_cast<std::uint32_t>(128 * (opens ? share(step, 24, 4) : 1 - share(step, 0, 4)));
 
     box(kFrames, kFrame, frame);
-    for (int i = 0; i < kRowCount; ++i) {
-        box(kBoxes + static_cast<std::uint32_t>(2 * i) * kFrameSize, {kNames, row_y(i), kNameW, kBoxH}, boxes);
-        box(kBoxes + static_cast<std::uint32_t>(2 * i + 1) * kFrameSize, i == defaults ? kSaid : Box{kValues, row_y(i), kValueW, kBoxH}, boxes);
+    for (int i = 0; i < kMostRows; ++i) {  // on the shorter page nothing is seen of the last ones
+        const int r = std::min(first + i, last);
+        const float size = first + i <= last ? boxes : 0;
+        box(kBoxes + static_cast<std::uint32_t>(2 * i) * kFrameSize, {kNames, row_y(r), kNameW, kBoxH}, size);
+        box(kBoxes + static_cast<std::uint32_t>(2 * i + 1) * kFrameSize, r == last ? kSaid : Box{kValues, row_y(r), kValueW, kBoxH}, size);
     }
     const bool glows = opens && step == kOpened;
     st8(kGlows, glows);
@@ -191,11 +203,20 @@ void show(const Cpu &c) {
 
     Sprites p{0, alpha, kBoxH / 2};
     if (alpha) {
-        for (int i = 0; i < defaults; ++i) p.grey = off(i), name(p, kNames, row_y(i), i);
-        p.grey = off(defaults);
+        for (int i = first; i < last; ++i) p.grey = off(i), name(p, kNames, row_y(i), i);
+        p.grey = off(last);
         p.add(kRowNames, {kNames, kLast + p.middle - 12, kNameW, 24}, 0, 24);
-        const auto bar_of = [&](int r, int at, int steps) { p.grey = off(r), bar(p, row_y(r), at, steps); };
-        bar_of(level_view, s.level_view, 5), bar_of(troop_view, s.troop_view, 5), bar_of(soldiers, troop_step() + 1, troop_steps()), bar_of(resolution, scale(), 4);
+        const auto bar_of = [&](int r, int at, int steps) { p.grey = off(r), bar(p, row_y(r), at, steps, 26); };  // the rows stand close
+        if (first)
+            for (int r = effects; r < fx_defaults; ++r) {
+                if (r == renderer) p.grey = false, word(p, 244, row_y(r), true, 0, 24 * 25, !s.vulkan), word(p, 328, row_y(r), true, 80, 24 * 25, s.vulkan);
+                else if (!fx_switch(r)) bar_of(r, fx_level(r), kLevels);
+                else p.grey = off(r), on_or_off(p, 244, row_y(r), fx_level(r) != 0);
+            }
+    }
+    if (alpha && !first) {
+        const auto bar_of = [&](int r, int at, int steps) { p.grey = off(r), bar(p, row_y(r), at, steps, 26); };  // its rows stand closer
+        bar_of(level_view, s.level_view, 5), bar_of(troop_view, s.troop_view, 5), bar_of(soldiers, troop_step() + 1, troop_steps()), bar_of(resolution, scale(), 4), bar_of(texture_filter, s.filter + 1, kFilters + 1);
         bar_of(field_of_view, fov_step() + 1, fov_steps()), bar_of(camera_height, s.height + 1, kHeights + 1), bar_of(cpu_power, s.power, 4);
         p.grey = false, on_or_off(p, 244, row_y(original_game), chosen().original);
         p.grey = off(aspect);
@@ -203,6 +224,9 @@ void show(const Cpu &c) {
     }
     for (std::uint32_t i = p.next; i < kSpriteRoom; ++i) st8(kSprites + (kFirstSprite + i) * kSpriteSize + 3, 0);
     say(c, kSaid, alpha ? description(static_cast<int>(row)) : std::string(), alpha);
+    const char *const which = first ? "L1 R1  2/2" : "L1 R1  1/2";
+    st8(kShortLine, alpha != 0), st8(kShortLine + 1, static_cast<std::uint8_t>(alpha)), st16(kShortLine + 2, 484), st16(kShortLine + 4, 70);
+    for (std::uint32_t i = 0; i <= std::strlen(which); ++i) st8(kShortLine + 6 + i, static_cast<std::uint8_t>(which[i]));
 }
 
 // The entries as the menu's other pages expect them
@@ -225,14 +249,14 @@ void play(const Cpu &c, Sound n) {
 }
 void hint(const Cpu &c, int row) {
     Guest g(c);
-    g.arg(0, row == graphics::defaults ? kHintEnter : kHintChange), g.arg(1, 0), g.arg(2, 1), g.call(kSetHint);
+    g.arg(0, graphics::resets(row) ? kHintEnter : kHintChange), g.arg(1, 0), g.arg(2, 1), g.call(kSetHint);
 }
 void glow_from(std::uint32_t at, std::uint32_t change, std::uint32_t glow = 0) { st8(kGlows + glow * kGlowSize + 2, static_cast<std::uint8_t>(at)), st8(kGlows + glow * kGlowSize + 3, static_cast<std::uint8_t>(change)); }
 
 void buttons(const Cpu &c) {
     using namespace graphics;
     const std::uint32_t pressed = ld32(kPressed), repeated = ld32(kRepeated);
-    int row = static_cast<int>(ld32(kRow) % kRowCount);
+    int row = static_cast<int>(ld32(kRow) % kAllRows);
     if (pressed & 0x1000) {
         save();
         st32(kStateBefore, kOurState), st32(kState, kListState);
@@ -240,11 +264,15 @@ void buttons(const Cpu &c) {
         play(c, kBack);
         st32(kPhase, closing), st32(kStep, 0);
     } else if (repeated & 0x50) {
-        row = (row + (repeated & 0x40 ? 1 : kRowCount - 1)) % kRowCount;
+        row = (row + (repeated & 0x40 ? 1 : kAllRows - 1)) % kAllRows;
+        st32(kRow, static_cast<std::uint32_t>(row));
+        glow_from(23, 1), hint(c, row), play(c, kMoved);
+    } else if (pressed & 0xC00) {  // L1, R1: the other page
+        row = other_page(row);
         st32(kRow, static_cast<std::uint32_t>(row));
         glow_from(23, 1), hint(c, row), play(c, kMoved);
     } else if (pressed & 0x4000) {
-        if (row == defaults && set_defaults()) play(c, kChosen);
+        if ((row == defaults && set_defaults()) || (row == fx_defaults && set_effects_off())) play(c, kChosen);
     } else if (repeated & 0xA0) {
         if (change(row, repeated & 0x20 ? 1 : -1)) play(c, kChanged);
     }
@@ -404,6 +432,39 @@ void send_picture(const Cpu &c) {
     st64(kTex0, tex0), st64(kTex0 + 8, (tex0 & ~kPalette) | palette_of(kChoices)), st64(kTex0 + 16, (tex0 & ~kPalette) | palette_of(kChoicesLit));
 }
 
+// All weapons have their pictures on one sheet, 256 x 768, that the game sends to 0x3100 when it starts and never again. Our page lies on it, so from a visit
+// to OPTIONS on the shafts and blades were dark, blue and gold until the program was started anew (reported on Discord with Ma Chao's spear), and the saved
+// states had it with them. It is sent again when the menu has been left and after a state was loaded, between two pictures, from the disc like the first time.
+constexpr std::uint32_t kFiles = 0x4B9AA0, kSheet = 0x619, kSheetPlace = 0x3100, kSheetWide = 256, kSheetHigh = 768;
+
+void weapon_sheet() {
+    constexpr std::uint32_t kPixels = kSheetWide * kSheetHigh;
+    static std::vector<std::uint8_t> packet;
+    if (packet.empty()) {
+        const std::uint32_t sector = ld32(kFiles + kSheet * 8), size = ld32(kFiles + kSheet * 8 + 4);
+        std::vector<std::uint8_t> file((size + disc::kSector - 1) / disc::kSector * disc::kSector);
+        std::uint16_t head = 0, wide = 0, high = 0;
+        if (size >= 64 && size < 0x100000 && disc::read(sector, static_cast<std::uint32_t>(file.size() / disc::kSector), file.data()) && !std::memcmp(file.data(), "TIM2", 4))
+            std::memcpy(&head, file.data() + 28, 2), std::memcpy(&wide, file.data() + 36, 2), std::memcpy(&high, file.data() + 38, 2);
+        if (wide != kSheetWide || high != kSheetHigh || 16u + head + kPixels > file.size()) {
+            std::fprintf(stderr, "[empires] the sheet of the weapons is not where it should be (file %X: sector %u, %u bytes, %u x %u)\n", kSheet, sector, size, wide, high);
+            return;
+        }
+        const auto add = [&](std::uint64_t low, std::uint64_t high_part) {
+            const std::uint64_t q[2] = {low, high_part};
+            packet.insert(packet.end(), reinterpret_cast<const std::uint8_t *>(q), reinterpret_cast<const std::uint8_t *>(q + 1) + 8);
+        };
+        constexpr std::uint64_t kLast = 1ull << 15, kRegisters = 1ull << 60, kImage = 2ull << 58;
+        add(4 | kRegisters, 0xE);
+        add(std::uint64_t{kSheetPlace} << 32 | std::uint64_t{kSheetWide / 64} << 48 | 0x13ull << 56, 0x50);  // to where, eight bits each
+        add(0, 0x51), add(kSheetWide | std::uint64_t{kSheetHigh} << 32, 0x52), add(0, 0x53);
+        add(kPixels / 16 | kImage, 0);
+        packet.insert(packet.end(), file.begin() + 16 + head, file.begin() + 16 + head + kPixels);
+        add(1 | kLast | kRegisters, 0xE), add(0, 0x3F);  // what was read of the old one is forgotten
+    }
+    gif::transfer(3, packet.data(), static_cast<std::uint32_t>(packet.size() / 16));
+}
+
 // A state saved by an older build inside this menu brings that build's lettering along
 void renew(const Cpu &c) {
     if (!here_now() || ld32(kReady) != kMagic || ld32(kFile + 4) == kVersion) return;
@@ -461,7 +522,7 @@ std::uint32_t option_frame(Cpu &c) {
         if (ld32(kStep) >= kClosed) {
             st32(kPhase, closed);
             st8(kFrames, 0);
-            give_back(0, 2 * graphics::kRowCount, 0), give_back_lines();
+            give_back(0, 2 * graphics::kMostRows, 0), give_back_lines(), give_back_line(kShortLine);
             return 0;
         }
     }
@@ -474,6 +535,19 @@ std::uint32_t option_sprite(Cpu &c) {
     const std::uint32_t picture = ld8(c.r[20].w[0] + 2);
     if (picture >= kOwnTexture && picture < kOwnTexture + 3 && ready()) c.r[5].sd[0] = static_cast<std::int64_t>(ld64(kTex0 + 8 * (picture - kOwnTexture)));
     return 0;
+}
+
+namespace {
+bool g_sheet_wanted = false, g_in_menu = false;
+}
+
+void sheet_forget() { g_sheet_wanted = true; }
+
+void sheet_every_frame() {
+    const bool here = here_now();
+    if (g_in_menu && !here) g_sheet_wanted = true;
+    g_in_menu = here;
+    if (g_sheet_wanted && !here) g_sheet_wanted = false, weapon_sheet();
 }
 
 }  // namespace dw4ce::empires

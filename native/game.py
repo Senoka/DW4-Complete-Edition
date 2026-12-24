@@ -67,6 +67,9 @@ def prepare(game):
     if game == 'ce' and has_empires:  # what Empires has for its officers and Xtreme Legends has not: moves and voices (host/dw4ce_officer_moves.cpp)
         run('mods/build_moves.py', image[disc], index, elf, image['EMPIRES'], empires_index, empires_elf, made('moves.bin'))
         run('mods/build_voices.py', image['EMPIRES'], empires_index, empires_elf, made('voices.bin'))
+        run('mods/build_figures.py', image['EMPIRES'], empires_index, empires_elf, made('figures.bin'))  # the officer editor (host/dw4ce_figures.cpp, dw4ce_editor.cpp)
+        run('mods/build_tones.py', image[disc], index, image['EMPIRES'], empires_index, empires_elf, made('tones.bin'))
+        run('mods/build_editor.py', image[disc], index, made('editor.bin'))
     if game == 'ce':
         run('mods/build_mods.py', elf, out)
     if game == 'emp':
@@ -85,11 +88,13 @@ def prepare(game):
     print('hooks: %d' % len(hooks))
     ours = [f for f in sorted(glob.glob(os.path.join(host, 'dw4ce*.cpp'))) if ('_empires' in os.path.basename(f)) == (game == 'emp')]
     enter = ['34e0c0'] if game == 'emp' else []  # a routine the translator cannot see: the VS course ENDURANCE calls it through a pointer
-    enter += [a.lower() for a in numbers('ENTER', ours)]
+    enter += [a.lower() for a in numbers('ENTER', ours)] + ['edt:' + a.lower() for a in numbers('ENTER_EDT', ours)]
     have = open(made('entries.txt')).read().split()
     with open(made('entries.txt'), 'a', newline='\n') as f:
         for a in enter:
-            if len(a) == 6 and a > '61a7ff':  # in the overlay of the character select screen (host/dw4ce_officer_list.cpp), counted from its beginning
+            if a.startswith('edt:'):  # in the overlay of Edit Mode (host/dw4ce_edited.cpp)
+                a = '0061A800_ovl_edt:%x' % (int(a[4:], 16) - 0x61a800)
+            elif len(a) == 6 and a > '61a7ff':  # in the overlay of the character select screen (host/dw4ce_officer_list.cpp), counted from its beginning
                 a = '0061A800_ovl_sel:%x' % (int(a, 16) - 0x61a800)
             if a not in have:
                 have.append(a)

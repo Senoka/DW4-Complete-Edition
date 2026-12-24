@@ -23,6 +23,12 @@ void start(const std::string &program, const std::string &cache, const std::stri
 // Copies the ELF bytes; the caller need not keep them alive. Uses the same cache stamp and analysis as file boot.
 void start(std::span<const std::uint8_t> program, const std::string &cache, const std::string &game_dir);
 
+// Before start(): `program` is a module name as for program_changed(), `folder` the game folder it was built from (relative to game_dir).
+// The hooks, switches and edits of that folder (game_dir for the boot program) go into the code translated here as they went into the
+// build: a library stands before the build's own code, so without them a function would lose what the port changes in it. They are part of
+// the cache stamp: libraries made with others are thrown away.
+void changes_of(const std::string &program, const std::string &folder);
+
 bool active();
 
 // The main processor reached pc where nothing is translated. True when code for pc was translated, compiled and loaded (the caller

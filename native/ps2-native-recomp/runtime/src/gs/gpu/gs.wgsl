@@ -10,6 +10,10 @@ struct Params {
 @group(0) @binding(5) var<storage, read_write> scratch: array<u32>;
 @group(0) @binding(6) var<storage, read> cache: array<u32>;
 @group(0) @binding(7) var<storage, read_write> decoded: array<u32>;
+// The lines that begin with "//G" belong to a second draw program (gpu.cpp, make_marking), used while the enhanced graphics are on (enhance.cpp): it
+// also notes which shape record every sample with a depth was drawn from. The plain program does not have them.
+//G@group(0) @binding(8) var<storage, read_write> marks: array<u32>;
+//Gvar<private> mark: u32 = 0u;
 
 override SCALE: u32 = 1u;
 override TILE: u32 = 16u;
@@ -29,6 +33,11 @@ override EXPLICIT_FMA: bool = false;
 // the host builds the draw program twice: HAS_MIP = false (plain, the one every draw without mipmap words uses, built at start) and
 // HAS_MIP = true (built in the background, used by the batches that carry a mipmap table). With false every use below folds away.
 override HAS_MIP: bool = false;
+// The texture filter of today's graphics cards in place of the console's (ps2/video.hpp, set_texture_filter): a third build of the draw program,
+// used only while somebody wants it. The console takes the smaller copy of a texture (its mipmap level) by the distance alone, tuned for a picture of
+// 640 x 224: at 4x the ground is as soft as it was there. With FILTER the level comes from the size a sample really has on the texture, and where the
+// surface is seen at a slant, several places along the slant are read (prm 20: at most how many).
+override FILTER: bool = false;
 
 // Where a*b+c is fused into one rounding differs between shader compilers: FXC and the graphics drivers fuse their own way and
 // Microsoft's DXC another, which moved a colour or a texel position by the last bit on a few pixels (docs/speed.md, section DXC).
@@ -728,6 +737,10 @@ var<private> snapshot_run: u32 = 1u;
 // Devil Saga blends the last frame, 0.2 % larger and half a pixel off, over each new one (an afterimage glow); exact 1:1 copies
 // are unchanged.
 var<private> rt_copy: bool = false;
+// How s, t and q of a triangle change from one sample to the next, to the right and down, and whether they are known (FILTER)
+var<private> slope_x: vec3<f32> = vec3<f32>(0.0);
+var<private> slope_y: vec3<f32> = vec3<f32>(0.0);
+var<private> slopes: bool = false;
 // 1 / snapshot_stride, so that in_snapshot finds the place in a run without an integer division (the chip has none: it costs a long sequence)
 var<private> snapshot_inv: f32 = 1.0;
 
@@ -1060,6 +1073,59 @@ fn mip_pick(s: Setup, q: f32) -> Pick {
     return Pick(u32(whole), lod - whole, linear);
 }
 
+// What one sample of the picture covers on the texture: an ellipse. `along` is its long axis (as a part of the texture), `lod` the mipmap level at which
+// a texel is as wide as each of the `taps` places read along it. `across` is its short axis, read at `rows` places: more than one only where the texture
+// has no level small enough (thatched roofs far away had streaks that came and went with every step).
+struct Foot {
+    along: vec2<f32>,
+    lod: f32,
+    taps: u32,
+    across: vec2<f32>,
+    rows: u32,
+}
+
+fn footprint(s: Setup, nu: f32, nv: f32, q: f32, top: u32) -> Foot {
+    let size = vec2<f32>(f32(1u << s.tw), f32(1u << s.th));
+    let a = (slope_x.xy - vec2<f32>(nu, nv) * slope_x.z) / q * size;
+    let b = (slope_y.xy - vec2<f32>(nu, nv) * slope_y.z) / q * size;
+    let xx = a.x * a.x + b.x * b.x;
+    let xy = a.x * a.y + b.x * b.y;
+    let yy = a.y * a.y + b.y * b.y;
+    let half = 0.5 * (xx - yy);
+    let long2 = 0.5 * (xx + yy) + sqrt(half * half + xy * xy);
+    // (also false for what is no number)
+    if (!(long2 > 1.0 && long2 < 1e12)) {
+        return Foot(vec2<f32>(0.0), 0.0, 1u, vec2<f32>(0.0), 1u);
+    }
+    let long = sqrt(long2);
+    let most = f32(max(prm(20u), 1u));
+    let short = max(abs(a.x * b.y - a.y * b.x) / long, long / most);
+    let taps = clamp(ceil(long / max(short, 1.0) - 0.01), 1.0, most);
+    // the axis: of the two ways to write it the one that cannot vanish
+    var way = vec2<f32>(xy, long2 - xx);
+    if (half > 0.0) {
+        way = vec2<f32>(long2 - yy, xy);
+    }
+    let length2 = dot(way, way);
+    if (!(length2 > 0.0)) {
+        way = vec2<f32>(1.0, 0.0);
+    } else {
+        way = way / sqrt(length2);
+    }
+    let texel = f32(1u << top);
+    if (short > texel) {
+        // beyond the smallest level: its texels are counted both ways. A place that is read blends two by two of them; four places at most, however
+        // much there would be (far trees and hills are many: with every texel Lu Bu's battle took 13 ms a picture instead of 5)
+        let wide = max(abs(a.x * b.y - a.y * b.x) / long, texel);
+        let count = min(0.25 * most, 4.0);
+        let fewer = sqrt(max(0.25 * long * wide / (texel * texel) / max(count, 1.0), 1.0));
+        let rows = clamp(ceil(0.5 * wide / texel / fewer - 0.25), 1.0, max(count, 1.0));
+        let places = clamp(ceil(0.5 * long / texel / fewer - 0.25), 1.0, max(floor(count / rows), 1.0));
+        return Foot(way * long / size, log2(short), u32(places), vec2<f32>(-way.y, way.x) * wide / size, u32(rows));
+    }
+    return Foot(select(way * long / size, vec2<f32>(0.0), taps <= 1.0), log2(short), u32(taps), vec2<f32>(0.0), 1u);
+}
+
 fn blend4(c00: u32, c10: u32, c01: u32, c11: u32, fx: f32, fy: f32) -> u32 {
     let a = vec4<f32>(vec4<u32>(c00 & 0xFFu, (c00 >> 8u) & 0xFFu, (c00 >> 16u) & 0xFFu, c00 >> 24u));
     let b = vec4<f32>(vec4<u32>(c10 & 0xFFu, (c10 >> 8u) & 0xFFu, (c10 >> 16u) & 0xFFu, c10 >> 24u));
@@ -1195,7 +1261,7 @@ fn early(s: Setup, x: i32, y: i32, k: u32, zin: u32) -> bool {
             return false;
         }
         if (ztst != 1u) {
-            let z = min(zin, s.zmax);
+            let z = min(zin + select(0u, slack(zin), finer(s) && ztst == 2u), s.zmax);
             let old = depth_at(k) & s.zmax;
             if ((ztst == 2u && z < old) || (ztst == 3u && z <= old)) {
                 return false;
@@ -1208,7 +1274,7 @@ fn early(s: Setup, x: i32, y: i32, k: u32, zin: u32) -> bool {
 fn plot(s: Setup, x: i32, y: i32, k: u32, at: Attr) {
     let ux = u32(x);
     let uy = u32(y);
-    let z = min(at.z, s.zmax);
+    var z = min(at.z, s.zmax);
     let fl = pix_fl;
     var zl = Loc(0u, 0u, 0u);
 
@@ -1261,8 +1327,25 @@ fn plot(s: Setup, x: i32, y: i32, k: u32, at: Attr) {
                 base.flags = base.flags & ~F_BILINEAR;
             }
         }
+        var foot = Foot(vec2<f32>(0.0), 0.0, 1u, vec2<f32>(0.0), 1u);
+        if (FILTER && slopes) {
+            let own = mip_levels(s) && (s.mip & 1u) == 0u;  // we choose the level
+            let top = select(p.level, (s.mip >> 1u) & 7u, own);
+            foot = footprint(s, nu, nv, q, top);
+            if (own) {
+                p = Pick(0u, 0.0, 1u);
+                if (foot.lod >= f32(top)) {
+                    p.level = top;
+                } else if (foot.lod > 0.0) {
+                    p.level = u32(foot.lod);
+                    p.frac = foot.lod - floor(foot.lod);
+                }
+                base.flags = base.flags | F_BILINEAR;
+            }
+        }
         let levels = select(1u, 2u, p.frac > 0.0);
         var t = 0u;
+        var sum = vec4<f32>(0.0);
         for (var i = 0u; i < levels; i = i + 1u) {
             let n = p.level + i;
             var l = base;
@@ -1278,12 +1361,28 @@ fn plot(s: Setup, x: i32, y: i32, k: u32, at: Attr) {
                     lv = nv * f32(1u << l.th);
                 }
             }
-            let c = sample(l, lu, lv, k);
-            if (i == 0u) {
-                t = c;
+            if (FILTER) {
+                // (the one place of this build that samples: along the slant, then the two levels by their share)
+                let size = vec2<f32>(f32(1u << l.tw), f32(1u << l.th));
+                let step = foot.along * size / f32(foot.taps);
+                let down = foot.across * size / f32(foot.rows);
+                let share = select(p.frac, 1.0 - p.frac, i == 0u) / f32(foot.taps * foot.rows);
+                for (var j = 0u; j < foot.taps * foot.rows; j = j + 1u) {
+                    let off = step * (f32(j % foot.taps) + 0.5 - 0.5 * f32(foot.taps)) + down * (f32(j / foot.taps) + 0.5 - 0.5 * f32(foot.rows));
+                    sum = sum + unpack4(sample(l, lu + off.x, lv + off.y, k)) * share;
+                }
             } else {
-                t = blend_levels(t, c, p.frac);
+                let c = sample(l, lu, lv, k);
+                if (i == 0u) {
+                    t = c;
+                } else {
+                    t = blend_levels(t, c, p.frac);
+                }
             }
+        }
+        if (FILTER) {
+            let o = vec4<u32>(clamp(sum + vec4<f32>(0.5), vec4<f32>(0.0), vec4<f32>(255.0)));
+            t = o.x | (o.y << 8u) | (o.z << 16u) | (o.w << 24u);
         }
         let tr = i32(t & 0xFFu);
         let tg = i32((t >> 8u) & 0xFFu);
@@ -1448,6 +1547,9 @@ fn plot(s: Setup, x: i32, y: i32, k: u32, at: Attr) {
         write_frame(s, fl, k, u32(r) | (u32(g) << 8u) | (u32(b) << 16u) | (out_a << 24u), mask);
     }
     if (write_z && zte) {
+        if (finer(s) && z < 8192u && mode(s, 8u, 2u) == 2u) {
+            z = max(z, depth_at(k));  // (slack) the front stays where it is
+        }
         if (alias_serial != 0u) {
             alias_z = z & zl.mask;
             alias_have = true;
@@ -1455,6 +1557,7 @@ fn plot(s: Setup, x: i32, y: i32, k: u32, at: Attr) {
         } else {
             store(zl, k, z);
         }
+//G        if (write_fb) { marks[fl.word * SCALE * SCALE + k] = mark; }
     }
 }
 
@@ -1473,6 +1576,48 @@ fn vertex_attr(p: u32, n: u32) -> vec4<f32> {
 
 fn vertex_tex(p: u32, n: u32) -> vec4<f32> {
     return vec4<f32>(fat(p + 15u + n * 3u), fat(p + 16u + n * 3u), fat(p + 17u + n * 3u), f32((data[p + 11u] >> (n * 8u)) & 0xFFu));
+}
+
+// Finer depth (ps2/video.hpp, set_fine_depth; prm 21). A 16-bit depth of the console has nearly all its steps right before the camera: from 9,000 units on
+// one step is 20 of them, and roofs of two layers flicker. Drawn farther away than the console did, things need more. So below 1024 (farther than 3,700
+// units) a step is an eighth; what the corners have below their whole numbers is there (Vertex::part). Nearer everything is as on the console, the steps
+// one could spare lie between 40960 and 57344, a hand's breadth before the lens. The order of two depths never changes. gpu.cpp, whole_depth: back again.
+fn finer(s: Setup) -> bool {
+    return prm(21u) != 0u && s.zpsm == PSMZ16S;
+}
+
+fn deep(z: u32) -> u32 {
+    if (z < 1024u) {
+        return z * 8u;
+    }
+    if (z < 40960u) {
+        return z + 7168u;
+    }
+    if (z < 57344u) {
+        return 48128u + (z - 40960u) * 9u / 16u;
+    }
+    return min(z, 65535u);
+}
+
+// How far behind the surface before it something may lie and still be drawn over it, in finer steps: in whole steps many were as deep, and the later one was
+// seen. Half a step where the finer ones begin, less and less farther off.
+fn slack(z: u32) -> u32 {
+    if (z < 8192u) {
+        let far = f32(z) / 8.0 + 100.0;
+        return u32(clamp(far * far * (8.0 / 2.5e6) + 0.5, 1.0, 4.0));
+    }
+    return 0u;
+}
+
+fn depth_of(s: Setup, z: u32) -> u32 {
+    if (finer(s)) {
+        return deep(z);
+    }
+    return z;
+}
+
+fn part_of(p: u32, n: u32) -> f32 {
+    return f32((data[p + 27u] >> (8u + n * 4u)) & 15u) / 16.0;
 }
 
 fn z_at(p: u32, d: f32) -> u32 {
@@ -1504,6 +1649,24 @@ fn edge_at(ax: f32, ay: f32, bx: f32, by: f32, qx: f32, qy: f32) -> f32 {
     return select(w, -w, swap);
 }
 
+// Upscaled: between which two places along one side a flat piece may be sampled, so that nothing beside its own texels shows. The piece reaches from `lo`
+// to `hi` and reads texel t0 there and t1 here. Always from the corner of the first console pixel it covers to that of the last, as at native size. A piece
+// that is drawn smaller than it is has more of its own texels before and after these places: up to the middles of its first and last one it goes on. Without
+// that a letter of 16 x 20 texels on 14 x 9 pixels lost half of its first dots and had its last row four times (Dynasty Warriors 4's messages).
+fn own_span(lo: f32, hi: f32, t0: f32, t1: f32) -> vec2<f32> {
+    let corner = ceil(lo);
+    let span = vec2<f32>(corner, max(corner, ceil(hi) - 1.0));
+    let first = floor(min(t0, t1) + 0.01) + 0.5;
+    let last = ceil(max(t0, t1) - 0.51) - 0.5;
+    if (abs(t1 - t0) <= hi - lo || last < first) {
+        return span;
+    }
+    let step = (hi - lo) / (t1 - t0);
+    let a = lo + (first - t0) * step;
+    let b = lo + (last - t0) * step;
+    return vec2<f32>(min(span.x, min(a, b)), max(span.y, max(a, b)));
+}
+
 fn shade_at(p: u32, s: Setup, x: i32, y: i32, k: u32, px: f32, py: f32) {
     rt_copy = false;
     // word 1: the kind of shape in the low byte, bit 8 when the texture is an upscaled picture the GS drew (gpu.cpp, kUpscaledSource)
@@ -1511,6 +1674,9 @@ fn shade_at(p: u32, s: Setup, x: i32, y: i32, k: u32, px: f32, py: f32) {
     upscaled_source = (data[p + 1u] & 0x100u) != 0u;
     var at: Attr;
     sharp_sprite = false;
+    if (FILTER) {
+        slopes = false;
+    }
     switch kind {
         case 0u {
             let x0 = fat(p + 4u);
@@ -1584,15 +1750,47 @@ fn shade_at(p: u32, s: Setup, x: i32, y: i32, k: u32, px: f32, py: f32) {
             // alone, as for sprites: its samples lie inside the native pixels it covers, and flattening them would make each strip's
             // last column blocky.
             if (rect && EDGE_CLAMP && !upscaled_source) {
-                let ax = ceil(rx0);
-                let ay = ceil(ry0);
-                qx = clamp(qx, ax, max(ax, ceil(rx1) - 1.0));
-                qy = clamp(qy, ay, max(ay, ceil(ry1) - 1.0));
+                // where the texels run along the sides of the rectangle (or across them, a picture turned by a quarter)
+                let v0 = vertex_tex(p, 0u);
+                let v1 = vertex_tex(p, 1u);
+                let v2 = vertex_tex(p, 2u);
+                var size = vec2<f32>(0.0625);
+                if (!has(s, F_FST)) {
+                    size = vec2<f32>(f32(1u << s.tw), f32(1u << s.th)) / select(v0.z, 1.0, v0.z == 0.0);
+                }
+                let even = has(s, F_FST) || (v0.z == v1.z && v1.z == v2.z);
+                let right = ((y1 - y2) * v0.xy + (y2 - y0) * v1.xy + (y0 - y1) * v2.xy) * inv * size;
+                let down = ((x2 - x1) * v0.xy + (x0 - x2) * v1.xy + (x1 - x0) * v2.xy) * inv * size;
+                let straight = abs(right.y) < 0.001 && abs(down.x) < 0.001;
+                let turned = abs(right.x) < 0.001 && abs(down.y) < 0.001;
+                var tx = vec2<f32>(0.0);
+                var ty = vec2<f32>(0.0);
+                if (even && straight) {
+                    tx = v0.x * size.x + right.x * (vec2<f32>(rx0, rx1) - x0);
+                    ty = v0.y * size.y + down.y * (vec2<f32>(ry0, ry1) - y0);
+                } else if (even && turned) {
+                    tx = v0.y * size.y + right.y * (vec2<f32>(rx0, rx1) - x0);
+                    ty = v0.x * size.x + down.x * (vec2<f32>(ry0, ry1) - y0);
+                }
+                // a filtered piece: each sample stands for its own place in the pixel, as for sprites (`centre` below)
+                if (has(s, F_BILINEAR) && at_s) {
+                    qx = qx + 0.5 / f32(SCALE) - 0.5;
+                    qy = qy + 0.5 / f32(SCALE) - 0.5;
+                }
+                let wide = own_span(rx0, rx1, tx.x, tx.y);
+                let high = own_span(ry0, ry1, ty.x, ty.y);
+                qx = clamp(qx, wide.x, wide.y);
+                qy = clamp(qy, high.x, high.y);
             }
             let w0 = cross2(x1 - qx, y2 - qy, x2 - qx, y1 - qy) * inv;
             let w1 = cross2(x2 - qx, y0 - qy, x0 - qx, y2 - qy) * inv;
             let w2 = 1.0 - w0 - w1;
-            let tz = z_at(p, sum2(fat(p + 25u), fat(p + 26u), w1, w2));
+            var tz = z_at(p, sum2(fat(p + 25u), fat(p + 26u), w1, w2));
+            if (finer(s)) {
+                let f0 = part_of(p, 0u);
+                let whole = f32(data[p + 24u]) + f0 + (fat(p + 25u) + part_of(p, 1u) - f0) * w1 + (fat(p + 26u) + part_of(p, 2u) - f0) * w2;
+                tz = select(deep(tz), u32(clamp(whole, 0.0, 1023.9) * 8.0), tz < 1024u);
+            }
             if (!early(s, x, y, k, tz)) {
                 return;
             }
@@ -1606,6 +1804,12 @@ fn shade_at(p: u32, s: Setup, x: i32, y: i32, k: u32, px: f32, py: f32) {
             let t2 = vertex_tex(p, 2u);
             var t = weighted4(t0, t1, t2, w0, w1, w2);
             t.w = bary1(t0.w, t1.w, t2.w, w1, w2);
+            if (FILTER && has(s, F_TME) && !has(s, F_FST) && !rect && !upscaled_source) {
+                let by = inv / f32(SCALE);
+                slope_x = ((y1 - y2) * t0.xyz + (y2 - y0) * t1.xyz + (y0 - y1) * t2.xyz) * by;
+                slope_y = ((x2 - x1) * t0.xyz + (x0 - x2) * t1.xyz + (x1 - x0) * t2.xyz) * by;
+                slopes = true;
+            }
             at = Attr(c.x, c.y, c.z, c.w, t.x, t.y, t.z, t.w, tz);
         }
         case 1u {
@@ -1616,7 +1820,7 @@ fn shade_at(p: u32, s: Setup, x: i32, y: i32, k: u32, px: f32, py: f32) {
             if (SCALE > 1u && (f32(x) < min(x0, x0 + dx) || f32(x) >= max(x0, x0 + dx) || f32(y) < min(y0, y0 + dy) || f32(y) >= max(y0, y0 + dy))) {
                 return;
             }
-            if (!early(s, x, y, k, data[p + 24u])) {
+            if (!early(s, x, y, k, depth_of(s, data[p + 24u]))) {
                 return;
             }
             let a = vertex_tex(p, 0u);
@@ -1661,6 +1865,16 @@ fn shade_at(p: u32, s: Setup, x: i32, y: i32, k: u32, px: f32, py: f32) {
             if (point && near_y && abs(dv) >= abs(dy) * 0.999) {
                 uy = f32(y);
             }
+            // A picture of 448 lines copied onto the 224 of a TV field, unfiltered, and over it once more half a line lower at half strength, against the
+            // flicker of a TV (every menu of Dynasty Warriors 4). Read with the pixel's own sub-samples the finer rows come as 0, 1, 6, 7 of 8: a comb along
+            // every slanted edge, stripes across faces. Here they come evenly, and the second copy gives the row beside each: the mean of both.
+            let halving = SCALE > 1u && has(s, F_TME) && direct && s.dec == 0xFFFFFFFFu && !has(s, F_BILINEAR) && near_x && abs(abs(du) - abs(dx)) < 0.01 &&
+                abs(abs(dv) - 2.0 * abs(dy)) < 0.01 && dy > 0.0 && dv > 0.0;
+            if (halving) {
+                rt_copy = true;
+                ux = px + centre;
+                uy = py + centre + select(0.0, 0.5 + 0.5 / f32(SCALE), has(s, F_ABE));
+            }
             let cx = f32(x);
             let cy = f32(y);
             if (SCALE > 1u && (cx < min(x0, x0 + dx) || cx >= max(x0, x0 + dx) || cy < min(y0, y0 + dy) || cy >= max(y0, y0 + dy))) {
@@ -1671,11 +1885,17 @@ fn shade_at(p: u32, s: Setup, x: i32, y: i32, k: u32, px: f32, py: f32) {
             // line along that edge (button icons cut from a sheet get a dark line under them). Keep the sample within the native
             // pixels the sprite covers: inside it still blends smoothly, at its edges it ends on its own texels as at native size.
             // (An upscaled picture read by its own samples needs no such clamp: they lie inside the native pixels the sprite covers.)
-            if (SCALE > 1u && !upscaled_source) {
-                let ax = ceil(min(x0, x0 + dx));
-                let ay = ceil(min(y0, y0 + dy));
-                ux = clamp(ux, ax, max(ax, ceil(max(x0, x0 + dx)) - 1.0));
-                uy = clamp(uy, ay, max(ay, ceil(max(y0, y0 + dy)) - 1.0));
+            if (SCALE > 1u && !upscaled_source && !halving) {
+                var start = a.xy / 16.0;
+                if (!has(s, F_FST)) {
+                    start = a.xy / select(b.z, 1.0, b.z == 0.0) * vec2<f32>(f32(1u << s.tw), f32(1u << s.th));
+                }
+                let left = dx < 0.0;
+                let up = dy < 0.0;
+                let wide = own_span(min(x0, x0 + dx), max(x0, x0 + dx), start.x + select(0.0, du, left), start.x + select(du, 0.0, left));
+                let high = own_span(min(y0, y0 + dy), max(y0, y0 + dy), start.y + select(0.0, dv, up), start.y + select(dv, 0.0, up));
+                ux = clamp(ux, wide.x, wide.y);
+                uy = clamp(uy, high.x, high.y);
             }
             var tx = 0.0;
             var ty = 0.0;
@@ -1686,7 +1906,7 @@ fn shade_at(p: u32, s: Setup, x: i32, y: i32, k: u32, px: f32, py: f32) {
                 ty = (uy - y0) / dy;
             }
             let c = vertex_attr(p, 1u);
-            at = Attr(c.x, c.y, c.z, c.w, lerp1(a.x, b.x, tx), lerp1(a.y, b.y, ty), b.z, b.w, data[p + 24u]);
+            at = Attr(c.x, c.y, c.z, c.w, lerp1(a.x, b.x, tx), lerp1(a.y, b.y, ty), b.z, b.w, depth_of(s, data[p + 24u]));
         }
         case 2u {
             let x0 = fat(p + 4u);
@@ -1723,7 +1943,7 @@ fn shade_at(p: u32, s: Setup, x: i32, y: i32, k: u32, px: f32, py: f32) {
             if (steps != 0) {
                 t = f32(hit) / f32(steps);
             }
-            let lz = z_at(p, fat(p + 25u) * t);
+            let lz = depth_of(s, z_at(p, fat(p + 25u) * t));
             if (!early(s, x, y, k, lz)) {
                 return;
             }
@@ -1739,12 +1959,12 @@ fn shade_at(p: u32, s: Setup, x: i32, y: i32, k: u32, px: f32, py: f32) {
             if (x != i32(data[p + 4u]) || y != i32(data[p + 5u])) {
                 return;
             }
-            if (!early(s, x, y, k, data[p + 24u])) {
+            if (!early(s, x, y, k, depth_of(s, data[p + 24u]))) {
                 return;
             }
             let c = vertex_attr(p, 0u);
             let t = vertex_tex(p, 0u);
-            at = Attr(c.x, c.y, c.z, c.w, t.x, t.y, t.z, t.w, data[p + 24u]);
+            at = Attr(c.x, c.y, c.z, c.w, t.x, t.y, t.z, t.w, depth_of(s, data[p + 24u]));
         }
     }
     plot(s, x, y, k, at);
@@ -1890,6 +2110,7 @@ fn raster(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) l
             s.mip_at = mips + si * MIP_WORDS;
             s.mip = data[s.mip_at];
         }
+//G        mark = select(0u, (p + 1u) | (prm(16u) << 24u), (data[p + 1u] & 0x200u) != 0u && p < 0xFFFFFFu);
         shade_at(p, s, x, y, k, px, py);
     }
     if (alias_written) {  // a shared batch (depth_at): the pixel's depth goes to the batch's list, zmerge writes it

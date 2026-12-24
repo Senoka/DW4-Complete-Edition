@@ -29,6 +29,7 @@
 #include <deque>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -42,6 +43,7 @@
 
 #include "texel_bounds.hpp"
 #include "trusted.hpp"
+#include "enhance.hpp"
 #include "hwcache.hpp"
 #include "hwstat.hpp"
 #include "mip_span.hpp"
@@ -55,13 +57,15 @@ void swizzle_tables(std::vector<std::uint32_t> &out);
 
 namespace ps2::gs::gpu {
 
+static const char *g_dx12_compiler = nullptr;  // "DXC" or "FXC" once Direct3D 12 is open
+
 namespace {
 
-enum Pipeline { kUpload, kCopyRead, kCopyWrite, kLoadClut, kDisplay, kRaster, kResolve, kSnapshot, kDecode, kZMerge, kProbe, kPipelines };
+enum Pipeline { kUpload, kCopyRead, kCopyWrite, kLoadClut, kDisplay, kRaster, kResolve, kSnapshot, kDecode, kZMerge, kProbe, kPipelines, kEnhance };  // kEnhance: a step of enhance.cpp, which has programs of its own
 const char *const kEntryPoints[kPipelines] = {"upload", "copy_read", "copy_write", "load_clut", "display", "raster", "resolve", "snapshot", "decode", "zmerge", "probe"};
 
 constexpr std::uint32_t kParamStride = 256;
-constexpr std::uint32_t kClutSlots = 2048;
+constexpr std::uint32_t kClutSlots = 4096;
 constexpr std::uint32_t kClutEntries = 512;
 constexpr std::uint32_t kProbes = 8, kProbeWords = 16384;  // depth views under way at once, and the room of one: two words per block (Probe)
 constexpr std::uint32_t kPrimWords = 28;
@@ -152,11 +156,31 @@ struct Command {
     std::uint32_t param;
     bool mip = false;  // kRaster only: the batch carries a mipmap table, so it needs the draw program built with HAS_MIP (g_raster_mip)
     bool strips = false;  // kRaster only: the batch's tile lists are kept per strip (g_raster_strips)
+    bool marks = false;   // kRaster only: the draw program notes which shape every sample shows (g_marking)
+    bool filter = false;  // kRaster only: the draw program with the texture filter (g_filtering)
 };
+
+// The draw programs that also note which shape every sample shows (the lines "//G" of gs.wgsl), for the enhanced graphics: plain, with mipmap levels,
+// per strip, both. They have a bind group of their own with one buffer more. Made in the background when they are first wanted.
+WGPUComputePipeline g_marking[4] = {};
+WGPUBindGroupLayout g_marking_layout = nullptr;
+WGPUBindGroup g_marking_group = nullptr;
+std::atomic<int> g_marking_state{0};  // 0 not asked for, 1 being made, 2 there, 3 failed
+std::thread *g_marking_thread = nullptr;
+
+// The draw programs with the texture filter (FILTER in gs.wgsl), all of them with mipmap levels: per tile, per strip, and the same two with marks.
+// Made in the background when the filter is first wanted; the console's filter goes on until they are there.
+WGPUComputePipeline g_filtering[4] = {};
+std::atomic<int> g_filtering_state[2] = {0, 0};  // of the plain two and of those with marks; as g_marking_state
+std::thread *g_filtering_thread[2] = {};
+std::uint32_t g_fine = 0;    // of this picture: depth in finer steps (gs.wgsl, deep)
+std::uint32_t g_filter = 0;  // of the batch being filled: how many places at most are read along a slant, 0 the console's way
 
 // The program a draw command runs. A batch with a mipmap table runs the HAS_MIP program, and waits here, once, until it is built.
 WGPUComputePipeline pipeline_of(const Command &c) {
     if (c.pipeline != kRaster) return g_pipelines[c.pipeline];
+    if (c.filter) return g_filtering[(c.strips ? 1 : 0) + (c.marks ? 2 : 0)];
+    if (c.marks) return g_marking[(c.mip ? 1 : 0) + (c.strips ? 2 : 0)];
     if (!c.mip) return c.strips ? g_raster_strips : g_pipelines[kRaster];
     if (!g_raster_mip_ready.load(std::memory_order_acquire)) {
         std::lock_guard<std::mutex> lock(g_raster_mip_lock);
@@ -1048,7 +1072,7 @@ void dispatch_linear(Pipeline p, std::uint32_t items, std::uint32_t param) {
     g_commands.push_back({p, std::min(groups, 1024u), (groups + 1023) / 1024, param});
 }
 
-constexpr std::uint32_t kCacheWords = 4u << 20;
+constexpr std::uint32_t kCacheWords = 16u << 20;  // 64 MB. With 16 a battle with a long view distance uploads more than that for every picture, and is cut into 18 submits
 constexpr std::size_t kCacheMinBytes = 256;
 
 struct CacheEntry {
@@ -1104,26 +1128,42 @@ void flush_pending_vram_copies();
 bool cache_insert(std::uint64_t key, const std::uint8_t *bytes, std::size_t n, std::uint32_t &offset) {
     const auto words = static_cast<std::uint32_t>((n + 3) / 4 + 1);
     if (words > kCacheWords / 4) return false;
-    const auto evict_front = [] {
-        CacheEntry &front = g_cache_ring.front();
-        if (front.used == g_serial) return false;
-        flush_pending_vram_copies();
+    // The ring is in the order of the places from g_cache_head on, around the end: its front is the next one the head comes to. Only what lies in the
+    // way has to go. (It once was everything before the head too, so there was never more than one entry, and a film behind a menu, 600 tiles a picture,
+    // made a submit for every tile: the main menu began with a second of slow motion.) What the open submit reads stays, and the head steps over it.
+    const auto take_front = [](bool keep) {
+        const CacheEntry front = g_cache_ring.front();
+        if (!keep) flush_pending_vram_copies();
         const auto [first, last] = g_cache_index.equal_range(front.key);
         for (auto it = first; it != last; ++it)
-            if (it->second == &front) {
+            if (it->second == &g_cache_ring.front()) {
                 g_cache_index.erase(it);
                 break;
             }
         g_cache_ring.pop_front();
-        return true;
+        if (!keep) return;
+        g_cache_ring.push_back(front);
+        g_cache_index.emplace(front.key, &g_cache_ring.back());
     };
-    if (g_cache_head + words > kCacheWords) {
-        while (!g_cache_ring.empty() && g_cache_ring.front().offset >= g_cache_head)
-            if (!evict_front()) return false;
-        g_cache_head = 0;
+    std::uint32_t head = g_cache_head;
+    for (std::size_t kept = 0, wraps = 0;;) {
+        if (head + words > kCacheWords) {
+            if (++wraps > 1) return false;
+            for (std::size_t n_left = g_cache_ring.size(); n_left && g_cache_ring.front().offset >= head; --n_left) take_front(true);
+            g_cache_head = head = 0;
+        }
+        if (g_cache_ring.empty()) break;
+        const CacheEntry &front = g_cache_ring.front();
+        if (front.offset < head || front.offset >= head + words) break;
+        if (front.used == g_serial) {
+            if (++kept > g_cache_ring.size()) return false;
+            head = front.offset + front.words;
+            take_front(true);
+        } else {
+            take_front(false);
+        }
+        g_cache_head = head;
     }
-    while (!g_cache_ring.empty() && g_cache_ring.front().offset < g_cache_head + words)
-        if (!evict_front()) return false;
     offset = g_cache_head;
     std::uint32_t *to = g_cache_copy.data() + offset;
     to[words - 1] = 0;
@@ -2853,6 +2893,10 @@ std::vector<std::int32_t> g_assigned_next;
 std::vector<double> g_setup_taps;  // per setup of the batch: pixels in the boxes of its shapes (plan_decodes, filled when first asked)
 std::vector<SetupRowRange> g_setup_rows;  // per setup of the batch: union of texel row bounds [v0, v1] from read_rect (filled lazily for picture decodes)
 
+// The land of a scene that gets the enhanced graphics is being drawn: every texture of it is wanted in one piece, once, for the holes in the shadows of
+// its leaves and fences (enhance.wgsl, e_shadow_holes)
+bool g_want_decodes = false;
+
 void plan_decodes(std::uint32_t prims) {
     Batch &b = g_batch;
     g_decodes.clear();
@@ -3025,8 +3069,8 @@ void plan_decodes(std::uint32_t prims) {
                     assign({i, found->offset, words, 0, full_v1});
                     continue;
                 }
-                if (!big) continue;
-                if (!worth_words(words)) {
+                if (!big && !g_want_decodes) continue;
+                if (!g_want_decodes && !worth_words(words)) {
                     ++g_dec_count.in_place;
                     continue;
                 }
@@ -3098,6 +3142,12 @@ void plan_decodes(std::uint32_t prims) {
 std::uint32_t mip_top_of(const std::uint32_t *mip);
 Range mip_level_range(const std::uint32_t *setup, const std::uint32_t *mip, std::uint32_t level);
 
+// The levels of a texture a shape can read (mip_span.hpp): with the filter any
+void levels_read(const std::uint32_t *mip, const std::uint32_t *rec, std::uint32_t &lo, std::uint32_t &hi) {
+    mip_span(mip, rec, g_scale, lo, hi);
+    if (g_filter && !(mip[0] & 1u)) lo = 0, hi = mip_top_of(mip);
+}
+
 // `shared_depth`: the batch's frame and depth buffer share memory (flush_batch); the copy then also covers the words both can reach, which the
 // draw program reads the depth test's first value from (depth_at in gs.wgsl).
 std::uint32_t snapshot_batch(std::uint32_t prims, std::uint32_t &lo, std::uint32_t &hi, std::uint32_t &stride, std::uint32_t &run, const Range &shared_depth) {
@@ -3126,7 +3176,7 @@ std::uint32_t snapshot_batch(std::uint32_t prims, std::uint32_t &lo, std::uint32
         const std::uint32_t *mip = b.any_mip && (rec[0] + 1) * kMipWords <= b.mips.size() ? b.mips.data() + rec[0] * kMipWords : nullptr;
         const std::uint32_t top = mip ? mip_top_of(mip) : 0u;
         std::uint32_t mip_lo = 0, mip_hi = 0;
-        if (top) mip_span(mip, rec, g_scale, mip_lo, mip_hi);
+        if (top) levels_read(mip, rec, mip_lo, mip_hi);
         if (!(setup[0] & 2u) || (!top && reads_own_word(rec, setup))) continue;
         const std::uint32_t tpsm = setup[14];
         const bool upper_byte = tpsm == PSMT8H || tpsm == PSMT4HL || tpsm == PSMT4HH;
@@ -3347,6 +3397,305 @@ bool tiles_to_helper() {
     return on && tiles::threaded();
 }
 
+// ---------------------------------------------------------------- the enhanced graphics' part of the drawing (enhance.cpp)
+
+void emit_all();
+void flush_all();
+
+// A picture begins when the game draws beside what the TV shows, and is over when it is copied there. In between, one scene for each view: first the
+// land, then (enhance_view) the people. With the first shape behind them that is no solid body (a shadow disc, dust, a trail, a display) both are
+// finished: that is where the light is worked out.
+void submit(WGPUTextureView present_view = nullptr, int line = __builtin_LINE());
+
+struct Scene {
+    enum Stage { kNone, kLand, kPeople, kLit, kDone } stage = kNone;
+    enhance::Job job;
+    std::uint32_t shapes_from = 0;   // in g_shapes
+    std::uint32_t frame = 0;         // the base of what is drawn into
+    std::uint32_t box_x = 0, box_y = 0;  // the set-up's scissor words
+    std::uint64_t serial = 0;        // the submit its shapes belong to
+    std::size_t command = 0, jobs = 0;  // how many commands and jobs of that submit came before it
+    int refreshes = 0;               // of the screen since it began
+    int ofx = 0, ofy = 0;
+} g_scene;
+bool g_enhancing = false;            // the picture being drawn gets them
+std::uint32_t g_picture_target = 0;  // the base of the buffer the last shape went into
+std::vector<enhance::Job> g_jobs;    // of this submit
+std::vector<std::uint32_t> g_scene_setups;  // of this submit: of each batch of a scene, where its set-ups start in the arena
+std::uint64_t g_scenes_cut = 0;      // scenes a submit came into
+// The screen wants its picture while the next one's scene is being drawn. A whole submit now would take the scene's shapes away, and it would stay
+// without its light, a flicker. So only what came before the scene goes to the chip, and the step that shows the picture (submit); the scene waits for
+// the next submit in one piece. In menus no scene is ever finished, and nothing may come late there either: the picture's half of the lines would be wrong
+bool g_parted = false;               // the open submit has given a part away: it is closed before the next scene begins, or it would grow for ever
+bool scene_unfinished() { return g_enhancing && g_scene.stage != Scene::kNone && g_scene.stage != Scene::kDone && g_scene.serial == g_serial; }
+bool scene_open() { return g_enhancing && (g_scene.stage == Scene::kLand || g_scene.stage == Scene::kPeople); }
+
+enhance::Card enhance_card() {
+    const bool fma = g_dx12_compiler && std::strcmp(g_dx12_compiler, "DXC") == 0 && os::env("PS2_EXPLICIT_FMA") != "0";
+    return {g_device, g_queue, g_vram, g_tables, g_clut, g_scratch, g_cache, g_decoded, g_scale, fma, false, kGsShader};
+}
+
+// The draw programs in `to`: with marks or without, with the texture filter or without; first as they are, then with mipmap levels, then both per strip.
+bool make_programs(bool marks, bool filter, WGPUComputePipeline *const (&to)[4]) {
+    std::string code = kGsShader;
+    if (marks)
+        for (std::size_t at = 0; (at = code.find("\n//G", at)) != std::string::npos;) code.erase(at + 1, 3);
+    WGPUShaderSourceWGSL source = WGPU_SHADER_SOURCE_WGSL_INIT;
+    source.code = {code.data(), code.size()};
+    WGPUShaderModuleDescriptor md = WGPU_SHADER_MODULE_DESCRIPTOR_INIT;
+    md.nextInChain = &source.chain;
+    const char *why = "";
+#ifdef _WIN32
+    const bool windows = true;
+#else
+    const bool windows = false;
+#endif
+    const bool trusted = trusted_shader(g_vendor_id, windows, os::env("PS2_GPU_TRUSTED"), &why, g_dx12_compiler != nullptr);
+    WGPUShaderModule module = trusted ? wgpuDeviceCreateShaderModuleTrusted(g_device, &md, WGPUShaderRuntimeChecks_None) : wgpuDeviceCreateShaderModule(g_device, &md);
+    WGPUPipelineLayoutDescriptor pld = WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT;
+    pld.bindGroupLayoutCount = 1;
+    pld.bindGroupLayouts = marks ? &g_marking_layout : &g_layout;
+    WGPUPipelineLayout layout = wgpuDeviceCreatePipelineLayout(g_device, &pld);
+    const bool fma = enhance_card().fma;
+    bool good = module != nullptr;
+    for (int i = 0; i < 4 && good; ++i) {
+        const bool mip = i & 1, strips = i & 2;
+        if (!to[i] || (strips && !(g_strips || g_split))) continue;
+        const std::pair<const char *, double> values[] = {{"SCALE", g_scale}, {"TILE", g_tile}, {"EXPLICIT_FMA", fma}, {"SHARP", g_sharp_2d}, {"EDGE_CLAMP", g_scale_edges}, {"HAS_MIP", mip},
+                                                          {"STRIPS", strips && !g_split}, {"SPLIT", strips && g_split}, {"ROWS", strips ? 2 : g_tile}, {"FILTER", filter}};
+        WGPUConstantEntry constants[std::size(values)];
+        for (std::size_t k = 0; k < std::size(values); ++k) {
+            constants[k] = WGPU_CONSTANT_ENTRY_INIT;
+            constants[k].key = view(values[k].first), constants[k].value = values[k].second;
+        }
+        WGPUComputePipelineDescriptor cd = WGPU_COMPUTE_PIPELINE_DESCRIPTOR_INIT;
+        cd.layout = layout;
+        cd.compute.module = module;
+        cd.compute.entryPoint = view("raster");
+        cd.compute.constantCount = std::size(values);
+        cd.compute.constants = constants;
+        *to[i] = wgpuDeviceCreateComputePipeline(g_device, &cd);
+        good = *to[i] != nullptr;
+    }
+    if (layout) wgpuPipelineLayoutRelease(layout);
+    if (module) wgpuShaderModuleRelease(module);
+    return good && !enhance::g_refused;
+}
+
+void make_marking() {
+    const bool good = make_programs(true, false, {&g_marking[0], &g_marking[1], &g_marking[2], &g_marking[3]});
+    if (!good) std::fprintf(stderr, "[enhance] the draw program with marks could not be made: no enhanced graphics\n");
+    g_marking_state.store(good ? 2 : 3);
+}
+
+void rebuild_marking_group() {
+    if (g_marking_group) wgpuBindGroupRelease(g_marking_group);
+    g_marking_group = nullptr;
+    if (!g_marking_layout || !enhance::marks() || !g_data || !g_params) return;
+    WGPUBindGroupEntry e[9] = {};
+    WGPUBuffer buffers[9] = {g_vram, g_tables, g_params, g_data, g_clut, g_scratch, g_cache, g_decoded, enhance::marks()};
+    for (int i = 0; i < 9; ++i) {
+        e[i] = WGPU_BIND_GROUP_ENTRY_INIT;
+        e[i].binding = static_cast<std::uint32_t>(i);
+        e[i].buffer = buffers[i];
+        e[i].size = i == 2 ? kParamStride : WGPU_WHOLE_SIZE;
+    }
+    WGPUBindGroupDescriptor d = WGPU_BIND_GROUP_DESCRIPTOR_INIT;
+    d.layout = g_marking_layout;
+    d.entryCount = 9;
+    d.entries = e;
+    g_marking_group = wgpuDeviceCreateBindGroup(g_device, &d);
+}
+
+// Whether the picture that begins now gets them: somebody wants them and all programs are there
+bool enhance_ready() {
+    if (g_live || g_bench.configured || !ps2::enhance::get().any()) return false;
+    const bool there = enhance::start(enhance_card());
+    if (g_marking_state.load() == 0) {
+        if (!g_marking_layout) {
+            WGPUBindGroupLayoutEntry le[9] = {};
+            for (int i = 0; i < 9; ++i) {
+                le[i] = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT;
+                le[i].binding = static_cast<std::uint32_t>(i);
+                le[i].visibility = WGPUShaderStage_Compute;
+                le[i].buffer.type = i == 2 ? WGPUBufferBindingType_Uniform : i == 1 || i == 3 || i == 6 ? WGPUBufferBindingType_ReadOnlyStorage : WGPUBufferBindingType_Storage;
+                le[i].buffer.hasDynamicOffset = i == 2;
+                le[i].buffer.minBindingSize = i == 2 ? kParamStride : 0;
+            }
+            WGPUBindGroupLayoutDescriptor ld = WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT;
+            ld.entryCount = 9;
+            ld.entries = le;
+            g_marking_layout = wgpuDeviceCreateBindGroupLayout(g_device, &ld);
+        }
+        g_marking_state.store(1);
+        g_marking_thread = new std::thread(make_marking);
+    }
+    if (g_marking_state.load() == 2 && g_marking_thread) {
+        g_marking_thread->join();
+        delete g_marking_thread;
+        g_marking_thread = nullptr;
+        rebuild_marking_group();
+    }
+    return there && g_marking_state.load() == 2;
+}
+
+// The programs of the texture filter, for plain pictures (0) or those with marks (1), begun in a thread of their own
+void make_filter(int which) {
+    std::atomic<int> &state = g_filtering_state[which];
+    if (state.load() == 0) {
+        state.store(1);
+        g_filtering_thread[which] = new std::thread([which, &state] {
+            const auto start = std::chrono::steady_clock::now();
+            const bool good = make_programs(which, true, {nullptr, &g_filtering[2 * which], nullptr, &g_filtering[2 * which + 1]});
+            std::fprintf(stderr, "[gpu] texture filter%s %s in %.0f ms\n", which ? " for the enhanced graphics" : "", good ? "compiled" : "FAILED (the console's stays)",
+                         std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
+            state.store(good ? 2 : 3);
+        });
+        static const bool wait = os::env("PS2_FILTER_WAIT") == "1";  // for tests: the same pictures in every run
+        if (wait) g_filtering_thread[which]->join(), delete g_filtering_thread[which], g_filtering_thread[which] = nullptr;
+    }
+}
+
+// The texture filter of the batch that begins now: what somebody wants, once the programs for it are there
+std::uint32_t filter_now() {
+    const std::uint32_t wanted = ps2::texture_filter();
+    if (!wanted || g_live) return 0;
+    make_filter(g_enhancing);
+    return g_filtering_state[g_enhancing].load() == 2 ? std::min(wanted, 16u) : 0;
+}
+
+// What the settings want beyond the console's picture, begun together with the plain programs and finished before the first picture.
+// While a program is being made wgpu holds the lock that showing a picture needs: made later, beside the running game, they cost the
+// main menu a second of slow motion (pictures of 40 ms).
+void begin_wanted() {
+    if (g_live || hw::enabled() || g_bench.configured) return;
+    const bool effects = ps2::enhance::get().any();
+    if (effects) enhance_ready();
+    if (ps2::texture_filter())
+        for (int i = 0; i <= effects; ++i) make_filter(i);
+}
+void await_wanted() {
+    for (std::thread *&t : g_filtering_thread)
+        if (t) t->join(), delete t, t = nullptr;
+    if (g_marking_thread) g_marking_thread->join(), delete g_marking_thread, g_marking_thread = nullptr, rebuild_marking_group();
+    enhance::await();
+}
+
+// The resolution changes: everything that knows it is made anew
+void enhance_forget() {
+    for (std::thread *&t : g_filtering_thread)
+        if (t) t->join(), delete t, t = nullptr;
+    for (WGPUComputePipeline &p : g_filtering)
+        if (p) wgpuComputePipelineRelease(p), p = nullptr;
+    for (std::atomic<int> &s : g_filtering_state) s.store(0);
+    g_filter = 0;
+    if (g_marking_thread) g_marking_thread->join(), delete g_marking_thread, g_marking_thread = nullptr;
+    for (WGPUComputePipeline &p : g_marking)
+        if (p) wgpuComputePipelineRelease(p), p = nullptr;
+    if (g_marking_group) wgpuBindGroupRelease(g_marking_group), g_marking_group = nullptr;
+    g_marking_state.store(0);
+    enhance::stop();
+    g_enhancing = false;
+    g_scene = {};
+}
+
+// The scene's land and people are there: their light goes into the picture, behind all that was drawn so far
+void enhance_light() {
+    Scene &sc = g_scene;
+    flush_all();
+    enhance::Job &j = sc.job;
+    j.what = enhance::Job::kLight;
+    j.settings = ps2::enhance::get();
+    j.first = sc.shapes_from;
+    j.shapes = static_cast<std::uint32_t>((g_shapes.begin - sc.shapes_from) / kPrimWords);
+    static const bool log = !os::env("PS2_ENHANCE_LOG").empty();
+    if (log) {
+        std::fprintf(stderr, "[enhance] frame %llu: %u shapes in %zu batches, box %d,%d-%d,%d into %u, eye matrix row 3 %.0f %.0f %.0f %.0f, submit %llu of %llu, cut %llu\n", static_cast<unsigned long long>(frame_count()), j.shapes, g_scene_setups.size(), j.x0,
+                     j.y0, j.x1, j.y1, sc.frame, static_cast<double>(j.view.to[3][0]), static_cast<double>(j.view.to[3][1]), static_cast<double>(j.view.to[3][2]), static_cast<double>(j.view.to[3][3]),
+                     static_cast<unsigned long long>(sc.serial), static_cast<unsigned long long>(g_serial), static_cast<unsigned long long>(g_scenes_cut));
+    }
+    static const std::string dump = os::env("PS2_ENHANCE_DUMP");  // tests: the scene's records of a picture, with the camera
+    static int pictures = 0;
+    if (!dump.empty() && ++pictures == 6) {
+        if (std::FILE *f = os::open(dump, "wb")) {
+            std::fwrite(&j.view, sizeof j.view, 1, f), std::fwrite(&j.offset_x, 4, 1, f), std::fwrite(&j.offset_y, 4, 1, f);
+            const std::uint32_t *shapes = g_shapes.words.words.get() + sc.shapes_from;
+            std::fwrite(shapes, 4, static_cast<std::size_t>(j.shapes) * kPrimWords, f);
+            for (std::uint32_t i = 0; i < j.shapes; ++i) {  // and of each shape: flags, tests, where its texture lies, its size
+                const std::uint32_t *shape = shapes + std::size_t{i} * kPrimWords, batch = shape[1] >> enhance::kBatchShift;
+                std::uint32_t words[4] = {};
+                if ((shape[1] & enhance::kInScene) && batch < g_scene_setups.size()) {
+                    const std::uint32_t *setup = g_arena.data() + g_scene_setups[batch] + std::size_t{shape[0]} * kSetupWords;
+                    words[0] = setup[0], words[1] = setup[7], words[2] = setup[12], words[3] = setup[15];
+                }
+                std::fwrite(words, 4, 4, f);
+            }
+            std::fclose(f);
+        }
+    }
+    if (sc.serial == g_serial && j.shapes) {
+        g_commands.push_back({kEnhance, static_cast<std::uint32_t>(g_jobs.size()), 1, 0});
+        g_jobs.push_back(j);
+        mark_rendered(pages(sc.frame, static_cast<std::uint32_t>(sc.job.width) / 64, 0, sc.job.x0, sc.job.y0, sc.job.x1, sc.job.y1));
+    }
+    sc.stage = Scene::kLit;
+}
+
+// And its effects too: glow, colours and smooth edges, before the displays come
+void enhance_finish() {
+    Scene &sc = g_scene;
+    sc.stage = Scene::kDone;
+    sc.job.settings = ps2::enhance::get();
+    const auto &s = sc.job.settings;
+    if (!s.glow && !s.colour && !s.edges) return;
+    flush_all();
+    sc.job.what = enhance::Job::kFinish;
+    g_commands.push_back({kEnhance, static_cast<std::uint32_t>(g_jobs.size()), 1, 0});
+    g_jobs.push_back(sc.job);
+    mark_rendered(pages(sc.frame, static_cast<std::uint32_t>(sc.job.width) / 64, 0, sc.job.x0, sc.job.y0, sc.job.x1, sc.job.y1));
+}
+
+constexpr std::uint32_t kDisplays = 0xFFBF;  // depths from here on are displays (host/dw4ce_wide.cpp)
+
+// Before a shape joins its batch, while a picture gets the enhanced graphics. Answers with the bits for its record, or ~0: it is not to be drawn
+std::uint32_t enhance_watch(std::uint32_t prim, const std::uint32_t *setup, const Vertex *v, int count, int ofx, int ofy) {
+    Scene &sc = g_scene;
+    const std::uint32_t flags = setup[0];
+    const bool body = prim >= 3 && prim <= 5 && (flags & 2u) && (flags & 512u) && !(flags & 32u) && !((flags & 64u) && (setup[7] & 7u) == 0u);  // textured, and it leaves its depth
+    if (sc.stage == Scene::kPeople && !body) enhance_light();
+    if (sc.stage == Scene::kLit) {
+        // the discs the game lays under its people are their shadows; the sun does that now
+        if (prim == 5 && !(flags & 2u) && (flags & 8u) && ((setup[7] >> 12) & 0xFFu) == 0x44u && ps2::enhance::get().shadows) return ~0u;
+        const bool display = v[0].z >= kDisplays && (flags & 512u), other = body && (sc.box_x != setup[10] || sc.box_y != setup[11]);
+        if (display || other) enhance_finish();
+        if (!other) return 0;
+        sc.stage = Scene::kNone;  // another view begins: the second player's
+    }
+    if (sc.stage == Scene::kDone) return 0;
+    if (!body) return 0;
+    const bool flat = v[0].q == 1.0f && v[1].q == 1.0f && v[2].q == 1.0f;
+    if (sc.stage == Scene::kNone) {
+        if (flat && v[0].z == 0 && v[1].z == 0 && v[2].z == 0) return 0;  // the sky
+        emit_all();  // what was drawn before is none of the scene's batches
+        if (g_parted) submit();
+        sc.stage = Scene::kLand;
+        sc.serial = g_serial;
+        sc.command = g_commands.size(), sc.jobs = g_jobs.size();
+        sc.refreshes = 0;
+        sc.shapes_from = static_cast<std::uint32_t>(g_shapes.begin);
+        sc.frame = setup[1];
+        sc.box_x = setup[10], sc.box_y = setup[11];
+        sc.job = {};
+        sc.job.offset_x = static_cast<float>(ofx) / 16.0f, sc.job.offset_y = static_cast<float>(ofy) / 16.0f;
+        sc.job.x0 = static_cast<int>(setup[10] & 0xFFFFu), sc.job.x1 = static_cast<int>(setup[10] >> 16);
+        sc.job.y0 = static_cast<int>(setup[11] & 0xFFFFu), sc.job.y1 = static_cast<int>(setup[11] >> 16);
+        std::copy(setup + 30, setup + 35, sc.job.frame);
+        sc.job.width = setup[2] * 64;
+    }
+    if (setup[1] != sc.frame || (flat && v[0].z == 0 && v[1].z == 0 && v[2].z == 0)) return 0;
+    return enhance::kInScene | (sc.stage == Scene::kPeople ? enhance::kPeople : 0u) | (flat ? 0u : enhance::kPerspective) | (prim == 4 && !(g_corners & 1u) ? enhance::kOdd : 0u);
+}
+
 void flush_batch() {
     Batch &b = g_batch;
     if (b.prims.empty()) {
@@ -3390,6 +3739,7 @@ void flush_batch() {
     // over (and waking the helper) costs more than building it (the God of War ship fight ends about 100 batches a frame after one shape).
     tiles::Job *const job = streamed ? streamed
                             : tiles_to_helper() && prims >= tiles::kMinJob && tiles::backlog() < tiles::kMaxBacklog ? tiles::start(b.prims.data(), prims) : nullptr;
+    g_want_decodes = g_enhancing && g_scene.stage == Scene::kLand && b.key != ~0ull;
     plan_decodes(prims);
     const std::uint32_t prim_offset = static_cast<std::uint32_t>(b.prims.begin);  // the records stay where draw() wrote them (g_shapes, kept by commit() below); place_shapes adds the arena's size at submit
     const std::uint32_t setup_offset = arena_append(b.setups.data(), b.setups.size() * 4);
@@ -3445,7 +3795,10 @@ void flush_batch() {
     if (g_bench.capturing && hw::enabled()) hw::capture_batch(static_cast<std::uint32_t>(g_bench.subs.size()), static_cast<std::uint32_t>(g_commands.size()), b.prims.data(), prims, b.setups.data(), static_cast<std::uint32_t>(b.setups.size() / kSetupWords));
     const std::uint32_t groups = raster_groups(lists);
     if (alias_serial && b.zwrite) dispatch_linear(kZMerge, alias_w * alias_h, push_params({setup_offset, alias_list, 0, alias_x, alias_y, alias_w, alias_w * alias_h}));  // clears the list
-    g_commands.push_back({kRaster, std::min(groups, 1024u), (groups + 1023) / 1024, param, mip_offset != 0xFFFFFFFFu, lists.strips || g_split});
+    if (g_enhancing) g_param_records[param][16] = static_cast<std::uint32_t>(g_serial) & 0xFFu;
+    g_commands.push_back({kRaster, std::min(groups, 1024u), (groups + 1023) / 1024, param, mip_offset != 0xFFFFFFFFu, lists.strips || g_split, g_enhancing, g_filter != 0 && g_filtering_state[g_enhancing].load() == 2});  // g_enhancing may have changed since the batch began
+    g_param_records[param][20] = g_filter, g_param_records[param][21] = g_fine;
+    if (g_enhancing && (g_scene.stage == Scene::kLand || g_scene.stage == Scene::kPeople)) g_scene_setups.push_back(setup_offset);
     g_shape_params.push_back(param);
     if (job) {  // the helper has the records; the slots wait for its numbers
         job->param = param;
@@ -3609,7 +3962,6 @@ void queue_pre(const PreOp &op) {
     g_pre.push_back(op);
 }
 
-void submit(WGPUTextureView present_view);
 
 std::uint64_t queue_upload(const std::uint8_t *bytes, std::size_t size, std::uint32_t lead_bits) {
     Image &im = g_image;
@@ -3631,7 +3983,8 @@ std::uint64_t queue_upload(const std::uint8_t *bytes, std::size_t size, std::uin
             // The ring cannot evict its oldest entry while the pending submit reads it. A texture drawn every frame
             // is read again before the next insert, so without a submit here the cache would take nothing new
             // once it wraps, and every upload from then on goes through the per-submit buffer.
-            if (!cached && !g_cache_ring.empty() && g_cache_ring.front().used == g_serial) {
+            // (Not in the middle of a scene that gets the enhanced graphics: they need all of its shapes in one submit.)
+            if (!cached && !g_cache_ring.empty() && g_cache_ring.front().used == g_serial && !scene_open()) {
                 emit_all();
                 submit(nullptr);
                 cached = cache_insert(key, bytes, n, offset);
@@ -3738,6 +4091,7 @@ void flush_all() {
 }
 
 void on_error(WGPUDevice const *, WGPUErrorType type, WGPUStringView message, void *, void *) {
+    enhance::g_refused = true;
     std::fprintf(stderr, "[gpu] error %d: %.*s\n", static_cast<int>(type), static_cast<int>(message.length == WGPU_STRLEN ? std::strlen(message.data) : message.length), message.data);
 }
 
@@ -3887,6 +4241,7 @@ WGPUBindGroup make_group(WGPUBuffer params, WGPUBuffer data) {
 void rebuild_group() {
     if (g_group) wgpuBindGroupRelease(g_group);
     g_group = make_group(g_params, g_data);
+    if (g_marking_layout) rebuild_marking_group();
 }
 
 // The data buffer holds the arena and then the frame's shape records (g_shapes): the raster commands' parameter word 1 (where their records start)
@@ -4037,6 +4392,7 @@ void profile_submit(WGPUTextureView present_view) {
     const std::uint32_t n = static_cast<std::uint32_t>(std::min<std::size_t>(g_commands.size(), kMax));
     for (std::uint32_t i = 0; i < g_commands.size(); ++i) {
         const Command &c = g_commands[i];
+        if (c.pipeline == kEnhance) continue;
         ++g_dispatches[c.pipeline];  // as submit() counts them: present() skips an unchanged picture by these counts
         WGPUPassTimestampWrites writes = WGPU_PASS_TIMESTAMP_WRITES_INIT;
         writes.querySet = g_profile_queries;
@@ -4097,6 +4453,10 @@ void profile_submit(WGPUTextureView present_view) {
     if (present_view) blit_check();
     g_commands.clear();
     g_command_info.clear();
+    g_jobs.clear();
+    g_scene_setups.clear();
+    g_parted = false;
+    if (g_scene.stage == Scene::kLand || g_scene.stage == Scene::kPeople) ++g_scenes_cut;  // the scene's shapes are gone: this picture stays as it is (enhance_light)
     ++g_serial;
     g_param_records.clear();
     g_arena.clear();
@@ -4123,8 +4483,14 @@ struct Probe {
     enum { kFree, kRecorded, kCopied, kMapping, kReady } state = kFree;
     WGPUBuffer buffer = nullptr;
     std::uint64_t order = 0;
+    bool fine = false;  // its picture had finer depth (gs.wgsl, deep)
     ps2::DepthView view;
 } g_probes[kProbes];
+
+// The console's depth of one in finer steps
+std::uint32_t whole_depth(std::uint32_t v) {
+    return v < 8192 ? v / 8 : v < 48128 ? v - 7168 : v < 57344 ? 40960 + (v - 48128) * 16 / 9 : v;
+}
 std::mutex g_views_mutex;
 ps2::DepthView g_views[4];
 std::uint64_t g_view_order[4] = {}, g_probe_order = 0;
@@ -4161,6 +4527,8 @@ void probes_collect() {
                 p.view.deepest.resize(blocks);
                 p.view.nearest.resize(blocks);
                 for (std::size_t k = 0; k < blocks; ++k) p.view.deepest[k] = words[k * 2], p.view.nearest[k] = words[k * 2 + 1];
+                if (p.fine)
+                    for (std::size_t k = 0; k < blocks; ++k) p.view.deepest[k] = whole_depth(p.view.deepest[k]), p.view.nearest[k] = whole_depth(p.view.nearest[k] + 1);
                 const std::lock_guard lock(g_views_mutex);
                 const std::size_t view = p.view.id & 3u;
                 if (p.order > g_view_order[view]) g_view_order[view] = p.order, std::swap(g_views[view], p.view);
@@ -4173,7 +4541,27 @@ void probes_collect() {
 }
 
 // Browsers copy writes above about 1 MiB through a slower path, so large uploads go in pieces.
-void submit(WGPUTextureView present_view = nullptr) {
+void submit(WGPUTextureView present_view, int line) {
+    static const bool count = !os::env("PS2_SUBMIT_LOG").empty();  // where the work is handed over, every 50 refreshes: hundreds of submits in a picture are slow
+    if (count) [[unlikely]] {
+        static std::map<int, std::uint32_t> at;
+        static std::uint64_t until = 0;
+        ++at[line];
+        if (frame_count() >= until) {
+            std::fprintf(stderr, "[submits] up to frame %llu, by line:", static_cast<unsigned long long>(frame_count()));
+            for (const auto &[l, n] : at) std::fprintf(stderr, " %d: %u", l, n);
+            std::fprintf(stderr, "\n");
+            at.clear(), until = frame_count() + 50;
+        }
+    }
+    // For the screen, in the middle of a scene: only the commands before the scene and the display step, all else stays for the next submit
+    const auto shows = [](const Command &c) { return c.pipeline == kDisplay; };
+    const bool part = scene_unfinished() && g_scene.command <= g_commands.size() && !g_live && !g_bench.configured && !g_profile_out &&
+                      std::any_of(g_commands.begin() + static_cast<std::ptrdiff_t>(g_scene.command), g_commands.end(), shows);
+    if (scene_open() && !part) {
+        static const bool log = !os::env("PS2_ENHANCE_LOG").empty();
+        if (log) std::fprintf(stderr, "[enhance] a submit in the middle of a scene, frame %llu: %s, %zu commands\n", static_cast<unsigned long long>(frame_count()), present_view ? "to show a picture" : "for something else", g_commands.size()), std::fprintf(stderr, "[enhance]   from line %d\n", line);
+    }
     const auto write_blit = [] {  // present()'s parameters, when this submit does not hand them to the job
         if (!post::g_blit_pending) return;
         post::drain();
@@ -4189,7 +4577,15 @@ void submit(WGPUTextureView present_view = nullptr) {
     post::drain();  // the last hand-over is submitted (and its picture presented) before anything of this one reaches the queue
     probes_collect();
     finish_tiles(true);  // the helper's lists go into the arena before it is measured, copied or uploaded
+    std::vector<enhance::Job> jobs = g_jobs;
+    for (std::size_t i = 0; i < jobs.size(); ++i) {
+        jobs[i].first += static_cast<std::uint32_t>(g_arena.size());  // as place_shapes does for the batches
+        if (part && i >= g_scene.jobs) jobs[i].what = enhance::Job::kClear;
+    }
+    const std::vector<std::uint32_t> waiting = part ? g_shape_params : std::vector<std::uint32_t>{};
+    const std::uint32_t placed_at = static_cast<std::uint32_t>(g_arena.size());
     place_shapes();
+    if (!jobs.empty()) enhance::prepare(jobs, g_scene_setups, static_cast<std::uint32_t>(g_serial));
     if (g_bench.capturing) bench_capture();
     if (g_profile_out && g_timestamps && frame_count() >= g_profile_from && frame_count() < g_profile_to) {
         write_blit();
@@ -4202,6 +4598,7 @@ void submit(WGPUTextureView present_view = nullptr) {
     if (card_work) hw::live_prepare();
     if (ps2::hitch::on()) {
         for (const Command &c : g_commands) {
+            if (c.pipeline == kEnhance) continue;
             ++g_hitch_now.commands[c.pipeline];
             g_hitch_now.groups[c.pipeline] += static_cast<std::uint64_t>(c.x) * c.y;
         }
@@ -4209,7 +4606,7 @@ void submit(WGPUTextureView present_view = nullptr) {
         ++g_hitch_now.submits;
     }
     // the submit thread takes the writes, finish, submit and present (post above); a present only with its surface texture (present())
-    const bool async = post::enabled() && !g_live && !hwcache::g_on && !ps2::hitch::on() && !g_bench.configured && !hw::g_memlog
+    const bool async = !part && post::enabled() && !g_live && !hwcache::g_on && !ps2::hitch::on() && !g_bench.configured && !hw::g_memlog
         && (!present_view || post::g_present_texture);
     post::g_presented_async = false;
     const bool post_writes = async && post::mode() == 1;
@@ -4255,7 +4652,7 @@ void submit(WGPUTextureView present_view = nullptr) {
         pass = wgpuCommandEncoderBeginComputePass(enc, &cd);
     }
     Pipeline current = kPipelines;
-    bool current_mip = false, current_strips = false;  // a batch kept per strip runs another program (g_raster_strips)
+    bool current_mip = false, current_strips = false, current_marks = false, current_filter = false;  // a batch kept per strip runs another program (g_raster_strips)
     ++g_submits;
     ++g_total_passes;
     static const unsigned skip = [] {  // PS2_GPU_SKIP=raster,snapshot: leave these kinds of work out (the picture is wrong; only to see what they cost)
@@ -4267,6 +4664,16 @@ void submit(WGPUTextureView present_view = nullptr) {
     }();
     std::uint32_t command_index = 0;
     for (const Command &c : g_commands) {
+        if (part && command_index >= g_scene.command && !shows(c)) {
+            ++command_index;
+            continue;
+        }
+        if (c.pipeline == kEnhance) {  // steps with programs of their own, in passes of their own
+            ++command_index;
+            if (pass) wgpuComputePassEncoderEnd(pass), wgpuComputePassEncoderRelease(pass), pass = nullptr;
+            enhance::encode(enc, g_data, jobs, c.x);
+            continue;
+        }
         if (card_work && hw::live_before(command_index)) {  // the card's work that goes before this command (the order of the command stream)
             pass = hw::live_encode(enc, command_index, pass);  // may go on in this compute pass or end it
             current = kPipelines;
@@ -4279,17 +4686,19 @@ void submit(WGPUTextureView present_view = nullptr) {
             pass = wgpuCommandEncoderBeginComputePass(enc, &cd);
             current = kPipelines;
         }
-        if (c.pipeline != current || c.mip != current_mip || c.strips != current_strips) {
+        if (c.pipeline != current || c.mip != current_mip || c.strips != current_strips || c.marks != current_marks || c.filter != current_filter) {
             wt::Scope s(wt::kSetPipeline);
             wgpuComputePassEncoderSetPipeline(pass, pipeline_of(c));
             current = c.pipeline;
             current_mip = c.mip;
             current_strips = c.strips;
+            current_marks = c.marks;
+            current_filter = c.filter;
         }
         const std::uint32_t offset = c.param * kParamStride;
         {
             wt::Scope s(wt::kSetGroup);
-            wgpuComputePassEncoderSetBindGroup(pass, 0, g_group, 1, &offset);
+            wgpuComputePassEncoderSetBindGroup(pass, 0, c.marks ? g_marking_group : g_group, 1, &offset);
         }
         wt::Scope s(wt::kDispatch);
         wgpuComputePassEncoderDispatchWorkgroups(pass, c.x, c.y, 1);
@@ -4300,7 +4709,7 @@ void submit(WGPUTextureView present_view = nullptr) {
         wgpuComputePassEncoderEnd(pass);
         wgpuComputePassEncoderRelease(pass);
     }
-    probes_copy(enc);
+    if (!part) probes_copy(enc);  // (what the scene asked for has not been worked out yet)
     if (measure) {
         wgpuCommandEncoderResolveQuerySet(enc, g_queries, 0, 2, g_query_resolve, 0);
         wgpuCommandEncoderCopyBufferToBuffer(enc, g_query_resolve, 0, g_query_read, 0, 16);
@@ -4375,8 +4784,22 @@ void submit(WGPUTextureView present_view = nullptr) {
 #endif
     }
     }
+    if (part) {  // the scene goes on as if nothing had been
+        std::size_t at = 0;
+        std::erase_if(g_commands, [&](const Command &c) { return at++ < g_scene.command || shows(c); });
+        for (std::size_t i = 0; i < g_scene.jobs; ++i) g_jobs[i].what = enhance::Job::kClear;
+        for (const std::uint32_t p : waiting) g_param_records[p][1] -= placed_at;
+        g_shape_params = waiting;
+        g_scene.command = 0;
+        g_parted = true;
+        return;
+    }
     g_commands.clear();
     g_command_info.clear();
+    g_jobs.clear();
+    g_scene_setups.clear();
+    g_parted = false;
+    if (g_scene.stage == Scene::kLand || g_scene.stage == Scene::kPeople) ++g_scenes_cut;  // the scene's shapes are gone: this picture stays as it is (enhance_light)
     ++g_serial;
     g_param_records.clear();
     g_arena.clear();
@@ -4478,17 +4901,18 @@ double bench_time(const std::vector<BenchBuffers> &bufs, unsigned skip, unsigned
         for (std::size_t i = 0; i < g_bench.subs.size(); ++i) {
             WGPUComputePassEncoder pass = wgpuCommandEncoderBeginComputePass(enc, nullptr);
             Pipeline current = kPipelines;
-            bool current_mip = false, current_strips = false;
+            bool current_mip = false, current_strips = false, current_filter = false;
             for (std::size_t n = 0; n < g_bench.subs[i].commands.size(); ++n) {
                 const Command &c = g_bench.subs[i].commands[n];
                 if (skip & (1u << c.pipeline)) continue;
                 if (size_filter && size_filter <= 2 && c.pipeline == kRaster && ((c.x * c.y <= 8u) == (size_filter == 1))) continue;  // 1: leave out the small runs (8 tiles or fewer), 2: leave out the big ones
                 if (size_filter >= 3 && c.pipeline == kRaster && (g_bench_glow[i][n] != 0) == (size_filter == 3)) continue;  // 3: leave out the full-screen sprite passes (lane glow), 4: leave out all the others
-                if (c.pipeline != current || c.mip != current_mip || c.strips != current_strips) {
+                if (c.pipeline != current || c.mip != current_mip || c.strips != current_strips || c.filter != current_filter) {
                     wgpuComputePassEncoderSetPipeline(pass, pipeline_of(c));
                     current = c.pipeline;
                     current_mip = c.mip;
                     current_strips = c.strips;
+                    current_filter = c.filter;
                 }
                 const std::uint32_t offset = c.param * kParamStride;
                 wgpuComputePassEncoderSetBindGroup(pass, 0, bufs[i].group, 1, &offset);
@@ -5299,7 +5723,6 @@ static std::string find_dxc() {
     return {};
 }
 
-static const char *g_dx12_compiler = nullptr;  // "DXC" or "FXC" once Direct3D 12 is open
 
 // One try at starting a graphics API: an instance, an adapter and a device. On failure everything made is released again and false comes
 // back, so the next API can be tried. A software adapter (Direct3D's WARP) is only taken when software_ok: a real graphics chip on
@@ -5414,6 +5837,7 @@ bool init(Mode m) {
     }
     wt::read_switch();
     stat::init();
+    enhance::trace_init();
     hwcache::init();
     struct Try {
         std::uint32_t backends;  // WGPUInstanceBackend flags (the web build has none)
@@ -5442,6 +5866,7 @@ bool init(Mode m) {
         {
             order.push_back({WGPUInstanceBackend_DX12, "Direct3D 12"});
             order.push_back({WGPUInstanceBackend_Vulkan, "Vulkan"});
+            if (ps2::wanted_graphics_api() == 1) std::swap(order[0], order[1]);  // the game's options
         }
 #else
         order.push_back({WGPUInstanceBackend_Primary, "the best API"});
@@ -5472,8 +5897,9 @@ bool init(Mode m) {
         if (order.size() == 1) break;
     }
     if (!chosen) return false;
+    ps2::note_graphics_api(std::strcmp(chosen->name, "Vulkan") ? 0 : 1);
     if (forced) std::fprintf(stderr, "[gpu] graphics API: %s (asked for by PS2_GPU_BACKEND)\n", chosen->name);
-    else if (chosen == &order[0] && order.size() > 1) std::fprintf(stderr, "[gpu] graphics API: %s (the default on Windows%s; PS2_GPU_BACKEND=vulkan or dx12 picks)\n", chosen->name,
+    else if (chosen == &order[0] && order.size() > 1) std::fprintf(stderr, "[gpu] graphics API: %s (the first to try%s; PS2_GPU_BACKEND=vulkan or dx12 picks)\n", chosen->name,
                  hw::enabled() ? " with PS2_GPU_HW=1" :
                  "");
     else if (order.size() > 1) std::fprintf(stderr, "[gpu] graphics API: %s (%s could not be used, see above)\n", chosen->name, order[0].name);
@@ -5569,8 +5995,10 @@ bool init(Mode m) {
     pld.bindGroupLayouts = &g_layout;
     g_pipeline_layout = wgpuDeviceCreatePipelineLayout(g_device, &pld);
 
+    begin_wanted();
     if (!compile_pipelines()) return false;
     ensure_capacity();
+    await_wanted();
     if (hw::enabled() && !g_bench.configured && os::env("PS2_GPU_HW_LIVE") != "0") {  // PS2_GPU_HW=1 without the bench draws the running game's plain shapes on the card
         hw::Context hc{g_device, g_queue, g_vram, g_tables, g_clut, g_scratch, g_cache, g_layout, {}, kUpload, kLoadClut, kRaster, kDecode, kSnapshot, g_scale, nullptr, bytes_of_vram(), kGsShader};
         g_live = hw::live_init(hc);
@@ -5789,6 +6217,7 @@ void draw(const State &st, const Vertex *v, int count) {
     // Triangles write all kPrimWords (28) words; only non-triangle primitives (sprites, lines, points) need zero-fill for unused words.
     std::uint32_t rec[kPrimWords];
     int minx, miny, maxx, maxy;
+    bool beside = false;
     switch (prim) {
     case 3: case 4: case 5: {
         if (count < 3) return;
@@ -5799,7 +6228,14 @@ void draw(const State &st, const Vertex *v, int count) {
         miny = box[1];
         maxx = box[2];
         maxy = box[3];
-        if (minx > maxx || miny > maxy) return;
+        if (minx > maxx || miny > maxy) {
+            if (!g_enhancing || (g_scene.stage != Scene::kLand && g_scene.stage != Scene::kPeople)) return;
+            // beside the picture: it may throw a shadow into it. It goes along with an empty box, so no sample is drawn from it
+            prim_setup::triangle_scalar(rec, box, v, ofx, ofy, samples, setup[10], setup[11], fst, iip);
+            beside = true;
+            minx = maxx = std::clamp(minx, scax0, scax1);
+            miny = maxy = std::clamp(miny, scay0, scay1);
+        }
         break;
     }
     case 6: {
@@ -5864,6 +6300,7 @@ void draw(const State &st, const Vertex *v, int count) {
         return;
     }
     if (stat::g_on) [[unlikely]] stat::shape(st, attr, v, count, flags, minx, miny, maxx, maxy, cache.tex.lo, cache.tex.hi);
+    if (enhance::g_tracing) [[unlikely]] enhance::trace(st, attr, setup, v, count);
     if (g_batch_log_frame > 1 && frame_count() == g_batch_log_frame) [[unlikely]] {  // PS2_BATCH_LOG=<frame>: every shape of that frame, for working out how the batches could be cut differently offline
         int r[4] = {0, 0, 0, 0};
         const bool ok = (flags & 2u) && texel_rect(setup, v, count, prim, fst, r);
@@ -5871,6 +6308,30 @@ void draw(const State &st, const Vertex *v, int count) {
                      setup[1], setup[3], setup[5], (flags & 512u) ? 1 : 0, (flags & 32u) ? 1 : 0, static_cast<unsigned long long>(cache.key));
     }
 
+    std::uint32_t scene_bits = 0;
+    if (setup[1] != g_picture_target) {
+        if (g_enhancing && g_scene.stage == Scene::kLit) enhance_finish();  // a picture without displays
+        static const bool log = !os::env("PS2_ENHANCE_LOG").empty();
+        if (log && !setup[1] && g_picture_target)
+            std::fprintf(stderr, "[enhance] picture over: %s, stage %d\n", !g_enhancing ? "not enhanced" : g_scene.stage == Scene::kDone || g_scene.stage == Scene::kLit ? "lit" : g_scene.stage == Scene::kNone ? "no scene" : "LEFT UNLIT", static_cast<int>(g_scene.stage));
+        if (!g_picture_target || !setup[1]) {  // a picture begins, or it is over
+            static const bool wait = !os::env("PS2_ENHANCE_WAIT").empty();  // tests: the first picture has to have them already
+            g_enhancing = setup[1] && enhance_ready();
+            while (wait && setup[1] && !g_enhancing && ps2::enhance::get().any() && g_marking_state.load() != 3 && !enhance::failed()) std::this_thread::sleep_for(std::chrono::milliseconds(20)), g_enhancing = enhance_ready();
+            g_scene = {};
+            g_fine = ps2::fine_depth() && !g_live;
+        }
+        g_picture_target = setup[1];
+    }
+    if (g_enhancing) {
+        scene_bits = enhance_watch(prim, setup, v, count, ofx, ofy);
+        if (scene_bits == ~0u) return;
+        if (beside && !(scene_bits & enhance::kInScene)) return;
+        if (scene_bits) {
+            rec[1] |= scene_bits | (static_cast<std::uint32_t>(g_scene_setups.size()) << enhance::kBatchShift);
+        }
+    }
+    if (count == 3 && (scene_bits || g_fine)) rec[27] |= (static_cast<std::uint32_t>(v[0].part) << 8) | (static_cast<std::uint32_t>(v[1].part) << 12) | (static_cast<std::uint32_t>(v[2].part) << 16);
     Batch &b = g_batch;
     const auto note = [&](Why why) {
         if (g_batch_log) note_cut(why, setup, prim, minx, miny, maxx, maxy, b.prims.size() / kPrimWords, b.fbp, b.fpsm, b.zbp, b.zpsm, b.zwrite, b.minx, b.miny, b.maxx, b.maxy);
@@ -5921,8 +6382,9 @@ void draw(const State &st, const Vertex *v, int count) {
     }
     const Range &tex = cache.tex;
     std::uint32_t mip_lo = 0, mip_hi = 0;
+    if (b.prims.empty()) g_filter = filter_now();
     if ((flags & 2u) && cache.mip_top) {
-        mip_span(cache.mip, rec, g_scale, mip_lo, mip_hi);
+        levels_read(cache.mip, rec, mip_lo, mip_hi);
         if (g_live) mip_lo = 0;  // the card path reads the base level whatever the level of detail
     }
     if (flags & 2u) {
@@ -6121,6 +6583,7 @@ void draw(const State &st, const Vertex *v, int count) {
     rec[0] = setup_index;
     rec[2] = static_cast<std::uint32_t>(minx) | (static_cast<std::uint32_t>(miny) << 16);
     rec[3] = static_cast<std::uint32_t>(maxx) | (static_cast<std::uint32_t>(maxy) << 16);
+    if (beside) rec[2] = 0x7FFF7FFFu, rec[3] = 0;
     const bool fresh_batch = b.prims.empty();
     b.prims.append(rec, kPrimWords);
     const std::uint32_t shapes = ++b.shape_count;
@@ -6216,9 +6679,11 @@ void local_copy(const State &s) {
 void load_clut(std::uint64_t tex0, std::uint64_t texclut) {
     flush_image();
     // no slot is filled twice in a submit, and the one that was current when it began is not filled in it
-    if (g_clut_loads + 2 >= kClutSlots || (g_clut_last + 1) % kClutSlots == g_clut_base) {
+    if (scene_open() && g_clut_loads + 2 < kClutSlots && (g_clut_last + 1) % kClutSlots == g_clut_base) g_clut_last = g_clut_base;  // that slot is passed over: no submit in the middle of a scene
+    else if (g_clut_loads + 2 >= kClutSlots || (g_clut_last + 1) % kClutSlots == g_clut_base) {
         emit_all();
         submit();
+        if (enhance::g_tracing) std::fprintf(stderr, "[trace] submit for palettes: %u loads\n", g_clut_loads);
         if ((g_clut_last + 1) % kClutSlots == g_clut_base) g_clut_last = g_clut_base;
     }
     const std::uint32_t psm = static_cast<std::uint32_t>(tex0 >> 20) & 0x3Fu;
@@ -6299,6 +6764,7 @@ void load_clut(std::uint64_t tex0, std::uint64_t texclut) {
 void texflush() { ++g_texflushes; }
 
 void depth_view(const State &s, std::uint64_t id) {
+    if (enhance::g_tracing) enhance::trace_note("the level is drawn, people begin; view", id & 3u);
     if (g_mode == Mode::off || g_live || !g_device) return;
     Probe *free = nullptr;
     for (Probe &p : g_probes)
@@ -6309,6 +6775,7 @@ void depth_view(const State &s, std::uint64_t id) {
     if (!free) return;
     const Context &c = s.ctx[0];
     ps2::DepthView &v = free->view;
+    free->fine = g_fine != 0;
     v.id = id;
     v.offset_x = static_cast<float>(c.xyoffset & 0xFFFFu) / 16.0f;
     v.offset_y = static_cast<float>((c.xyoffset >> 32) & 0xFFFFu) / 16.0f;
@@ -6330,9 +6797,23 @@ void depth_view(const State &s, std::uint64_t id) {
     g_probing = true;
 }
 
+void enhance_view(const State &, std::uint64_t id) {
+    if (enhance::g_tracing) enhance::trace_note("the camera of the scene", id);
+    if (g_mode == Mode::off || !g_enhancing || g_scene.stage != Scene::kLand) return;
+    if (!ps2::enhance::view_of(id, g_scene.job.view)) return;
+    emit_all();  // the records of the land end here
+    g_scene.job.land = static_cast<std::uint32_t>((g_shapes.begin - g_scene.shapes_from) / kPrimWords);
+    g_scene.stage = Scene::kPeople;
+}
+
 void flush() {
     if (g_mode == Mode::off) return;
+    if (scene_unfinished()) {
+        if (++g_scene.refreshes <= 6) return;  // it is submitted in one piece, soon
+        g_enhancing = false, g_scene = {};     // no picture for a while (a film): nothing waits for it any longer
+    }
     flush_all();
+    if (enhance::g_tracing) std::fprintf(stderr, "[trace] submit at a refresh, %zu commands\n", g_commands.size());
     submit();
     wt::frame();
     if (stat::g_on) stat::frame_end();
@@ -7001,6 +7482,7 @@ void set_scale(std::uint32_t new_scale) {
     wait_idle();
     finish_tiles(false);
     drop_stream();
+    enhance_forget();
     // the depth round trip's copies stay: each knows its scale, so a read still gives the game its bytes and a put-back at the new scale is refused
 
     g_scale = new_scale;
@@ -7034,7 +7516,9 @@ void set_scale(std::uint32_t new_scale) {
         g_blit_group = wgpuDeviceCreateBindGroup(g_device, &bd);
     }
 
+    begin_wanted();
     compile_pipelines();
+    await_wanted();
 
     g_have_previous = false;
     write_state(base_vram, 1, {});
@@ -7151,6 +7635,8 @@ bool present(const DisplaySource &from) {
     static bool lower = false;
     static std::uint64_t drawn = ~0ull;
     if (const std::uint64_t work = picture_work(); work != drawn) drawn = work, lower = half && turned != 2 && g_shown_odd == (turned == 1);  // a picture that stays keeps its place
+    static const bool tell = !os::env("PS2_PRESENT_TELL").empty();  // tests: what the screen gets, and whether it goes half a line down
+    if (tell) std::fprintf(stderr, "[shown] frame %llu odd %d lower %d stage %d at %.2f\n", static_cast<unsigned long long>(frame_count()), g_shown_odd ? 1 : 0, lower ? 1 : 0, static_cast<int>(g_scene.stage), std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count());
     log.skipped(false);
     const std::uint32_t current = field_base(g_field), previous = field_base(g_field + 1);
     static const bool weave_off = std::getenv("PS2_NO_DEINTERLACE") != nullptr;

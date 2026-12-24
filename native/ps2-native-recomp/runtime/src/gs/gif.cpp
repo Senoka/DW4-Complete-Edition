@@ -142,8 +142,9 @@ struct Odd {
 Odd g_missing[4], g_runaway[4];
 std::uint64_t g_last_tag[4][2];
 
-// The GS registers by address (GS manual, register list; 0x7F is the address ps2sdk writes as a NOP, 0x63 is ours, ps2/depth_view.hpp).
-constexpr std::uint64_t kRegsLow = 0xA8F000041FF037FFull, kRegsHigh = 0x8000000F001FFFFFull;
+// The GS registers by address (GS manual, register list; 0x7F is the address ps2sdk writes as a NOP, 0x63 and 0x64 are ours,
+// ps2/depth_view.hpp and ps2/enhance.hpp).
+constexpr std::uint64_t kRegsLow = 0xA8F000041FF037FFull, kRegsHigh = 0x8000001F001FFFFFull;
 bool exists(std::uint32_t reg) { return reg < 64 ? ((kRegsLow >> reg) & 1u) : reg < 128 && ((kRegsHigh >> (reg - 64)) & 1u); }
 
 // The first of each is also printed at once: a run that freezes later never reaches stats().

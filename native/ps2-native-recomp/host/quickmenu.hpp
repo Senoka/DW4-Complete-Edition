@@ -13,7 +13,7 @@
 namespace quickmenu {
 
 enum class Command {
-    none, resume, save, load, report, look, scale, sharp_2d, overscan, widescreen, fullscreen, keys, quit,
+    none, resume, save, load, report, scale, sharp_2d, overscan, widescreen, fullscreen, keys, quit,
     change_keys,   // the main menu's entry that opens the keys page (the menu switches page by itself)
     key_edit,      // keys page: the highlighted line waits for a key (capturing() is true from now on)
     key_defaults   // keys page: put back the default keys (asked once, like Quit)
@@ -21,7 +21,6 @@ enum class Command {
 
 // What the entries show; the window fills it in before each drawing.
 struct Values {
-    std::string look;       // "Sharp + smooth edges"
     int scale_now = 1;      // the inner resolution the game runs at
     int scale_next = 1;     // the one written in keys.ini for the next start
     bool scale_locked = false;  // PS2_SCALE is set: keys.ini does not count
@@ -53,7 +52,7 @@ public:
     void close() { open_ = false; }
     void move(int delta);                      // up (-1) and down (+1), round at the ends
     Command choose();                          // Enter, Cross, a click: what the highlighted entry does (Quit asks once: the first time it only arms itself)
-    Command side() const;                      // left and right: the entries that go through values (look, resolution), else none
+    Command side() const;                      // left and right: the entries that go through values (resolution), else none
     bool quit_armed() const { return quit_armed_; }
     bool select_at(int x, int y);
     // --- the keys page (Change keys): the same panel, one line per button ---

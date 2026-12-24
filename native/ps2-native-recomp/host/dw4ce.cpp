@@ -13,6 +13,7 @@
 #include "dw4ce_empires.hpp"
 
 #include "ps2/disc.hpp"
+#include "ps2/ee_live.hpp"
 #include "ps2/generated.hpp"
 #include "ps2/memory.hpp"
 #include "ps2/programs.hpp"
@@ -541,6 +542,21 @@ std::uint32_t enter(Cpu &c, std::uint32_t at, std::uint32_t target) {
     return target;
 }
 
+// An attack is about to turn (s0 who attacks, a0 what kind of attack it is). Xtreme Legends looks for somebody it hits close by (+0x1C4 the distance,
+// +0x1C8 the direction) and turns there; only without one it follows the stick (+0x228, 2 pi: not held). Empires does the same in the other order, 0x1BD5F0:
+// the stick first. With TURN LOCK off it is Empires' order, for everybody as there.
+std::uint32_t attack_turns(Cpu &c) {
+    const std::uint32_t man = c.r[16].w[0], stick = ld32(man + 0x228);
+    static const bool tell = std::getenv("DW4_TURNS") != nullptr;  // for tests: every such moment of the player
+    if (tell && man == character(0))
+        std::fprintf(stderr, "[turn] frame %llu: kind %X, stick %.2f, enemy at %.0f in direction %.2f, faces %.2f, turn lock %s\n", static_cast<unsigned long long>(frame_count()), c.r[4].w[0],
+                     static_cast<double>(std::bit_cast<float>(stick)), static_cast<double>(std::bit_cast<float>(ld32(man + 0x1C4))), static_cast<double>(std::bit_cast<float>(ld32(man + 0x1C8))), static_cast<double>(std::bit_cast<float>(ld32(man + 0x84))), settings().turn_lock ? "on" : "off");
+    if (settings().turn_lock || c.r[4].w[0] & 0x80) return 0;
+    if (stick == 0x40C90FDBu) return 0;
+    st32(man + 0x7C, stick);
+    return ENTER(0x1C00D0);
+}
+
 std::uint32_t fog_far(Cpu &) { return g_applied.level ? 0xFA000u : 0u; }
 std::uint32_t level_matrices(Cpu &c) {
     if (!g_applied.level) return 0;
@@ -646,6 +662,7 @@ constexpr Hook kHooks[] = {
     HOOK(0x1BA4FC, pairs_cleared_s3),
     HOOK(0x1CF324, pairs_cleared_s2),
     HOOK(0x1E0178, player_input),
+    HOOK(0x1C0090, attack_turns),
     HOOK(0x1598F0, fog_far),
     HOOK(0x18DEC8, level_matrices),
     HOOK(0x139244, camera_matrices),
@@ -768,6 +785,23 @@ constexpr Hook kHooks[] = {
     HOOK(0x627D84, menu::title),
     HOOK(0x62C378, menu::input),
     HOOK(0x62C6A8, menu::glow),
+    HOOK(0x629EF4, edited::entry_chosen),
+    HOOK(0x238230, editor::files_wanted),
+    HOOK(0x1ABF30, figures::lines_listed),
+    HOOK(0x20F3B0, figures::part_placed),
+    HOOK(0x20F670, figures::parts_placed),
+    HOOK(0x61F3C0, editor::file_shown),
+    HOOK(0x6209FC, editor::file_input),
+    HOOK(0x620B00, editor::file_chosen),
+    HOOK(0x621F90, editor::file_label),
+    HOOK(0x620700, editor::file_drawn),
+    HOOK(0x62B820, editor::page_wanted),
+    HOOK(0x61EA20, editor::page_begins),
+    HOOK(0x61E540, editor::page_input),
+    HOOK(0x61E250, editor::page_drawn),
+    HOOK(0x623C60, editor::confirm_drawn),
+    HOOK(0x2001F0, editor::officer_made),
+    HOOK(0x62CFC8, menu::events_places),
     HOOK(0x628070, menu::icon),
     HOOK(0x62CA84, menu::draw),
     HOOK(0x62E000, sound_page::opens),
@@ -781,6 +815,7 @@ constexpr Hook kHooks[] = {
     HOOK(0x62FC30, sound_page::test_drawn),
     HOOK(0x6301F4, sound_page::test_drawn),
     HOOK(0x62E9D8, sound_page::leaves),
+    HOOK(0x12E0F0, main_menu::logos),
     HOOK(0x1F5140, main_menu::original_loaded),
     HOOK(0x1F53E0, main_menu::entries_made),
     HOOK(0x12E2B8, main_menu::unknown_mode),
@@ -832,6 +867,7 @@ void on_program(const std::string &name) {
     g_speed = {};
     far_people::forget(), hidden::forget(), far_models::forget(), squads::forget();
     if (g_running == Game::Empires) empires::starts();
+    if (g_running != Game::Other) edited::starts(g_running == Game::Empires);
     playlog::program(g_running == Game::Empires ? "Empires" : g_running == Game::Xl ? "Xtreme Legends" : "another");
 }
 
@@ -881,7 +917,7 @@ void start_xl() { request_program("", 0, true); }
 
 void install(const std::string &program) {
     g_options.on_input = every_frame;
-    g_options.on_loaded = [] { check_sizes(), far_people::forget(), hidden::forget(), far_models::forget(), playlog::forget(), squads::forget(); };
+    g_options.on_loaded = [] { check_sizes(), far_people::forget(), hidden::forget(), far_models::forget(), playlog::forget(), squads::forget(), edited::forget(); };
     g_options.on_report = playlog::marked;
     g_options.on_program = on_program;
     playlog::start("");
@@ -891,6 +927,7 @@ void install(const std::string &program) {
     g_complete = program.find("core.elf") != std::string::npos;
     if (program.find("SLUS_209.38") != std::string::npos) g_boot_game = Game::Empires;
     if (g_complete || program.find("SLUS_208.12") != std::string::npos) g_boot_game = Game::Xl;
+    if (g_complete) ee::live::changes_of(kEmpiresProgram, "../dw4emp");  // code translated while playing has our hooks too
     if (!g_complete && on("DW4_PLAIN")) g_boot_game = Game::Other;  // a disc's own program without any of our code, for tests to compare with
     use_hooks(g_boot_game);
     if (g_boot_game == Game::Other) return;
@@ -928,13 +965,36 @@ std::string speed_text() {
 // DW4_POKE=<address>:<value>[,...] (hexadecimal, words) holds words of the memory at a value, to measure and to try things.
 void hold_words() {
     static const char *spec = std::getenv("DW4_POKE");
-    for (const char *p = spec; p && *p;) {
+    if (spec && *spec == 'x' && g_running != Game::Xl) return;  // x in front: only while Xtreme Legends runs
+    for (const char *p = spec && *spec == 'x' ? spec + 1 : spec; p && *p;) {
         char *end = nullptr;
         const auto at = static_cast<std::uint32_t>(std::strtoul(p, &end, 16));
         if (end == p || *end != ':') break;
         st32(at, static_cast<std::uint32_t>(std::strtoul(end + 1, &end, 16)));
         p = *end == ',' ? end + 1 : nullptr;
     }
+}
+
+// DW4_BONUS=<frame>:<kind>[:<time>]: at that frame the player gets what the timed items give (0 to 2: 30 seconds of twice the attack, ...), to see its display
+void give_bonus() {
+    static const char *spec = std::getenv("DW4_BONUS");
+    unsigned long long at = 0;
+    unsigned kind = 0, time = 1800;
+    if (!spec || std::sscanf(spec, "%llu:%u:%u", &at, &kind, &time) < 2 || frame_count() != at) return;
+    const std::uint32_t man = character(0);
+    st16(man + 0x1B0 + 4 * kind, static_cast<std::uint16_t>(time)), st16(man + 0x1B2 + 4 * kind, static_cast<std::uint16_t>(time));
+    st32(man + 0x1A0, ld32(man + 0x1A0) | 1u << (kind + 3));
+}
+
+// DW4_STAND=<frame>:<x>:<y>:<z>:<direction in degrees>: at that frame the player is put there and looks that way, to see a certain place
+void stand_there() {
+    static const char *spec = std::getenv("DW4_STAND");
+    unsigned long long at = 0;
+    float x, y, z, way = 0;
+    if (!spec || std::sscanf(spec, "%llu:%f:%f:%f:%f", &at, &x, &y, &z, &way) < 4 || frame_count() < at || frame_count() > at + 2) return;
+    const std::uint32_t man = character(0);
+    place(man, x, y, z);
+    for (const std::uint32_t o : {0x7Cu, 0x84u}) stf(man + o, way * 3.14159265f / 180);
 }
 
 // DW4_COUNT=<frames>: how many people there are and how many of them are drawn, every so many frames
@@ -955,8 +1015,11 @@ void every_frame() {
     planned_programs();
     check_sizes();
     hold_words();
+    give_bonus();
+    stand_there();
     clock_frames();
     if (g_xl) apply_settings();
+    enhanced::every_frame();
     if (g_modded) menu::every_frame();
     if (g_running != Game::Other) layout::every_frame();
     if (g_running == Game::Empires) empires::every_frame();

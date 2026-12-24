@@ -15,6 +15,8 @@ constexpr std::uint32_t kFlagsWord = 0x3C8130, kTwoPlayers = 0x100;      // what
 // The raised limits (dw4ce_empires_limits.cpp)
 std::uint32_t first_member(), most_people(), people_room(bool two_players, bool both_sides);
 void limits_every_frame();
+void sheet_every_frame();  // the picture sheet of the weapons, which our menu lies on (dw4ce_empires_menu.cpp)
+void sheet_forget();       // a state was loaded: it may have a spoiled one
 void limits_forget();  // after a state was loaded, or when the program was just started
 std::uint32_t tables_made(ps2::Cpu &), memory_wanted(ps2::Cpu &), memory_freed(ps2::Cpu &), member_made(ps2::Cpu &), pair_read(ps2::Cpu &), pair_noted(ps2::Cpu &),
     pairs_cleared_s3(ps2::Cpu &), pairs_cleared_s4(ps2::Cpu &);
