@@ -401,3 +401,4 @@ native/ps2-native-recomp/tests/vu0_poll.cpp
 native/rebuild.sh
 native/setup.py
 native/setup.sh
+recomplauncher.json
