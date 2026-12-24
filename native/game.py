@@ -52,7 +52,7 @@ def prepare(game):
     elf, index = os.path.join(there, program), os.path.join(there, 'LINKDATA.IDX')
     empires = os.path.join(UNPACKED, 'emp')
     empires_index, empires_elf = os.path.join(empires, 'LINKDATA.IDX'), os.path.join(empires, 'SLUS_209.38')
-    has_empires = os.path.exists(empires_index)
+    has_empires = os.path.exists(empires_index) and os.path.exists(image['EMPIRES'])
     made = lambda n: os.path.join(out, n)
 
     run('prepare.py', elf, there, out)

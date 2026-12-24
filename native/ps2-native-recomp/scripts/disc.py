@@ -36,10 +36,10 @@ class Layer:
 
 
 class Image:
-    def __init__(self, path):
+    def __init__(self, path, file=None):  # file: something that reads like one, for an image that is packed (native/discs.py)
         self.path = path
-        self.file = open(path, 'rb')
-        self.size = os.path.getsize(path)
+        self.file = file or open(path, 'rb')
+        self.size = file.size if file else os.path.getsize(path)
         self.layers = [Layer(0, 0, self.pvd(16))]
         first = self.layers[0].sectors
         for sector in range(first, min(first + 64, self.size // SECTOR)):

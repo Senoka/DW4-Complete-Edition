@@ -23,7 +23,9 @@ namespace Dw4
         static readonly Game[] Games = {
             new Game { Key = "XL", Title = "Dynasty Warriors 4: Xtreme Legends", Program = "SLUS_208.12", Sha1 = "0369de24020b3eec441ac3e4d2e642a00ea886d7", Size = 3620831232 },
             new Game { Key = "EMPIRES", Title = "Dynasty Warriors 4: Empires", Program = "SLUS_209.38", Sha1 = "5ff7ba1071543719a64708776b044dd3d846dbbb", Size = 3740958720 } };
-        const string Packed = ".chd.cso.zso.zip.7z.rar.gz.bin.img.cue.nrg.mdf.";
+        // A .chd is packed; native/discs.py can look into it (launcher.ps1 says where that is)
+        public static string Python, Script;
+        const string Packed = ".cso.zso.zip.7z.rar.gz.bin.img.cue.nrg.mdf.";
 
         static byte[] Read(FileStream file, long at, int size)
         {
@@ -59,6 +61,7 @@ namespace Dw4
         {
             Answer a = new Answer { Path = path };
             if (Packed.Contains(Path.GetExtension(path).ToLowerInvariant() + ".")) { a.Text = "packed, or in another form. Turn it into an .iso file first"; return a; }
+            if (Path.GetExtension(path).ToLowerInvariant() == ".chd") return LookInside(a);
             try
             {
                 using (FileStream file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
@@ -95,6 +98,24 @@ namespace Dw4
             return a;
         }
 
+        static Answer LookInside(Answer a)
+        {
+            if (!File.Exists(Python)) { a.Text = "packed. Turn it into an .iso file first"; return a; }  // the source code alone
+            try
+            {
+                System.Diagnostics.ProcessStartInfo how = new System.Diagnostics.ProcessStartInfo(Python, "-I -X utf8 \"" + Script + "\" look \"" + a.Path + "\"");
+                how.UseShellExecute = false; how.CreateNoWindow = true; how.RedirectStandardOutput = true; how.StandardOutputEncoding = Encoding.UTF8;
+                using (System.Diagnostics.Process p = System.Diagnostics.Process.Start(how))
+                {
+                    string[] said = p.StandardOutput.ReadToEnd().Trim().Split(new[] { '|' }, 2);
+                    p.WaitForExit();
+                    if (said.Length == 2) { a.Key = said[0]; a.Text = said[1]; } else a.Text = "cannot be read";
+                }
+            }
+            catch (Exception e) { a.Text = "cannot be read (" + e.Message + ")"; }
+            return a;
+        }
+
         static string Cut(long have, long whole)
         {
             return string.Format(System.Globalization.CultureInfo.InvariantCulture, "the image is not complete: {0:0.00} of {1:0.00} GB. Copy the disc again", have / 1e9, whole / 1e9);
@@ -107,7 +128,7 @@ namespace Dw4
                 foreach (string file in Directory.GetFiles(folder))
                 {
                     string kind = Path.GetExtension(file).ToLowerInvariant();
-                    if (kind == ".iso" || (kind != "" && Packed.Contains(kind + ".") && Regex.IsMatch(Path.GetFileName(file), @"dynasty.*(4|iv\b)", RegexOptions.IgnoreCase))) found.Add(file);
+                    if (kind == ".iso" || (kind == ".chd" && Regex.IsMatch(Path.GetFileName(file), @"dynasty.*(4|iv\b)", RegexOptions.IgnoreCase)) || (kind != "" && Packed.Contains(kind + ".") && Regex.IsMatch(Path.GetFileName(file), @"dynasty.*(4|iv\b)", RegexOptions.IgnoreCase))) found.Add(file);
                 }
                 if (depth < 2) foreach (string inner in Directory.GetDirectories(folder)) Walk(inner, depth + 1, found);
             }

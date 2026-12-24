@@ -2,18 +2,23 @@
 """From your discs to the finished game, with nothing but what is in the download: no internet, nothing to install.
 
   ps2-native-recomp\\tools\\portable\\python\\python.exe -I setup.py          (the launcher runs this)
+  ... setup.py --prepare --game=<Xtreme Legends> [--empires=<Empires>]   (RecompLauncher does, through "Play DW4 Complete Edition.cmd")
 
 The download has a small Python, a compiler, and our engine compiled already (ps2-native-recomp/ready, native/make_release.py). Your PC
 does the rest, because it is made from your discs and may not be passed on: the games' programs are translated to C++ and compiled.
 Everything that is done already is kept, so it can be stopped and started at any time. The discs are only read.
 
 It prints lines the launcher reads: "== n of 4: ..." is a step, "== building" the last part of the third, "@part <done> <all>" how far
-it is. The last line of all says what went wrong, in words for the player. (Without the ready engine: native/setup.sh.)"""
+it is. The last line of all says what went wrong, in words for the player. (Without the ready engine: native/setup.sh.)
+
+With --prepare it keeps to the rules of RecompLauncher (recomplauncher.json at the top of the download): lines "progress 0.4 text" instead,
+"wrong-input <game or empires> <why>" for a disc that is not the right one, and nothing is built when the game is already there."""
 import concurrent.futures
 import ctypes
 import glob
 import hashlib
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -31,6 +36,11 @@ LLVM = os.path.join(ENGINE, 'tools', 'portable', 'llvm-mingw')
 CLANG = os.path.join(LLVM, 'bin', 'clang++.exe')
 BUILT = os.path.join(ENGINE, 'build', 'native-dw4ce')
 BELOW_NORMAL = 0x4000
+DATA = os.environ.get('RECOMPLAUNCHER_DATA') or HERE  # where the player's files go: saves/, and discs/ for what comes out of .chd files
+PREPARE = '--prepare' in sys.argv[1:]
+# for "progress": a line of ours that begins like this, where the bar stands then, how much of it the step takes (as in launcher.ps1), its name
+STEPS = [('== 1 of 4', 0, 2, 'Reading your discs'), ('== 2 of 4: E', 2, 5, 'Translating Empires'), ('== 3 of 4', 7, 8, 'Translating Dynasty Warriors 4 and Xtreme Legends'),
+         ('== building', 15, 85, 'Building the game'), ('== 4 of 4', 100, 0, 'The game is ready')]
 
 
 def feature(number):
@@ -49,7 +59,15 @@ SECOND = ['-Dgen=gen2', '-Dregister_generated_code=register_generated_code2', '-
 LIBRARIES = ['winmm', 'dwmapi', 'ws2_32', 'userenv', 'ntdll', 'synchronization', 'pthread', 'm', 'kernel32', 'user32', 'gdi32', 'winspool', 'shell32', 'ole32', 'oleaut32', 'uuid', 'comdlg32', 'advapi32']
 
 
-def say(text):
+def say(text, at=[0, 0, '']):
+    if PREPARE:
+        step, part = next((s for s in STEPS if text.startswith(s[0])), None), re.fullmatch(r'@part (\d+) (\d+)', text)
+        if step:
+            at[:] = step[1:]
+        if step or part:
+            done, all_ = (int(part[1]), int(part[2])) if part else (0, 1)
+            text = 'progress %.3f %s' % ((at[0] + at[1] * done / max(1, all_)) / 100, at[2] + (', part %d of %d' % (done, all_) if part and at[0] == 15 else ''))
+        text = text.replace('with the file native\\setup.log', 'with the full log')
     print(text, flush=True)
 
 
@@ -198,17 +216,60 @@ def link(objects, empires):
         stop('The game is running, so it cannot be replaced. Close it and press "Try again".')
 
 
+def picked(words):
+    """The discs the player chose in RecompLauncher go into discs.txt. Without --game the ones of the last time are taken."""
+    found = {}
+    for name, key, title in (('game', 'XL', 'Xtreme Legends'), ('empires', 'EMPIRES', 'Empires')):
+        path = next((w.split('=', 1)[1] for w in words if w.startswith('--%s=' % name)), '')
+        if not path:
+            continue
+        is_, text = discs.look(path) if os.path.isfile(path) else (None, 'not a file')
+        if is_ != key:
+            text = re.sub(r'^(?=not |another |the \w+ version)', 'this is ', text) if not is_ else 'this is ' + text
+            say('wrong-input %s %s. Choose your disc of Dynasty Warriors 4: %s (USA).' % (name, text[0].upper() + text[1:], title))
+            sys.exit(1)
+        found[key] = path
+    if 'XL' in found:
+        discs.write(HERE, found)
+    elif not os.path.exists(os.path.join(HERE, 'discs.txt')):
+        stop('Dynasty Warriors 4: Xtreme Legends is needed.')
+
+
+def wanted(empires):
+    """What the game is made for, besides the version in ready/made.txt."""
+    return '%s, %s Empires\n' % (KIND, 'with' if empires else 'without')
+
+
+def text_of(path):
+    return open(path, encoding='utf-8').read() if os.path.exists(path) else ''
+
+
+def is_current(empires):
+    there = all(os.path.exists(p) for p in (os.path.join(BUILT, 'ps2run.exe'), os.path.join(ENGINE, 'games', 'dw4ce', 'core.elf')))
+    return there and text_of(os.path.join(BUILT, 'made.txt')) == text_of(os.path.join(READY, 'made.txt')) and text_of(os.path.join(BUILT, 'made_for.txt')) == wanted(empires)
+
+
 def main():
     sys.stdout.reconfigure(encoding='utf-8', errors='replace')
     start = time.time()
     check_pc()
     say('== 1 of 4: the discs')
-    if len(sys.argv) > 1 or not os.path.exists(os.path.join(HERE, 'discs.txt')):
+    if PREPARE:
+        picked(sys.argv[1:])
+    elif len(sys.argv) > 1 or not os.path.exists(os.path.join(HERE, 'discs.txt')):
         if discs.find(HERE, sys.argv[1:] or [game.ROOT]):
             stop('Dynasty Warriors 4: Xtreme Legends is needed.')
+    problem = discs.plain(HERE, os.path.join(DATA, 'discs'), [os.path.join(READY, 'chdunpack.exe')], lambda done, all_: say('@part %d %d' % (done, all_)))
+    if problem:
+        stop(problem)
     image = game.discs()
     if not os.path.exists(image['XL']):
         stop('This disc image is not there any more: %s' % image['XL'])
+    if PREPARE:
+        if is_current(os.path.exists(image['EMPIRES'])):  # RecompLauncher runs this after every update
+            return say('progress 1 Already built')
+        if os.path.exists(os.path.join(BUILT, 'made.txt')):  # from here on the game is not finished; made.txt comes back at the very end
+            os.remove(os.path.join(BUILT, 'made.txt'))
     discs.unpack(HERE, game.UNPACKED)
     empires = os.path.exists(image['EMPIRES']) and os.path.exists(os.path.join(game.UNPACKED, 'emp', 'LINKDATA.IDX'))
     if empires:
@@ -220,8 +281,9 @@ def main():
     translate('ce')
     say('== building')
     link(compile_all(['dw4emp', 'dw4ce'] if empires else ['dw4ce']), empires)
+    os.makedirs(os.path.join(DATA, 'saves'), exist_ok=True)
+    open(os.path.join(BUILT, 'made_for.txt'), 'w', encoding='utf-8', newline='\n').write(wanted(empires))
     shutil.copyfile(os.path.join(READY, 'made.txt'), os.path.join(BUILT, 'made.txt'))  # what it was built with; the launcher sees an update by it
-    os.makedirs(os.path.join(HERE, 'saves'), exist_ok=True)
     say('== 4 of 4: done after %d s. Start the game with "Play DW4 Complete Edition.cmd"' % (time.time() - start))
 
 

@@ -1,21 +1,26 @@
 #!/usr/bin/env python3
-"""Finds your three game discs and takes out of them what the build needs. The disc images are only read.
+"""Finds your game discs and takes out of them what the build needs. The disc images are only read.
 
   python discs.py find <folder of native/> <image or folder> ...     looks at the images, says what each one is and writes discs.txt
   python discs.py unpack <folder of native/> <extracted folder>      the programs and the table of contents of every disc found
+  python discs.py plain <folder of native/> <folder for .iso files>  makes an .iso of every disc that is a .chd
+  python discs.py look <image>                                       one line: XL|, EMPIRES| or | and what the image is (discs.cs asks for .chd files)
 
-A disc is known by its program, never by the name of the file. discs.txt holds one line for each: XL=, DW4= and EMPIRES=; env.sh and the
-launcher read it. Exit code of "find": 0 when Xtreme Legends and Dynasty Warriors 4 are there (Empires is optional), else 1."""
+A disc is known by its program, never by the name of the file. discs.txt holds one line for each: XL= and EMPIRES=; env.sh and the
+launcher read it. Exit code of "find": 0 when Xtreme Legends is there (Empires is optional), else 1. An image may be an .iso or a .chd; the
+game itself reads .iso files, so the setup turns a .chd into one (plain)."""
 import fnmatch
 import hashlib
 import os
 import re
+import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 for folder in (os.path.join(HERE, 'ps2-native-recomp', 'scripts'),):
     sys.path.insert(0, folder)
-import disc  # noqa: E402  (the engine's reader of disc images)
+import disc  # noqa: E402  (the engine's readers of disc images)
+import chd  # noqa: E402
 
 # key, folder in extracted/, name, program, its SHA-1, size of the whole disc in bytes
 GAMES = [
@@ -25,8 +30,30 @@ GAMES = [
 NOT_NEEDED = 'SLUS_206.53'  # Dynasty Warriors 4 itself: all of it, down to every film, is on the disc of Xtreme Legends too
 REGIONS = {'SLUS': 'USA', 'SCUS': 'USA', 'SLES': 'European', 'SCES': 'European', 'SLPM': 'Japanese', 'SLPS': 'Japanese', 'SCPS': 'Japanese', 'SLKA': 'Korean',
            'SCKA': 'Korean', 'SLAJ': 'Asian', 'SCAJ': 'Asian'}
-PACKED = {'.chd', '.cso', '.zso', '.zip', '.7z', '.rar', '.gz', '.bin', '.img', '.cue', '.nrg', '.mdf'}
+PACKED = {'.cso', '.zso', '.zip', '.7z', '.rar', '.gz', '.bin', '.img', '.cue', '.nrg', '.mdf'}
 NEEDED = ['SYSTEM.CNF', 'OVL_*.BIN', 'LINKDATA.IDX']
+
+
+class Unpacked:
+    """A .chd read like the .iso inside it."""
+
+    def __init__(self, path):
+        self.image, self.at = chd.ChdImage(path), 0
+        self.size = self.image.total_sectors * disc.SECTOR
+
+    def seek(self, to):
+        self.at = to
+
+    def read(self, count):
+        first = self.at // disc.SECTOR
+        data = self.image.read_sectors(first, (self.at + count + disc.SECTOR - 1) // disc.SECTOR - first)
+        start = self.at - first * disc.SECTOR
+        self.at += count
+        return data[start:start + count]
+
+
+def is_chd(path):
+    return os.path.splitext(path)[1].lower() == '.chd'
 
 
 def boot_program(image):
@@ -50,9 +77,11 @@ def read(image, entry):
 
 def look(path):
     """(key, text): the key of a game that can be used or None, and what to tell the player."""
-    size = os.path.getsize(path)
+    if os.path.splitext(path)[1].lower() in PACKED:
+        return None, 'packed or in another form. Turn it into an .iso file first'
     try:
-        image = disc.Image(path)
+        image = disc.Image(path, Unpacked(path) if is_chd(path) else None)
+        size = image.size
         whole = image.layers[0].sectors * disc.SECTOR
         if size < whole:
             return None, 'the image is not complete: %.2f of %.2f GB. Copy the disc again' % (size / 1e9, whole / 1e9)
@@ -83,7 +112,7 @@ def images(places):
                 if folder.count(os.sep) - place.rstrip('/\\').count(os.sep) >= 2:
                     folders.clear()
                 for name in sorted(files):
-                    if os.path.splitext(name)[1].lower() == '.iso' or (os.path.splitext(name)[1].lower() in PACKED and re.search(r'dynasty.*(4|iv\b)', name, re.I)):
+                    if os.path.splitext(name)[1].lower() == '.iso' or (os.path.splitext(name)[1].lower() in PACKED | {'.chd'} and re.search(r'dynasty.*(4|iv\b)', name, re.I)):
                         yield os.path.join(folder, name), False
         else:
             yield place, True
@@ -95,22 +124,49 @@ def find(native, places):
         if not os.path.isfile(path):
             print('%s: there is no such file' % path)
             continue
-        if os.path.splitext(path)[1].lower() in PACKED:
-            print('%s: packed or in another form. Turn it into an .iso file first' % path)
-            continue
         key, text = look(path)
-        if key or named or text.startswith(tuple(g[2] for g in GAMES)):
+        if key or named or text.startswith(('packed', *(g[2] for g in GAMES))):
             print('%s: %s' % (path, text))
         if key and key not in found:
             found[key] = os.path.abspath(path)
-    with open(os.path.join(native, 'discs.txt'), 'w', encoding='utf-8', newline='\n') as out:
-        for key, _, _, _, _, _ in GAMES:
-            if key in found:
-                out.write('%s=%s\n' % (key, found[key].replace('\\', '/')))
+    write(native, found)
     print()
     for key, _, title, _, _, _ in GAMES:
         print('%-36s %s' % (title, 'found' if key in found else 'not found' + (' (optional: without it there is no EMPIRE MODE)' if key == 'EMPIRES' else ' (needed)')))
     return 0 if 'XL' in found else 1
+
+
+def write(native, found):
+    with open(os.path.join(native, 'discs.txt'), 'w', encoding='utf-8', newline='\n') as out:
+        for key, _, _, _, _, _ in GAMES:
+            if key in found:
+                out.write('%s=%s\n' % (key, os.path.abspath(found[key]).replace('\\', '/')))
+
+
+def plain(native, folder, tool, part):
+    """The .iso out of every .chd in discs.txt, into this folder, and discs.txt with that instead. tool: the engine's chdunpack, as words; part(done, all) is
+    told how far it is. Answers with what went wrong, or nothing. An image that is there already is not unpacked again."""
+    found = known(native)
+    for key, _, title, _, _, whole in GAMES:
+        if key not in found or not is_chd(found[key]):
+            continue
+        iso = os.path.join(folder, title.replace(':', '') + ' (USA).iso')
+        if not (os.path.exists(iso) and os.path.getsize(iso) == whole and look(iso)[0] == key):
+            os.makedirs(folder, exist_ok=True)
+            print('%s: unpacking the .chd file, %.1f GB' % (title, whole / 1e9), flush=True)
+            said = ''
+            work = subprocess.Popen([*tool, found[key], iso], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding='utf-8', errors='replace', creationflags=0x4000)
+            for line in work.stdout:
+                far = re.search(r'(\d+) %', line)
+                if far:
+                    part(int(far.group(1)), 100)
+                else:
+                    said = line.strip().replace('chd.py: ', '') or said
+            if work.wait():
+                return '%s could not be unpacked from its .chd file: %s.' % (title, said.rstrip('.'))
+        found[key] = iso
+    write(native, found)
+    return ''
 
 
 def known(native):
@@ -132,7 +188,7 @@ def unpack(native, target):
             continue
         image = disc.Image(discs[key])
         os.makedirs(there, exist_ok=True)
-        for entry in image.files():
+        for entry in sorted(image.files(), key=lambda e: e[0].upper() == program):  # its program last: with it everything counts as unpacked
             if any(fnmatch.fnmatch(entry[0].upper(), wanted) for wanted in NEEDED + [program]):
                 image.copy(entry, os.path.join(there, entry[0]))
         if hashlib.sha1(open(done, 'rb').read()).hexdigest() != sha1:
@@ -144,6 +200,10 @@ if __name__ == '__main__':
     sys.stdout.reconfigure(encoding='utf-8', errors='replace')
     if len(sys.argv) >= 4 and sys.argv[1] == 'find':
         sys.exit(find(sys.argv[2], sys.argv[3:]))
+    if len(sys.argv) == 4 and sys.argv[1] == 'plain':  # for setup.sh, which has no ready-made chdunpack
+        sys.exit(plain(sys.argv[2], sys.argv[3], [sys.executable, '-I', '-X', 'utf8', chd.__file__, 'iso'], lambda done, all_: print('%d %%' % done, flush=True)) or 0)
+    if len(sys.argv) == 3 and sys.argv[1] == 'look':
+        sys.exit(print('%s|%s' % tuple(word or '' for word in look(sys.argv[2]))))
     if len(sys.argv) == 4 and sys.argv[1] == 'unpack':
         sys.exit(unpack(sys.argv[2], sys.argv[3]))
     sys.exit(__doc__)

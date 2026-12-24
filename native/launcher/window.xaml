@@ -127,7 +127,7 @@
     <Grid x:Name="Setup" Margin="64,60,0,34" Visibility="Collapsed" Width="620" HorizontalAlignment="Left">
       <StackPanel VerticalAlignment="Top">
         <TextBlock Style="{StaticResource Head}" Text="Where are your games?"/>
-        <TextBlock Style="{StaticResource Text}" Margin="0,8,0,20" Text="Drop your disc images (.iso), or the folder they are in, onto this window. They are only read, never changed."/>
+        <TextBlock Style="{StaticResource Text}" Margin="0,8,0,20" Text="Drop your disc images (.iso or .chd), or the folder they are in, onto this window. They are only read, never changed."/>
         <Border Style="{StaticResource Card}"><Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
           <StackPanel><TextBlock Text="Dynasty Warriors 4: Xtreme Legends" FontSize="16"/><TextBlock x:Name="DiscXL" FontSize="12.5" Margin="0,3,0,0" TextTrimming="CharacterEllipsis"/></StackPanel>
           <TextBlock x:Name="MarkXL" Grid.Column="1" FontFamily="Segoe MDL2 Assets" FontSize="19" VerticalAlignment="Center" Margin="16,0,0,0"/></Grid></Border>

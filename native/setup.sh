@@ -14,6 +14,7 @@ if [ $# -gt 0 ] || [ ! -f "$DW4_NATIVE/discs.txt" ]; then
   [ $# -gt 0 ] || set -- "$(windows_path "$DW4_ROOT")"
   python -I "$DW4_NATIVE/discs.py" find "$DW4_NATIVE" "$@" || stop "Dynasty Warriors 4 and Xtreme Legends are both needed. Name the folder they are in: bash native/setup.sh \"D:/My games\""
 fi
+python -I "$DW4_NATIVE/discs.py" plain "$DW4_NATIVE" "$(windows_path "$DW4_NATIVE/discs")" || stop "A .chd file could not be unpacked."
 python -I "$DW4_NATIVE/discs.py" unpack "$DW4_NATIVE" "$DW4_ROOT/extracted" || stop "The discs could not be unpacked."
 . "$DW4_NATIVE/env.sh"
 have_empires=0; [ ! -f "$EMP_ISO" ] || have_empires=1

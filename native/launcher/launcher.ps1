@@ -17,10 +17,11 @@ $Engine = Join-Path $Native 'ps2-native-recomp'
 $Game = Join-Path $Engine 'build\native-dw4ce\ps2run.exe'
 $Core = Join-Path $Engine 'games\dw4ce\core.elf'
 $DiscFile = Join-Path $Native 'discs.txt'
-$Saves = Join-Path $Native 'saves'
+$Saves = Join-Path $(if ($env:RECOMPLAUNCHER_DATA) { $env:RECOMPLAUNCHER_DATA } else { $Native }) 'saves'  # RecompLauncher keeps them in a folder of its own
 $OwnFile = Join-Path $Saves 'launcher.txt'
 $LogFile = Join-Path $Native 'setup.log'
 $PlayFile = Join-Path $Root 'Play DW4 Complete Edition.cmd'
+[Dw4.Discs]::Python = Join-Path $Engine 'tools\portable\python\python.exe'; [Dw4.Discs]::Script = Join-Path $Native 'discs.py'  # they look into .chd files
 $Titles = @{ XL = 'Xtreme Legends'; EMPIRES = 'Empires' }
 $Utf8 = New-Object Text.UTF8Encoding $false
 
@@ -119,7 +120,7 @@ function Complete-Search {
         if (-not $a.Key -and -not ($good -and -not $a.Named -and $a.Text -like '*is not needed*') -and ($a.Named -or $a.Text -like 'Dynasty Warriors 4*' -or $a.Text -like 'packed*' -or (Split-Path -Leaf $a.Path) -match 'dynasty.*(4|iv\b)')) { $wrong += (Split-Path -Leaf $a.Path) + ': ' + $a.Text + '.' }
     }
     if ($good) { Save-Discs }
-    $Ui.SetupNote.Text = if ($wrong.Count) { @($wrong | Select-Object -First 2) -join "`n" } elseif (-not $good) { 'Neither of the two games is in there. They have to be .iso files.' } else { '' }
+    $Ui.SetupNote.Text = if ($wrong.Count) { @($wrong | Select-Object -First 2) -join "`n" } elseif (-not $good) { 'Neither of the two games is in there. They have to be .iso or .chd files.' } else { '' }
     Update-Setup
 }
 
@@ -374,6 +375,7 @@ $Ui.Full.Add_Checked($keep); $Ui.Full.Add_Unchecked($keep)
 $Ui.ToDiscs.Add_Click({ $Ui.SetupNote.Text = ''; Read-Discs; Show-Page 'Setup' })
 $Ui.ToSaves.Add_Click({ [void][IO.Directory]::CreateDirectory($Saves); Start-Process explorer.exe ('"{0}"' -f $Saves) })
 $Ui.ToShortcut.Add_Click({ try { New-Shortcut ([Environment]::GetFolderPath('DesktopDirectory')); Show-HomeNote 'The shortcut is on your desktop.' } catch { Show-HomeNote ('No shortcut: ' + $_.Exception.Message) } })
+if ($env:RECOMPLAUNCHER) { $Ui.ToShortcut.Visibility = 'Collapsed' }  # RecompLauncher makes shortcuts, and moves the game's folder
 $Ui.SetupBack.Add_Click({ Show-Page 'Home'; Show-HomeNote '' })
 $Ui.Install.Add_Click({ Start-Build })
 $Ui.Retry.Add_Click({ Start-Build })
@@ -390,7 +392,7 @@ $Ui.OpenLogs.Add_Click({
     Start-Process notepad.exe ('"{0}"' -f $log)
 })
 $Ui.PickFiles.Add_Click({
-    $d = New-Object Microsoft.Win32.OpenFileDialog -Property @{ Multiselect = $true; Title = 'Your disc images'; Filter = 'Disc images (*.iso)|*.iso|All files|*.*' }
+    $d = New-Object Microsoft.Win32.OpenFileDialog -Property @{ Multiselect = $true; Title = 'Your disc images'; Filter = 'Disc images (*.iso, *.chd)|*.iso;*.chd|All files|*.*' }
     if ($d.ShowDialog($Window)) { Start-Search $d.FileNames }
 })
 $Ui.PickFolder.Add_Click({
