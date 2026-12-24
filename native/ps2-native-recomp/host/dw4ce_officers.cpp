@@ -137,6 +137,7 @@ void load() {
             for (std::uint32_t i = 0; i < kRankPlaces; ++i) st16(kRanks + i * 2, ranks[i] < ld32(kRecordCount) ? ranks[i] : 0);
     }
     std::fclose(f);
+    unique::gained();
 }
 
 void save() {
@@ -345,6 +346,7 @@ bool officer(std::uint32_t number) { return number == kFirst || number == kLast;
 std::uint32_t record_of_player(std::uint32_t number) { return record_of(number); }
 std::uint32_t name_of(std::uint32_t record) { return ld16(record_at(record)); }
 std::uint32_t portrait_of(std::uint32_t record) {  // as 0x153160: those above 60 have the portrait 48
+    if (const std::uint32_t own = looks::face_of(record)) return own;
     const std::uint32_t portrait = ld8(record_at(record) + 4);
     return portrait > 60 ? 48 : portrait;
 }
@@ -394,7 +396,7 @@ std::uint32_t own_line(Cpu &c) {  // 0x1FD350: a1 the occasion, a2 the voice
 std::uint32_t own_line_said(Cpu &c) {
     constexpr std::uint32_t kInBattle = 0x198;
     for (std::uint32_t player = 0; player < 2; ++player)
-        if (officer(ld8(player_at(player) + kPlayerNumber)) && ld16(player_at(player) + kInBattle) == c.r[18].w[0]) set(c.r[1], 1);
+        if (speaks_as_officer(player) && ld16(player_at(player) + kInBattle) == c.r[18].w[0]) set(c.r[1], 1);
     return 0;
 }
 std::uint32_t cry(Cpu &c) {  // 0x19A7D0: a0 the bank of the player, a1 the note

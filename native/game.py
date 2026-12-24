@@ -70,6 +70,7 @@ def prepare(game):
         run('mods/build_figures.py', image['EMPIRES'], empires_index, empires_elf, made('figures.bin'))  # the officer editor (host/dw4ce_figures.cpp, dw4ce_editor.cpp)
         run('mods/build_tones.py', image[disc], index, image['EMPIRES'], empires_index, empires_elf, made('tones.bin'))
         run('mods/build_editor.py', image[disc], index, made('editor.bin'))
+        run('mods/build_portraits.py', image['EMPIRES'], empires_index, os.path.join(ENGINE, 'host', 'dw4ce_looks.inc'), made('portraits.bin'))
     if game == 'ce':
         run('mods/build_mods.py', elf, out)
     if game == 'emp':

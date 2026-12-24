@@ -23,6 +23,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -63,7 +64,9 @@ void put(std::uint32_t v, std::uint32_t to) { st32(value_at(v), to); }
 enum Row : std::uint32_t { row_name, row_model, row_colour, row_head, row_chest, row_limbs, row_hip, row_voice, row_motion, row_type, row_skill, row_finished, kRows };
 
 const char *const kFigures[] = {"Hero", "Warrior", "Strategist", "Princess", "Amazon", "Girl"};
-const char *const kVoices[] = {"Fiery", "Savage", "Calm", "Active", "Mild", "Innocent"};
+// the six of Empires' editor, and the six of all the officers without a face of their own (44 to 49)
+const char *const kVoices[] = {"Fiery", "Savage", "Calm", "Active", "Mild", "Innocent", "Officer 1", "Officer 2", "Officer 3", "Officer 4", "Officer 5", "Officer 6"};
+constexpr std::uint32_t kVoiceCount = 12;
 const char *const kTypes[] = {"Normal", "Berserker", "Defender", "Advisor", "Warrior", "Crusader", "Average"};
 const char *const kSkills[] = {"Charge", "Shield", "Taunt", "Ambush", "Negotiate", "Support", "Rally", "Encourage", "Hawkeye"};
 const char *const kColours[] = {"Blue", "Red", "Green", "Purple", "White", "Yellow"};
@@ -75,6 +78,13 @@ constexpr std::uint8_t kOrder[kMovesets] = {3,  4,  5,  11, 21, 22, 23, 28, 29, 
                                      37, 38, 40, 0,  1,  2,  10, 14, 19, 20, 26, 33, 34, 41, 9,  12, 17, 18, 27, 35, 36, kFuXi, kNuWa};
 
 bool g_now = false;
+
+// A chosen voice says something: "I am a True Warrior of the Three Kingdoms!" (the man's and the woman's line on the disc, and the same of the four in
+// tones.bin), the officers their call at the beginning of a battle (voices.bin). The game has a channel for speech in battles only, so it is played from
+// here, as loud as the effects are set.
+constexpr std::uint32_t kLoudness = 0x463F8E;  // 0 to 15
+constexpr std::uint16_t kSamples[kVoiceCount] = {8543, 9211, 9275, 8562, 9339, 9403, 9032, 9065, 9098, 9131, 9164, 9197};
+std::uint32_t g_sample = 0, g_sample_age = 0;
 
 bool here_now() { return ld32(0x61E540) == 0x27BDFFD0u && ld32(0x6226C0) == 0x27BDFCE0u; }  // the overlay of the editor is loaded
 bool ours_now() { return on() && here_now(); }
@@ -208,7 +218,7 @@ void take_from(std::uint32_t slot) {
     const std::uint32_t at = kSlots + slot * kSlot;
     const auto marked = [at](std::uint32_t k, std::uint32_t otherwise) { return ld8(at + k) & 0x80 ? ld8(at + k) & 0x7Fu : otherwise; };
     const std::uint32_t figure = std::min(marked(0x3D, ld8(at + 0x1C) == 0x2B ? 3 : 0), 5u), rest = marked(0x3F, 0);
-    put(kFigure, figure), put(kVoice, std::min(marked(0x3E, figure), 5u)), put(kType, std::min(rest & 7, 6u)), put(kSkill, std::min(rest >> 3, 8u));
+    put(kFigure, figure), put(kVoice, std::min(marked(0x3E, figure), kVoiceCount - 1)), put(kType, std::min(rest & 7, 6u)), put(kSkill, std::min(rest >> 3, 8u));
     put(kColour, std::min<std::uint32_t>(ld8(at + 0x1D), 5));
     for (std::uint32_t i = 0; i < 4; ++i) put(kPart + i, std::min<std::uint32_t>(ld8(at + 0x30 + i), 2));
     put(kMoves, ld8(at + 0x1E));
@@ -234,7 +244,7 @@ std::string shown_value(std::uint32_t row) {
     case row_model: return kFigures[std::min(value(kFigure), 5u)];
     case row_colour: return kColours[std::min(value(kColour), 5u)];
     case row_head: case row_chest: case row_limbs: case row_hip: return "Style " + std::to_string(value(kPart + row - row_head) + 1);
-    case row_voice: return kVoices[std::min(value(kVoice), 5u)];
+    case row_voice: return kVoices[std::min(value(kVoice), kVoiceCount - 1)];
     case row_motion: return name_of(value(kMoves));
     case row_type: return kTypes[std::min(value(kType), 6u)];
     case row_skill: return kSkills[std::min(value(kSkill), 8u)];
@@ -343,7 +353,7 @@ bool on() {
 bool help_text(Cpu &c) {
     constexpr std::uint32_t kSelectFileLine = 44, kLine = kPage + 0x3E0;
     if (!ours_now() || c.r[3].w[0] / 4 != kSelectFileLine || !ld32(kFilePage)) return false;
-    static constexpr char kText[] = "\x1bMGSelect File  \x1bMDDelete  \x1bMAEnter  \x1bMBBack";
+    static constexpr char kText[] = "\x1bMFPage  \x1bMGSelect File  \x1bMDDelete  \x1bMAEnter  \x1bMBBack";
     for (std::uint32_t i = 0; i < sizeof kText; ++i) st8(kLine + i, static_cast<std::uint8_t>(kText[i]));
     set(c.r[7], kLine);
     return true;
@@ -403,9 +413,17 @@ std::uint32_t file_chosen(Cpu &c) {
 }
 
 // 0x6209FC, SELECT FILE looks at the buttons: square asks whether he shall be deleted for somebody new, which was all the cross could do before
+// Left and right turn over to the four files before and behind these (dw4ce_edited.cpp), and so do up and down at the ends.
 std::uint32_t file_input(Cpu &c) {
-    if (!ours_now() || !(ld32(kPressed) & kSquare)) return 0;
-    const std::uint32_t page = ld32(kFilePage), slot = ld8(page + 0x4930);
+    if (!ours_now()) return 0;
+    const std::uint32_t page = ld32(kFilePage), slot = ld8(page + 0x4930), pressed = ld32(kPressed), moved = ld32(kRepeated);
+    if (!(pressed & (kCross | kTriangle | kSquare)) && moved & (kLeft | kRight)) {
+        edited::turn_page(c, moved & kLeft ? -1 : 1);
+        guest(c, 0x61F3C0, {}), sound(c, 1);
+        return ENTER_EDT(0x620D80);
+    }
+    if (!(pressed & (kCross | kTriangle)) && ((slot == 0 && moved & kUp) || (slot == 3 && moved & kDown && !(moved & kUp)))) return edited::turn_page(c, moved & kUp ? -1 : 1), 0;
+    if (!(pressed & kSquare)) return 0;
     if (slot > 3 || !ld8(kSlots + slot * kSlot) || !(ld8(page + 0x4931) >> slot & 1) || !(ld8(page + 0x4932) >> slot & 1)) return 0;
     sound(c, 3), begin_new();
     return ENTER_EDT(0x620B04);
@@ -432,9 +450,38 @@ std::uint32_t page_begins(Cpu &c) {
     return 0;
 }
 
+void speak_sample(const Cpu &c) {
+    if (!g_sample || ++g_sample_age < 8) return;  // whoever is only passing by
+    const std::uint32_t number = g_sample;
+    g_sample = 0;
+    Guest w(c);
+    w.arg(0, 6), w.arg(1, number), w.arg(2, w.scratch), w.call(0x1719A0);  // where the line is on the disc: a beginning, sectors from there, bytes
+    const std::uint32_t sector = ld32(w.scratch) + ld32(w.scratch + 4), size = std::min(ld32(w.scratch + 8), 1u << 20);
+    std::vector<std::uint8_t> file((size + disc::kSector - 1) / disc::kSector * disc::kSector);
+    if (file.empty() || !disc::read(sector, static_cast<std::uint32_t>(file.size() / disc::kSector), file.data())) return;
+    // The console's sound format: 16 bytes for 28 samples
+    static constexpr int kFilter[5][2] = {{0, 0}, {60, 0}, {115, -52}, {98, -55}, {122, -60}};
+    std::vector<std::int16_t> samples;
+    int s1 = 0, s2 = 0;
+    for (std::size_t i = 0; i + 16 <= size; i += 16) {
+        const int shift = file[i] & 15;
+        const auto &f = kFilter[std::min(file[i] >> 4, 4)];
+        for (int k = 0; k < 28; ++k) {
+            const int n = static_cast<std::int16_t>((file[i + 2 + static_cast<std::size_t>(k / 2)] >> (4 * (k & 1)) & 15) << 12);
+            const int s = std::clamp((n >> std::min(shift, 12)) + (s1 * f[0] + s2 * f[1] + 32) / 64, -32768, 32767);
+            s2 = s1, s1 = s, samples.push_back(static_cast<std::int16_t>(s));
+        }
+        if (file[i + 1] & 1) break;
+    }
+    static const bool log = std::getenv("DW4_EVENTS") != nullptr;
+    if (log) std::fprintf(stderr, "[editor] frame %llu: sample %u, %zu samples\n", static_cast<unsigned long long>(frame_count()), number, samples.size());
+    play_sound(std::move(samples), 22050, 0.64f * static_cast<float>(std::min<std::uint32_t>(ld8(kLoudness), 15)) / 15.0f);
+}
+
 // 0x61E540: a picture of the page, looking at the buttons
 std::uint32_t page_input(Cpu &c) {
     if (!ours_now()) return 0;
+    speak_sample(c);
     const std::uint32_t page = ld32(kGenderPage), body = body_shown(), pressed = ld32(kPressed), repeated = ld32(kRepeated), row = ld32(kRow), back = c.r[31].w[0] | kReturn;
     if (ld32(page + 0x290)) return guest(c, 0x62CD40, {body}), back;  // the figures are changing places
     if (pressed & kCross && (row == row_finished || row == row_name)) {
@@ -471,7 +518,7 @@ std::uint32_t page_input(Cpu &c) {
     case row_head: case row_chest: case row_limbs: case row_hip:
         step(kPart + row - row_head, 3), guest(c, 0x237310, {body, row - row_head, value(kPart + row - row_head)});
         break;
-    case row_voice: step(kVoice, 6); break;
+    case row_voice: step(kVoice, kVoiceCount), g_sample = kSamples[std::min(value(kVoice), kVoiceCount - 1)], g_sample_age = 0; break;
     case row_type: step(kType, 7); break;
     case row_skill: step(kSkill, 9); break;
     case row_motion: {
@@ -495,11 +542,14 @@ std::uint32_t file_label(Cpu &c) {
 // 0x620700, SELECT FILE is drawn: whose moves he has
 std::uint32_t file_drawn(Cpu &c) {
     if (!ours_now()) return 0;
-    const std::uint32_t page = ld32(kFilePage), slot = ld8(page + 0x4930);
-    if (slot > 3 || !ld8(kSlots + slot * kSlot) || ld8(kSlots + slot * kSlot + 0x1E) >= kMovesets) return 0;
+    const std::uint32_t page = ld32(kFilePage), slot = ld8(page + 0x4930), first = edited::file_at(0);
     Packet p(kPackets + (ld32(kBuffer) & 1) * kPacketSize);
-    const std::string s = name_of(ld8(kSlots + slot * kSlot + 0x1E));
-    text(p, s, 0x262 - width(s), 0xC8, 300, ld8(page + 0x4933), 0xFFC6);
+    const std::string which = "Files " + std::to_string(first + 1) + " to " + std::to_string(first + 4) + " of " + std::to_string(edited::kShelf);
+    text(p, which, 0x262 - width(which), 40, 300, ld8(page + 0x4933), 0xFFC6);
+    if (slot <= 3 && ld8(kSlots + slot * kSlot) && ld8(kSlots + slot * kSlot + 0x1E) < kMovesets) {
+        const std::string s = name_of(ld8(kSlots + slot * kSlot + 0x1E));
+        text(p, s, 0x262 - width(s), 0xC8, 300, ld8(page + 0x4933), 0xFFC6);
+    }
     link(p.start, p.close());
     return 0;
 }

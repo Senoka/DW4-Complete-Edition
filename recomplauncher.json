@@ -106,6 +106,24 @@
       "when": {"original_game": "0"}
     },
     {
+      "id": "unique_officers",
+      "label": "Unique Officers",
+      "group": "Game",
+      "help": "Well known officers without a face of their own fight with weapons and moves that suit them. Off: plain ones, as in the original.",
+      "choices": [{"label": "On", "set": {"unique_officers": "1"}}, {"label": "Off", "set": {"unique_officers": "0"}}],
+      "defaults": {"unique_officers": "1"},
+      "when": {"original_game": "0"}
+    },
+    {
+      "id": "center_camera",
+      "label": "Center Camera",
+      "group": "Game",
+      "help": "On: guarding (L1 or LB) brings the camera behind you while you run as well.",
+      "choices": [{"label": "Off", "set": {"center_camera": "0"}}, {"label": "On", "set": {"center_camera": "1"}}],
+      "defaults": {"center_camera": "0"},
+      "when": {"original_game": "0"}
+    },
+    {
       "id": "cpu_power",
       "label": "CPU Power",
       "group": "Game",
@@ -167,6 +185,14 @@
         {"label": "4x", "set": {"scale": "4"}}
       ],
       "defaults": {"scale": "1"}
+    },
+    {
+      "id": "upscaling",
+      "label": "Upscaling",
+      "group": "Picture",
+      "help": "FSR: a sharper picture when the resolution is below your screen's. For every graphics card.",
+      "choices": [{"label": "Off", "set": {"upscaling": "0"}}, {"label": "FSR", "set": {"upscaling": "1"}}],
+      "defaults": {"upscaling": "0"}
     },
     {
       "id": "texture_filter",
@@ -257,6 +283,23 @@
       "defaults": {"vulkan": "0"}
     },
     {
+      "id": "vsync",
+      "label": "Vsync",
+      "group": "Picture",
+      "help": "On: pictures wait for your screen, even and without tearing. Off: they are shown at once, with faster controls.",
+      "choices": [{"label": "On", "set": {"vsync": "1"}}, {"label": "Off", "set": {"vsync": "0"}}],
+      "defaults": {"vsync": "1"}
+    },
+    {
+      "id": "xbox_buttons",
+      "label": "Buttons",
+      "group": "Picture",
+      "help": "The buttons the games show in their help lines.",
+      "choices": [{"label": "PS2", "set": {"xbox_buttons": "0"}}, {"label": "Xbox", "set": {"xbox_buttons": "1"}}],
+      "defaults": {"xbox_buttons": "0"},
+      "when": {"original_game": "0"}
+    },
+    {
       "id": "effects",
       "label": "Effects",
       "group": "Effects",
@@ -264,22 +307,22 @@
       "choices": [
         {
           "label": "Off",
-          "set": {"shadows": "0", "ambient_shade": "0", "lighting": "0", "surfaces": "0", "glow": "0", "sunbeams": "0", "colors": "0", "smooth_edges": "0"}
+          "set": {"shadows": "0", "ambient_shade": "0", "lighting": "0", "surfaces": "0", "glow": "0", "sunbeams": "0", "colors": "0", "anti_aliasing": "0"}
         },
         {
           "label": "Low",
-          "set": {"shadows": "1", "ambient_shade": "1", "lighting": "1", "surfaces": "1", "glow": "1", "sunbeams": "0", "colors": "1", "smooth_edges": "1"}
+          "set": {"shadows": "1", "ambient_shade": "1", "lighting": "1", "surfaces": "1", "glow": "1", "sunbeams": "0", "colors": "1", "anti_aliasing": "1"}
         },
         {
           "label": "Medium",
-          "set": {"shadows": "2", "ambient_shade": "2", "lighting": "2", "surfaces": "2", "glow": "1", "sunbeams": "1", "colors": "1", "smooth_edges": "1"}
+          "set": {"shadows": "2", "ambient_shade": "2", "lighting": "2", "surfaces": "2", "glow": "1", "sunbeams": "1", "colors": "1", "anti_aliasing": "2"}
         },
         {
           "label": "High",
-          "set": {"shadows": "3", "ambient_shade": "3", "lighting": "2", "surfaces": "2", "glow": "1", "sunbeams": "1", "colors": "1", "smooth_edges": "1"}
+          "set": {"shadows": "3", "ambient_shade": "3", "lighting": "2", "surfaces": "2", "glow": "1", "sunbeams": "1", "colors": "1", "anti_aliasing": "3"}
         }
       ],
-      "defaults": {"shadows": "0", "ambient_shade": "0", "lighting": "0", "surfaces": "0", "glow": "0", "sunbeams": "0", "colors": "0", "smooth_edges": "0"},
+      "defaults": {"shadows": "0", "ambient_shade": "0", "lighting": "0", "surfaces": "0", "glow": "0", "sunbeams": "0", "colors": "0", "anti_aliasing": "0"},
       "when": {"original_game": "0"}
     },
     {
@@ -383,12 +426,17 @@
       "advanced": true
     },
     {
-      "id": "smooth_edges",
-      "label": "Smooth Edges",
+      "id": "anti_aliasing",
+      "label": "Anti-Aliasing",
       "group": "Effects",
       "help": "No more jagged edges.",
-      "choices": [{"label": "Off", "set": {"smooth_edges": "0"}}, {"label": "On", "set": {"smooth_edges": "1"}}],
-      "defaults": {"smooth_edges": "0"},
+      "choices": [
+        {"label": "Off", "set": {"anti_aliasing": "0"}},
+        {"label": "Low", "set": {"anti_aliasing": "1"}},
+        {"label": "Medium", "set": {"anti_aliasing": "2"}},
+        {"label": "High", "set": {"anti_aliasing": "3"}}
+      ],
+      "defaults": {"anti_aliasing": "0"},
       "when": {"original_game": "0"},
       "advanced": true
     }

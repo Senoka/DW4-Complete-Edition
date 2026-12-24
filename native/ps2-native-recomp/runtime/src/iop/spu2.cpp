@@ -7,6 +7,7 @@
 #include "ps2/os.hpp"
 
 #include "ps2/state.hpp"
+#include "ps2/system.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -16,6 +17,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <deque>
+#include <mutex>
 #include <new>
 #include <string>
 #include <vector>
@@ -957,6 +959,24 @@ struct Limiter {
     }
 } g_limiter;
 
+// The host's own sound (ps2::play_sound)
+struct Own {
+    std::mutex mutex;
+    std::vector<std::int16_t> samples;
+    double at = 0, step = 0;
+    float volume = 0;
+    std::atomic<bool> on{false};
+    void mix(std::int32_t (&sum)[kBatch]) {
+        std::lock_guard lock(mutex);
+        for (unsigned n = 0; n < kBatch; ++n, at += step) {
+            const auto i = static_cast<std::size_t>(at);
+            if (i + 1 >= samples.size()) return on = false, void();
+            const float f = static_cast<float>(at - static_cast<double>(i));
+            sum[n] = static_cast<std::int32_t>((static_cast<float>(samples[i]) * (1 - f) + static_cast<float>(samples[i + 1]) * f) * volume);
+        }
+    }
+} g_own;
+
 void tick() {
     static Levels levels;
     const cost::Timer time_it(cost::kSpuTick);
@@ -1003,6 +1023,8 @@ void tick() {
             }
         }
     }
+    std::int32_t own[kBatch] = {};
+    if (g_own.on.load(std::memory_order_relaxed)) g_own.mix(own);
     std::int32_t peak_pre[2] = {}, peak_out = 0;  // for the problem report: the loudest sample before and after the master volume
     for (unsigned n = 0; n < kBatch; ++n) {
         std::int32_t mix[2] = {};
@@ -1029,8 +1051,8 @@ void tick() {
             g_limiter.apply(wide);
             for (int i = 0; i < 2; ++i) mix[i] = static_cast<std::int32_t>(wide[i]);
         }
-        out[n * 2] = clamp16(mix[0]);
-        out[n * 2 + 1] = clamp16(mix[1]);
+        out[n * 2] = clamp16(mix[0] + own[n]);
+        out[n * 2 + 1] = clamp16(mix[1] + own[n]);
         peak_out = std::max({peak_out, std::abs(static_cast<std::int32_t>(out[n * 2])), std::abs(static_cast<std::int32_t>(out[n * 2 + 1]))});
     }
     if (levels.file) levels.done(out);
@@ -1644,3 +1666,10 @@ std::uint8_t *iop_module(const char *name) {
     return nullptr;
 }
 }  // namespace ps2
+
+void ps2::play_sound(std::vector<std::int16_t> samples, int rate, float volume) {
+    auto &own = ps2::iop::spu2::g_own;
+    std::lock_guard lock(own.mutex);
+    own.samples = std::move(samples), own.at = 0, own.step = rate / 48000.0, own.volume = volume;
+    own.on = own.samples.size() > 1;
+}

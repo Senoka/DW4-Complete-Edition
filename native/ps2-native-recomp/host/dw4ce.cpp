@@ -337,6 +337,13 @@ struct { std::uint64_t last = 0, moves = 0, refreshes = 0; } g_speed;  // for th
 
 // The game has just read the controller of a player who is in control (s0 the character, s1 the input, s2 the player record)
 std::uint32_t player_input(Cpu &c) {
+    static const bool say = std::getenv("DW4_TRACE_INPUT") != nullptr;
+    static std::uint32_t last[2];
+    if (const std::uint32_t who = c.r[16].w[0] == character(0) ? 0 : 1, in = ld32(c.r[17].w[0]); say && last[who] != in) {
+        std::fprintf(stderr, "[input] frame %llu: character %X (%X, %X), player %u: %08X\n", static_cast<unsigned long long>(frame_count()), c.r[16].w[0], character(0), character(1), ld8(c.r[18].w[0]), in);
+        last[who] = in;
+    }
+    if (ld32(c.r[17].w[0]) & 0x10) camera::guards(c.r[16].w[0]);  // just now
     if (c.r[16].w[0] != character(0)) return 0;
     ++g_updates;
     if (g_running == Game::Xl) officers::battle_goes_on(c);
@@ -789,6 +796,15 @@ constexpr Hook kHooks[] = {
     HOOK(0x238230, editor::files_wanted),
     HOOK(0x1ABF30, figures::lines_listed),
     HOOK(0x20F3B0, figures::part_placed),
+    HOOK(0x1CB0C0, looks::parts_loaded),
+    HOOK(0x1CABA0, looks::parts_placed),
+    HOOK(0x1C99E0, looks::parts_freed),
+    HOOK(0x20F240, looks::parts_drawn),
+    HOOK(0x13E230, looks::body_asked),
+    HOOK(0x153160, looks::face_sent),
+    HOOK(0x17E030, looks::face_speaks),
+    HOOK(0x19B080, tags::name),
+    HOOK(0x19AEA0, tags::bar),
     HOOK(0x20F670, figures::parts_placed),
     HOOK(0x61F3C0, editor::file_shown),
     HOOK(0x6209FC, editor::file_input),
@@ -897,7 +913,11 @@ Settings &chosen() {
     return s;
 }
 const Settings &settings() {
-    static constexpr Settings kOriginal;
+    static constexpr Settings kOriginal = [] {
+        Settings o;
+        o.unique = false;
+        return o;
+    }();
     const Settings &s = chosen();
     return s.original ? kOriginal : s;
 }
@@ -997,6 +1017,21 @@ void stand_there() {
     for (const std::uint32_t o : {0x7Cu, 0x84u}) stf(man + o, way * 3.14159265f / 180);
 }
 
+// DW4_TRACE_TURN=<frames>: where the camera looks and where the player does, every so many frames
+void trace_turn() {
+    static const std::uint64_t every = [] { const char *v = std::getenv("DW4_TRACE_TURN"); return v ? std::strtoull(v, nullptr, 10) : 0ull; }();
+    if (!every || frame_count() % every) return;
+    const auto degrees = [](std::uint32_t at) { return std::bit_cast<float>(ld32(at)) * 57.29578f; };
+    const std::uint32_t man = character(0), view = here().views;
+    const float camera = degrees(view + 0x24), faces = degrees(man + 0x7C);
+    std::fprintf(stderr, "[look] frame %llu: camera %.0f, player %.0f (%.0f %.0f %.0f), apart %.0f, pitch %.0f, at %.0f %.0f\n", static_cast<unsigned long long>(frame_count()), camera, faces, degrees(man + 0x74), degrees(man + 0x84), degrees(man + 0x64),
+                 std::remainder(faces - camera, 360.0f), degrees(view + 0x20), std::bit_cast<float>(ld32(man + 0x30)), std::bit_cast<float>(ld32(man + 0x38)));
+    for (std::uint32_t v = 1; v < 3; ++v) {  // the halves of two players: whom they look at
+        const float x = std::bit_cast<float>(ld32(view + v * 0x100 + 0x70)), z = std::bit_cast<float>(ld32(view + v * 0x100 + 0x78));
+        std::fprintf(stderr, "[look] view %u: %.0f from the first character, %.0f from the second\n", v, std::hypot(x - ldf(character(0)), z - ldf(character(0) + 8)), std::hypot(x - ldf(character(1)), z - ldf(character(1) + 8)));
+    }
+}
+
 // DW4_COUNT=<frames>: how many people there are and how many of them are drawn, every so many frames
 void count_people() {
     static const std::uint64_t every = [] { const char *v = std::getenv("DW4_COUNT"); return v ? std::strtoull(v, nullptr, 10) : 0ull; }();
@@ -1020,6 +1055,8 @@ void every_frame() {
     clock_frames();
     if (g_xl) apply_settings();
     enhanced::every_frame();
+    icons::every_frame();
+    trace_turn();
     if (g_modded) menu::every_frame();
     if (g_running != Game::Other) layout::every_frame();
     if (g_running == Game::Empires) empires::every_frame();

@@ -21,6 +21,20 @@ void want_graphics_api(int api);
 int wanted_graphics_api();
 void note_graphics_api(int api);
 int graphics_api();  // the one that runs
+// Off: a picture is shown at once, whatever the screen is doing, and the game keeps the console's own clock (the window's thread takes it up)
+void set_vsync(bool on);
+// How a picture smaller than the window is enlarged: 0 as ever, 1 with FSR 1 (blit.wgsl)
+void set_upscaling(int how);
+int upscaling();
+bool vsync();
 void set_fine_depth(bool on);
+// Pictures the game sends to graphics memory, changed on their way there: those of `watched` (where they go, how wide their memory is, their format and size)
+// come whole to `change`, on the thread that draws. A picture for the first of the list makes the ones kept so far forgotten. change_pictures_again():
+// they go through `change` once more, as the game sent them (a setting has changed).
+struct SentPicture {
+    std::uint32_t place = 0, memory_width = 0, format = 0, width = 0, height = 0;
+};
+void watch_pictures(const SentPicture *watched, int count, void (*change)(const SentPicture &picture, std::uint8_t *bytes));
+void change_pictures_again();
 bool fine_depth();
 }

@@ -311,6 +311,127 @@ fn reduced_scene(uv: vec2<f32>) -> vec3<f32> {
     return sum / f32(n.x * n.y);
 }
 
+// ---------------------------------------------------------------- FSR 1 (UPSCALING)
+// AMD FidelityFX Super Resolution 1.0, after ffx_fsr1.h (Copyright (c) 2021 Advanced Micro Devices, Inc., MIT licence: native/licenses/fidelityfx-fsr.txt),
+// written anew in WGSL. EASU looks how the edge at a place runs and stretches its filter along it; RCAS then sharpens as far as nothing overshoots.
+fn texel(x: i32, y: i32) -> vec3<f32> {
+    let at = u32(clamp(y, 0, i32(blit.height) - 1)) * blit.width + u32(clamp(x, 0, i32(blit.width) - 1));
+    var c = unpack4x8unorm(pixels[blit.current + at]).rgb;
+    if ((blit.blend & 1u) != 0u) { c = (c + unpack4x8unorm(pixels[blit.previous + at]).rgb) * 0.5; }
+    return c;
+}
+
+struct Edge { dir: vec2<f32>, len: f32 }
+
+// How the brightness changes around one of the four source pixels: above, left, itself, right, below
+fn easu_edge(e: Edge, w: f32, a: f32, b: f32, c: f32, d: f32, f: f32) -> Edge {
+    var o = e;
+    let x = d - b;
+    let y = f - a;
+    let lx = clamp(abs(x) / max(max(abs(d - c), abs(c - b)), 1.0e-5), 0.0, 1.0);
+    let ly = clamp(abs(y) / max(max(abs(f - c), abs(c - a)), 1.0e-5), 0.0, 1.0);
+    o.dir = o.dir + vec2<f32>(x, y) * w;
+    o.len = o.len + (lx * lx + ly * ly) * w;
+    return o;
+}
+
+fn easu_tap(sum: vec4<f32>, offset: vec2<f32>, dir: vec2<f32>, len: vec2<f32>, lob: f32, clip: f32, c: vec3<f32>) -> vec4<f32> {
+    let v = vec2<f32>(dot(offset, dir), dot(offset, vec2<f32>(-dir.y, dir.x))) * len;
+    let d2 = min(dot(v, v), clip);
+    var wb = 0.4 * d2 - 1.0;
+    var wa = lob * d2 - 1.0;
+    wb = wb * wb;
+    wa = wa * wa;
+    let w = (1.5625 * wb - 0.5625) * wa;
+    return sum + vec4<f32>(c * w, w);
+}
+
+fn easu(uv: vec2<f32>) -> vec3<f32> {
+    let at = uv * vec2<f32>(f32(blit.width), f32(blit.height)) - 0.5;
+    let origin = floor(at);
+    let p = at - origin;
+    let x = i32(origin.x);
+    let y = i32(origin.y);
+    //      b c
+    //    e f g h
+    //    i j k l
+    //      n o
+    let b = texel(x, y - 1); let c = texel(x + 1, y - 1);
+    let e = texel(x - 1, y); let f = texel(x, y); let g = texel(x + 1, y); let h = texel(x + 2, y);
+    let i = texel(x - 1, y + 1); let j = texel(x, y + 1); let k = texel(x + 1, y + 1); let l = texel(x + 2, y + 1);
+    let n = texel(x, y + 2); let o = texel(x + 1, y + 2);
+    let bright = vec3<f32>(0.5, 1.0, 0.5);
+    let lb = dot(b, bright); let lc = dot(c, bright); let le = dot(e, bright); let lf = dot(f, bright); let lg = dot(g, bright); let lh = dot(h, bright);
+    let li = dot(i, bright); let lj = dot(j, bright); let lk = dot(k, bright); let ll = dot(l, bright); let ln = dot(n, bright); let lo = dot(o, bright);
+    var edge = Edge(vec2<f32>(0.0), 0.0);
+    edge = easu_edge(edge, (1.0 - p.x) * (1.0 - p.y), lb, le, lf, lg, lj);
+    edge = easu_edge(edge, p.x * (1.0 - p.y), lc, lf, lg, lh, lk);
+    edge = easu_edge(edge, (1.0 - p.x) * p.y, lf, li, lj, lk, ln);
+    edge = easu_edge(edge, p.x * p.y, lg, lj, lk, ll, lo);
+    let squared = dot(edge.dir, edge.dir);
+    var dir = vec2<f32>(1.0, 0.0);
+    if (squared >= 1.0 / 32768.0) { dir = edge.dir / sqrt(squared); }
+    let half_len = edge.len * 0.5;
+    let sharp = half_len * half_len;
+    let stretch = 1.0 / max(abs(dir.x), abs(dir.y));
+    let len = vec2<f32>(1.0 + (stretch - 1.0) * sharp, 1.0 - 0.5 * sharp);
+    let lob = 0.5 - 0.29 * sharp;
+    let clip = 1.0 / lob;
+    var sum = vec4<f32>(0.0);
+    sum = easu_tap(sum, vec2<f32>(0.0, -1.0) - p, dir, len, lob, clip, b);
+    sum = easu_tap(sum, vec2<f32>(1.0, -1.0) - p, dir, len, lob, clip, c);
+    sum = easu_tap(sum, vec2<f32>(-1.0, 1.0) - p, dir, len, lob, clip, i);
+    sum = easu_tap(sum, vec2<f32>(0.0, 1.0) - p, dir, len, lob, clip, j);
+    sum = easu_tap(sum, vec2<f32>(0.0, 0.0) - p, dir, len, lob, clip, f);
+    sum = easu_tap(sum, vec2<f32>(-1.0, 0.0) - p, dir, len, lob, clip, e);
+    sum = easu_tap(sum, vec2<f32>(1.0, 1.0) - p, dir, len, lob, clip, k);
+    sum = easu_tap(sum, vec2<f32>(2.0, 1.0) - p, dir, len, lob, clip, l);
+    sum = easu_tap(sum, vec2<f32>(2.0, 0.0) - p, dir, len, lob, clip, h);
+    sum = easu_tap(sum, vec2<f32>(1.0, 0.0) - p, dir, len, lob, clip, g);
+    sum = easu_tap(sum, vec2<f32>(1.0, 2.0) - p, dir, len, lob, clip, o);
+    sum = easu_tap(sum, vec2<f32>(0.0, 2.0) - p, dir, len, lob, clip, n);
+    let low = min(min(f, g), min(j, k));
+    let high = max(max(f, g), max(j, k));
+    return clamp(sum.xyz / sum.w, low, high);
+}
+
+// Which place of the picture a place of the window shows: without what is cut off at its edges, and half a line lower for the odd half
+fn place(from_: vec2<f32>) -> vec2<f32> {
+    let crop_idx = (blit.options >> 8u) & 7u;
+    let crop = select(select(select(select(0.0, 0.03, crop_idx == 1u), 0.05, crop_idx == 2u), 0.07, crop_idx == 3u), 0.10, crop_idx == 4u);
+    var uv = from_ * (1.0 - 2.0 * crop) + vec2<f32>(crop, crop);
+    if ((blit.blend & 2u) != 0u) { uv.y = uv.y - 0.5 * f32(blit.blend >> 8u) / f32(blit.height); }
+    return uv;
+}
+
+@fragment
+fn fs_easu(in: VertexOut) -> @location(0) vec4<f32> {
+    return vec4<f32>(clamp(easu(place(in.uv)), vec3<f32>(0.0), vec3<f32>(1.0)), 1.0);
+}
+
+@group(0) @binding(2) var enlarged: texture_2d<f32>;
+
+fn enlarged_at(at: vec2<i32>) -> vec3<f32> {
+    return textureLoad(enlarged, clamp(at, vec2<i32>(0), vec2<i32>(textureDimensions(enlarged)) - 1), 0).rgb;
+}
+
+@fragment
+fn fs_rcas(in: VertexOut) -> @location(0) vec4<f32> {
+    let at = vec2<i32>(in.uv * vec2<f32>(textureDimensions(enlarged)));
+    let e = enlarged_at(at);
+    let b = enlarged_at(at + vec2<i32>(0, -1));
+    let d = enlarged_at(at + vec2<i32>(-1, 0));
+    let f = enlarged_at(at + vec2<i32>(1, 0));
+    let h = enlarged_at(at + vec2<i32>(0, 1));
+    let low = min(min(b, d), min(f, h));
+    let high = max(max(b, d), max(f, h));
+    let hit_low = min(low, e) / max(4.0 * high, vec3<f32>(1.0e-5));
+    let hit_high = (1.0 - max(high, e)) / min(4.0 * low - 4.0, vec3<f32>(-1.0e-5));
+    let lobes = max(-hit_low, hit_high);
+    let lobe = max(-0.1875, min(max(lobes.x, max(lobes.y, lobes.z)), 0.0)) * 0.84;
+    return vec4<f32>(clamp((lobe * (b + d + f + h) + e) / (4.0 * lobe + 1.0), vec3<f32>(0.0), vec3<f32>(1.0)), 1.0);
+}
+
 @fragment
 fn fs(in: VertexOut) -> @location(0) vec4<f32> {
     // Optional overscan crop (bits 8..10 of blit.options: 0=off, 1=3%, 2=5%, 3=7%, 4=10%)

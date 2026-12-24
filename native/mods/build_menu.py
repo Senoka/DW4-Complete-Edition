@@ -11,10 +11,10 @@ import os
 import struct
 import sys
 
-BASE = 0x05000000
+BASE = 0x05300000
 WORD_DROP = 0  # how much lower the choices' words stand in their cells
 MAGIC = 0x4D344544  # "DE4M"
-VERSION = 10         # dw4ce_menu.cpp knows it too
+VERSION = 12         # dw4ce_menu.cpp knows it too
 ARCHIVE = 178       # the pictures of the Option menu in LINKDATA
 SELECT_ARCHIVE, SELECT_MODEL = 21, 13  # those of the character select screen; SELECT MODEL among them
 OFFICERS = 0x80     # where in the header the address of SELECT OFFICER is; behind it that of the second page's letters, and their height
@@ -23,13 +23,15 @@ SECTOR = 2048
 LABEL_ROW, CELL_W, CELL_H = 30, 96, 32
 PAGE_W = 256
 # the labels of the page in the order of its rows, two for the game's own Settings page and one for its Sound page, then the words of the choices
-LABELS = ['ORIGINAL GAME', 'VIEW DISTANCE', 'TROOP DISTANCE', 'SOLDIERS', 'RESOLUTION', 'TEXTURE FILTER', 'ASPECT RATIO', 'FIELD OF VIEW', 'CAMERA HEIGHT', 'CPU POWER', 'DEFAULT',
+LABELS = ['ORIGINAL GAME', 'VIEW DISTANCE', 'TROOP DISTANCE', 'SOLDIERS', 'FIELD OF VIEW', 'CAMERA HEIGHT', 'CENTER CAMERA', 'CPU POWER', 'DEFAULT',
           'SOUNDS AT ONCE']  # the last one for the SOUND page
-WORDS = ['OFF', 'ON', '4:3', '16:9']
-SETTINGS = ['ORIGINAL GAME', 'SQUAD SIZE', 'MASS BATTLES', 'TURN LOCK']  # our rows of the SETTINGS page
+WORDS = ['OFF', 'ON']
+SETTINGS = ['ORIGINAL GAME', 'SQUAD SIZE', 'MASS BATTLES', 'TURN LOCK', 'UNIQUE OFFICERS']  # our rows of the SETTINGS page
 SIZES = ['NORMAL', 'LARGE', 'HUGE', 'OFF', 'ON']
-EFFECTS = ['EFFECTS', 'SHADOWS', 'AMBIENT SHADE', 'LIGHTING', 'SURFACES', 'GLOW', 'SUNBEAMS', 'COLORS', 'SMOOTH EDGES', 'RENDERER', 'DEFAULT']  # the second page
-SWITCH = ['OFF', 'ON', 'DIRECTX', 'VULKAN']
+EFFECTS = ['EFFECTS', 'SHADOWS', 'AMBIENT SHADE', 'LIGHTING', 'SURFACES', 'GLOW', 'SUNBEAMS', 'COLORS', 'ANTI-ALIASING', 'DEFAULT']  # the second page
+SWITCH = ['OFF', 'ON']
+SCREEN = ['RESOLUTION', 'UPSCALING', 'TEXTURE FILTER', 'ASPECT RATIO', 'VSYNC', 'RENDERER', 'BUTTONS', 'DEFAULT']  # the third
+SCREEN_WORDS = ['OFF', 'ON', '4:3', '16:9', 'FSR', 'PS2', 'XBOX', 'DIRECTX', 'VULKAN']
 WIDE_WORDS, WIDE_CELL = ('DIRECTX', 'VULKAN'), 124  # drawn narrower, like the game's own BEGINNER
 GAME_WORDS = {'NORMAL': (96, 0), 'OFF': (96, 32), 'ON': (0, 32)}  # their cells in the pictures of the choices
 
@@ -146,7 +148,26 @@ Q_TAIL = '''
 .........8ACDDB8..
 '''
 
+HYPHEN = '\n'.join(['.......'] * 7 + ['9EEEEE9', '9EEEEE9'] + ['.......'] * 6)
 DIGITS = {  # none of the pictures has any in these letters
+    '-': HYPHEN,
+    '2': '''
+....9CEEEB9...
+...CEB9.9CEEC.
+..9EB.....CEEB
+...99.....BEEC
+..........BEEB
+..........CEE9
+.........9EEB.
+........9EEB..
+.......9EEB...
+......9EEB....
+.....9EEB.....
+....9EEB...9A.
+...9EEB....CC.
+..9EEEEEEEEEC.
+..EEEEEEEEEEB.
+''',
     '1': '''
 ...8BC..
 .8CEEC..
@@ -282,6 +303,26 @@ def k_of(stem, v):
     return [a[:-1] + [max(a[-1], b[half])] + b[half + 1:] for a, b in zip(stem, x)]
 
 
+def y_of(stem, v):
+    """A Y from an I and a V: the V at a little more than half its height, and below it the lower part of the I."""
+    rows = [y for y, r in enumerate(v) if max(r) > 0.3]
+    v, stem = v[rows[0]:rows[-1] + 1], stem[rows[0]:rows[-1] + 1]
+    h, w, arms = len(v), len(v[0]), (len(v) * 5 + 4) // 9
+    out = [[0.0] * w for _ in range(h)]
+    for y in range(arms + 1):
+        at = min(y * (h - 1) / arms, h - 1)
+        a, b = v[int(at)], v[min(int(at) + 1, h - 1)]
+        for x in range(w):
+            out[y][x] = max(a[x], b[x]) * 0.7 + min(a[x], b[x]) * 0.3
+    foot = [x for x in range(w) if v[-2][x] > 0.3] or [w // 2]
+    left = round((foot[0] + foot[-1]) / 2 - (len(stem[0]) - 1) / 2)
+    for y in range(arms - 1, h):
+        for x, b in enumerate(stem[y]):
+            if 0 <= left + x < w:
+                out[y][left + x] = max(out[y][left + x], b)
+    return out
+
+
 def outlined(fill, top, height=LABEL_ROW, margin=3):
     """Puts the black outline of the game's lettering around the bright pixels of `fill`."""
     w, h = len(fill[0]) + 2 * margin, height
@@ -322,6 +363,7 @@ def letters(p):
     # K: the stem is the I, the arms are the right half of the X
     stem = [[light(p[SOURCES['I'][0]], x, SOURCES['I'][1] * LABEL_ROW + y, 188.0)[0] for x in range(SOURCES['I'][2], SOURCES['I'][3] + 1)] for y in range(LABEL_ROW)]
     out['K'] = outlined(k_of(stem, [[light(p[i], x, row * LABEL_ROW + y, 188.0)[0] for x in range(x0, x1 + 1)] for y in range(LABEL_ROW)]), 7)
+    out['Y'] = outlined(y_of(stem, [[light(p[i], x, row * LABEL_ROW + y, 188.0)[0] for x in range(x0, x1 + 1)] for y in range(LABEL_ROW)]), 7)
     for c, art in DIGITS.items():
         out[c] = outlined(from_art(art), 7)
     tail = from_art(Q_TAIL)
@@ -480,7 +522,8 @@ def main():
     page, page_h, ends = lettering(p, alphabet, styles, palette, LABELS, WORDS)
     effects, effects_h, more = lettering(p, alphabet, styles, palette, EFFECTS, SWITCH)
     settings, settings_h, rest = lettering(p, alphabet, styles, palette, SETTINGS, SIZES)
-    ends += more + rest
+    screen, screen_h, last = lettering(p, alphabet, styles, palette, SCREEN, SCREEN_WORDS)
+    ends += more + last + rest
 
     # 4. the title of the officers' list on the character select screen
     model = select_model(iso, idx)
@@ -488,25 +531,26 @@ def main():
 
     # the block: header, then the pictures, each at a multiple of 16
     parts = [bytes(listing[i] | listing[i + 1] << 4 for i in range(0, len(listing), 2)), bytes(title), bytes(page),
-             b''.join(struct.pack('<4B', *palette[(k & 0xE7) | ((k & 8) << 1) | ((k & 16) >> 1)]) for k in range(256)), bytes(officer), bytes(effects), bytes(settings)]
-    header, at, blob = [MAGIC, VERSION], 0x100, b''
+             b''.join(struct.pack('<4B', *palette[(k & 0xE7) | ((k & 8) << 1) | ((k & 16) >> 1)]) for k in range(256)), bytes(officer), bytes(effects), bytes(settings), bytes(screen)]
+    header, at, blob = [MAGIC, VERSION], 0x200, b''
     for part in parts:
         header.append(BASE + at + len(blob))
         blob += part + bytes(-len(part) % 16)
-    third, second, officers = header.pop(), header.pop(), header.pop()
+    third, ours, second, officers = header.pop(), header.pop(), header.pop(), header.pop()
     header += [height, page_h, graphics_end]
-    header += [0] * (OFFICERS // 4 - len(header)) + [officers, second, effects_h, third] + ends
-    assert len(header) <= 0xFC // 4
-    header += [0] * (0xFC // 4 - len(header)) + [settings_h]
+    header += [0] * (OFFICERS // 4 - len(header)) + [officers, second, effects_h, ours, settings_h, third, screen_h]
+    header += [0] * (0x100 // 4 - len(header)) + ends
+    assert len(header) <= 0x200 // 4
     with open(out_path, 'wb') as out:
-        out.write(struct.pack('<%dI' % len(header), *header).ljust(0x100, b'\0') + blob)
-    assert 0x100 + len(blob) <= 0x80000, 'the moves of the officers begin at 0x05080000'
-    print('menu: %d KB, %s' % ((0x100 + len(blob)) // 1024, ' '.join('%X' % v for v in header[2:6])))
+        out.write(struct.pack('<%dI' % len(header), *header).ljust(0x200, b'\0') + blob)
+    assert 0x200 + len(blob) <= 0x100000
+    print('menu: %d KB, %s' % ((0x200 + len(blob)) // 1024, ' '.join('%X' % v for v in header[2:6])))
     if preview:
         save(preview, 'list', pic.w, height, listing, pic.palette)
         save(preview, 'title', 240, 624, title, p[47].palette)
         save(preview, 'page', PAGE_W, page_h, page, palette)
         save(preview, 'effects', PAGE_W, effects_h, effects, palette)
+        save(preview, 'screen', PAGE_W, screen_h, screen, palette)
         save(preview, 'settings', PAGE_W, settings_h, settings, palette)
         save(preview, 'officer', model.w, model.h, officer, model.palette)
         save(preview, 'model', model.w, model.h, model.index, model.palette)

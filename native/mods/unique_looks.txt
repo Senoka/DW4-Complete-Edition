@@ -1,0 +1,30 @@
+# UNIQUE OFFICERS, the looks: the most famous officers without a face of their own as figures of Empires' officer editor. The first in this list come first
+# when a battle has more kinds of figures than it can show.
+# name | figure | styles of head, chest, arms and legs, hip (1 to 3) | colour
+# mods/build_unique.py makes host/dw4ce_looks.inc of it.
+Zhang Bao #170 | Strategist | 2 2 1 2 | Yellow
+Zhang Liang | Strategist | 3 1 2 1 | Yellow
+Guan Ping | Hero | 1 2 1 2 | Green
+Hua Xiong | Warrior | 2 3 2 2 | Purple
+Yan Liang | Warrior | 1 2 3 1 | Yellow
+Wen Chou | Warrior | 3 1 1 3 | Yellow
+Lu Su | Strategist | 1 2 2 1 | Red
+Guo Jia | Strategist | 2 3 3 1 | Blue
+Xun Yu | Strategist | 1 1 2 3 | Blue
+Pang De | Warrior | 2 2 1 1 | Blue
+Deng Ai | Warrior | 3 3 2 2 | Blue
+Zhong Hui | Strategist | 3 2 1 3 | Blue
+Cao Pi | Hero | 3 3 2 1 | Blue
+Ling Tong | Hero | 2 1 3 3 | Red
+Xu Sheng | Hero | 1 3 1 1 | Red
+Cheng Pu | Warrior | 1 1 2 2 | Red
+Guan Xing | Hero | 3 1 2 1 | Green
+Zhang Bao #171 | Hero | 2 3 3 2 | Green
+Ma Dai | Hero | 1 1 3 3 | Green
+Zhou Cang | Warrior | 3 2 1 1 | Green
+Ma Su | Strategist | 3 3 2 2 | Green
+Chen Gong | Strategist | 1 3 1 2 | White
+Gao Shun | Hero | 2 2 2 3 | White
+Li Ru | Strategist | 2 1 3 2 | Purple
+Ji Ling | Warrior | 2 1 3 3 | Yellow
+Gongsun Zan | Hero | 3 2 3 2 | White

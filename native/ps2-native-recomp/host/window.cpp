@@ -1459,7 +1459,7 @@ public:
     double period() {
         static const bool off = ps2::os::env("PS2_SCREEN_LOCK") == "0";
         look();
-        return off ? 0.0 : period_ * static_cast<double>(refreshes_);
+        return off || !ps2::vsync() ? 0.0 : period_ * static_cast<double>(refreshes_);
     }
     // How much later (in ticks) the next frame should end, for the pictures to be done well before a refresh
     double shift() {
@@ -1481,7 +1481,7 @@ public:
         off_x_.store(off_x_.load() + (std::sin(turn) - off_x_.load()) * 0.03), off_z_.store(off_z_.load() + (std::cos(turn) - off_z_.load()) * 0.03);
         // which refresh shows it, counted from the last look at the screen's clock
         const std::int64_t next = static_cast<std::int64_t>(vblank_count_.load()) + static_cast<std::int64_t>(std::floor(at)) + 1;
-        const std::int64_t shown = ps2::g_options.screen_paced ? std::max(next, last_ + 1) : next, gap = shown - last_, every = refreshes_;
+        const std::int64_t shown = ps2::g_options.screen_paced && ps2::vsync() ? std::max(next, last_ + 1) : next, gap = shown - last_, every = refreshes_;
         if (last_ && gap <= 0) lost_.fetch_add(1);
         else if (last_ && gap > every && gap < 30) repeated_.fetch_add(static_cast<std::uint64_t>(gap - every));
         pictures_.fetch_add(1);

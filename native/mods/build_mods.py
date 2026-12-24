@@ -27,7 +27,7 @@ FLAG_SIZE, FLAG_LINES, FLAG_HEADS = VARS + 0x40, VARS + 0x42, VARS + 0x44
 SIZES = VARS + 0x60
 (TABLES, DRAWN, DRAWN_A, DRAWN_B, MODELS, LAST_MODEL, PEOPLE, CHARACTERS, LIST, LIST_COUNT, LIST_SIZE, LIST_SHIFT, LIGHTS, FRAME_DOWN, FRAME_UP,
  FRAME_1, FRAME_2, TABLE_AT, MEMBERS_AT, NODES_AT, SLOTS, SLOTS_END, BARS, BARS_2, LAST_MODEL_AT, DRAWN_B_AT) = (SIZES + 4 * i for i in range(26))
-MENU = 0x05000000  # the block of build_menu.py
+MENU = 0x05300000  # the block of build_menu.py
 POOL = 0x04000000  # the battle's own memory (below), 1 MB before anything else uses these addresses
 
 RT = {'at': 1, 'v0': 2, 'v1': 3, 'a0': 4, 'a1': 5, 's0': 16}

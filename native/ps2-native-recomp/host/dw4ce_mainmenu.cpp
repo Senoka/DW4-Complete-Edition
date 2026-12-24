@@ -240,6 +240,7 @@ std::uint32_t logos(Cpu &c) {
 // 0x1F5140, before the menu asks whether the original is loaded
 std::uint32_t original_loaded(Cpu &c) {
     edited::main_menu(c);
+    unique::now();
     if (complete_edition() && !as_before()) st32(kOriginalLoaded, 1);
     return 0;
 }

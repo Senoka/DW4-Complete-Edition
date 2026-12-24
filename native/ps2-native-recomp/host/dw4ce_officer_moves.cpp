@@ -118,8 +118,9 @@ bool for_others_only(std::uint32_t style) { return style == 46 || style == 50 ||
 
 }  // namespace
 
-std::uint32_t moves_wanted(Cpu &) {  // 0x1CBC80: the styles this battle needs are about to be put together
+std::uint32_t moves_wanted(Cpu &c) {  // 0x1CBC80: the styles this battle needs are about to be put together
     figures::battle();
+    unique::battle(c);
     const bool wanted = officer_plays(0) || officer_plays(1);
     for (const Row &row : moves().rows)
         for (std::uint32_t k = 0; k < kStyleSize; ++k) st8(kStyles + row.style * kStyleSize + k, wanted ? row.is[k] : row.was[k]);
@@ -223,6 +224,12 @@ std::uint32_t g_line = 0;  // which line the message that is being shown has
 
 }  // namespace
 
+bool speaks_as_officer(std::uint32_t player) {
+    if (officer_plays(player)) return true;
+    const std::uint32_t at = player_at(player), number = ld8(at + kPlayerNumber);
+    return (ld32(kPlayersHere) >> player & 1) && number >= 42 && number < 46 && ld8(record_at(ld16(at + kPlayerInBattle)) + kRecordVoice) - kFirstVoice < 6;
+}
+
 bool own_cries(std::uint32_t voice) { return voice - kFirstVoice < voices().voices; }
 bool cries_loaded(std::uint32_t voice) { return own_cries(voice) && (ld32(kCriesLoaded) >> (voice - kFirstVoice) & 1); }
 
@@ -258,7 +265,7 @@ int commander(std::uint32_t player) {
 }
 
 bool speak(Cpu &c, std::uint32_t player, std::uint32_t line) {
-    if (!officer_plays(player) || line >= voices().each || ld32(kStoryOnly)) return false;
+    if (!speaks_as_officer(player) || line >= voices().each || ld32(kStoryOnly)) return false;
     const int who = commander(player);
     if (who < 0) return std::fprintf(stderr, "[officers] player %u is no commander here\n", player + 1), false;
     std::uint32_t at = ld32(kNextEvent) & 31, free = 32;
@@ -337,12 +344,12 @@ void battle_goes_on(Cpu &c) {
         p = *end == ',' ? end + 1 : "";
     }
 
-    if ((!officer_plays(0) && !officer_plays(1)) || !voices().each) return;
+    if ((!speaks_as_officer(0) && !speaks_as_officer(1)) || !voices().each) return;
     const std::uint32_t now = ld32(kMoves) + 1;  // the updates of this battle, 60 a second
     st32(kMoves, now);
 
     // Both may be officers: what concerns the army is said by the first of them, what concerns a man by himself
-    const std::uint32_t first = officer_plays(0) ? 0 : 1;
+    const std::uint32_t first = speaks_as_officer(0) ? 0 : 1;
     const auto say = [&](std::uint32_t player, std::uint32_t line) {
         if (!speak(c, player, line)) return false;
         st32(kLastSaid, now);
@@ -360,7 +367,7 @@ void battle_goes_on(Cpu &c) {
 
     const bool quiet = now - ld32(kLastSaid) >= 20 * 60;
     for (std::uint32_t player = 0; player < 2; ++player) {
-        if (!officer_plays(player)) continue;
+        if (!speaks_as_officer(player)) continue;
         const int life = static_cast<std::int16_t>(ld16(person(player) + kLife)), full = static_cast<std::int16_t>(ld16(person(player) + kFullLife)) * 16;
         if (life <= 0 || full <= 0 || now < 120) continue;
         const std::uint32_t bits = 1 + player * 3;
@@ -398,7 +405,7 @@ std::uint32_t event_next(Cpu &c) {  // 0x19D0C0: a0 its place in the ring
     };
     bool said = false;
     for (std::uint32_t player = 0; player < 2 && !said; ++player) {
-        if (!officer_plays(player)) continue;
+        if (!speaks_as_officer(player)) continue;
         const std::uint32_t side = ld8(player_at(player) + kPlayerSide) & 1, voice = ld8(record_at(ld16(player_at(player) + kPlayerRecord)) + kRecordVoice);
         const std::uint32_t who = static_cast<std::uint32_t>(commander(player));
         said = true;

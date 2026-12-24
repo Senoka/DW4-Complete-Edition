@@ -39,7 +39,7 @@ constexpr std::uint32_t kSlots = 0x464578, kSlot = 64, kFigure = 0x3D;
 constexpr std::uint32_t kPlayers = 0x46E4D0, kPlayerSize = 482, kPlayerInBattle = 0x198, kPlayerNumber = 0x19A, kPlayersHere = 0x3626CC;
 constexpr std::uint32_t kRecords = 0x362678, kRecordCount = 0x36267C, kRecordSize = 24, kRecordBody = 4;
 
-constexpr std::uint32_t kVoice = 0x3E, kRecordVoice = 3, kMan = 42, kToneSectors = 0xF40000, kFirstLine = 9200;
+constexpr std::uint32_t kVoice = 0x3E, kRecordVoice = 3, kMan = 42, kFirstOfficerVoice = 44, kToneSectors = 0xF40000, kFirstLine = 9200;
 constexpr std::uint32_t kTones = 0x5120000, kTexts = kTones + 0x100, kTextRoom = 0x2000;  // which of the four voices 42 and 43 are in this battle (0: themselves), and their lines
 constexpr std::uint32_t kVoicesHere = 0x4DD870, kLists[3] = {0x4FE350, 0x4FE310, 0x4FE2D0};  // the voices in this battle, and for each of them a list of lines, in three kinds
 
@@ -178,7 +178,13 @@ void battle() {
         if (figure < 0) continue;
         // his voice: fiery is the man's (42), active the woman's (43), the others are ours, in the place of one of those
         static constexpr std::uint8_t kPlace[8] = {0, 0, 0, 1, 1, 1, 0, 0}, kTone[8] = {0, 1, 2, 0, 3, 4, 0, 0};
-        const std::uint32_t v = ld8(kSlots + i * kSlot + kVoice) & 7, tone = tones().each ? kTone[v] : 0;
+        const std::uint32_t v = ld8(kSlots + i * kSlot + kVoice) & 15;
+        if (v >= 6) {  // or one of the six of all the officers, who speak with it as they do (dw4ce_officer_moves.cpp)
+            st8(ld32(kRecords) + record * kRecordSize + kRecordVoice, static_cast<std::uint8_t>(kFirstOfficerVoice + std::min(v - 6, 5u)));
+            std::fprintf(stderr, "[figures] player %u is figure %d of Empires, as body %u, with the officers' voice %u\n", player + 1, figure, kFirstBody + body, v - 5);
+            continue;
+        }
+        const std::uint32_t tone = tones().each ? kTone[v] : 0;
         std::uint32_t voice = kPlace[v];
         if (speaks[voice] && ld32(kTones + voice * 4) != tone) voice ^= 1;
         speaks[voice] = true, st32(kTones + voice * 4, tone);

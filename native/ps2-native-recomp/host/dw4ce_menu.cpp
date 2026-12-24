@@ -11,7 +11,7 @@
 // ORIGINAL GAME is one switch that stands on two pages. While it is on settings() are the original game's numbers and the rows that would change them
 // are grey; what the player had set stays in chosen() and in the file, and counts again when it is switched off.
 //
-// GRAPHICS has two pages: the picture and the battle, and the effects. L1 and R1 turn over, and so do up and down at the ends.
+// GRAPHICS has three pages: the battle, the effects, and the screen. L1 and R1 turn over, and so do up and down at the ends.
 //
 // What the rows mean and say (namespace graphics) is the same in Empires, whose page is in dw4ce_empires_menu.cpp.
 
@@ -30,6 +30,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <iterator>
+#include <numeric>
 #include <string>
 #include <vector>
 
@@ -63,7 +64,7 @@ int troop_steps() { return static_cast<int>(std::size(kTroops)); }
 int fov_steps() { return (kFovMost - kFov) / kFovStep + 1; }
 int fov_step() { return (settings().fov - kFov) / kFovStep; }
 bool wide() { return widescreen_wanted() && !settings_held(); }
-bool off(int row) { return settings_held() && row != original_game && row != resolution && row != renderer; }
+bool off(int row) { return settings_held() && row != original_game && (page_of(row) != 2 || row >= kAllRows || row == texture_filter || row == aspect || row == buttons); }  // how the picture gets to the screen is not the game's
 int squad_step() { return settings().squad <= 0 ? 0 : settings().squad < 20 ? 1 : 2; }
 int scale() { return static_cast<int>(video_scale()); }
 
@@ -82,7 +83,7 @@ int *effect(Settings &s, int row) {
     }
 }
 // EFFECTS sets all of them: off, low, medium, high. In the order of the rows
-constexpr int kSets[kLevels + 1][fx_edges - fx_shadows + 1] = {{0, 0, 0, 0, 0, 0, 0, 0}, {1, 1, 1, 1, 1, 0, 1, 1}, {2, 2, 2, 2, 1, 1, 1, 1}, {3, 3, 2, 2, 1, 1, 1, 1}};
+constexpr int kSets[kLevels + 1][fx_edges - fx_shadows + 1] = {{0, 0, 0, 0, 0, 0, 0, 0}, {1, 1, 1, 1, 1, 0, 1, 1}, {2, 2, 2, 2, 1, 1, 1, 2}, {3, 3, 2, 2, 1, 1, 1, 3}};
 int set_of(Settings s) {  // -1: a mix of one's own
     for (int k = 0; k <= kLevels; ++k) {
         bool same = true;
@@ -95,7 +96,13 @@ void put_set(Settings &s, int k) {
     for (int r = fx_shadows; r <= fx_edges; ++r) *effect(s, r) = kSets[k][r - fx_shadows];
 }
 }
-bool fx_switch(int row) { return row == fx_sunbeams || row == fx_edges; }
+// SMOOTH EDGES of 1.2 was on: the step of ANTI-ALIASING that leaves EFFECTS where it stood, or the one that looks the same
+int smooth_edges_were(Settings s) {
+    for (int k = 1; k <= kLevels; ++k)
+        if (s.edges = kSets[k][fx_edges - fx_shadows]; set_of(s) == k) return s.edges;
+    return 2;
+}
+bool fx_switch(int row) { return row == fx_sunbeams; }
 int fx_level(int row) {
     Settings s = settings();
     if (row != effects) return *effect(s, row);
@@ -131,14 +138,18 @@ void save() {
     }
     std::fprintf(f, "# What the GRAPHICS page of the Option menu holds. The game writes this file when a page is left; the resolution and 16:9 are in keys.ini.\n"
                     "# 1: the game as it came on the disc. The other numbers then wait until this is 0 again.\noriginal_game = %d\n"
-                    "view_distance = %d\ntroop_distance = %d\nsoldiers = %d\nfield_of_view = %d\n# How far the camera behind the player is raised, 0 to 3.\ncamera_height = %d\ncpu_power = %d\n"
+                    "view_distance = %d\ntroop_distance = %d\nsoldiers = %d\nfield_of_view = %d\n# How far the camera behind the player is raised, 0 to 3.\ncamera_height = %d\n# 1: guarding (L1) brings the camera behind the player also while running.\ncenter_camera = %d\ncpu_power = %d\n"
                     "# How textures are read: 0 as in the original, 1 trilinear, 2, 4, 8 or 16 for anisotropic filtering.\ntexture_filter = %u\n"
                     "# From the SETTINGS page: people in a squad (0: 4 to 6 as in the original), and whether every squad joins the fight at once.\nsquad_size = %d\nmass_battles = %d\n"
                     "# 0: the stick turns you while you attack, as in Empires. 1: attacks turn to the enemy, as in the original Xtreme Legends.\nturn_lock = %d\n"
+                    "# 1: the better known officers have weapons and moves that suit them. 0: plain ones, as in the original.\nunique_officers = %d\n"
                     "# From the SOUND page: how many times the original's sounds may play at once.\nsounds_at_once = %d\n"
-                    "# The second GRAPHICS page, 0 is as in the original: 0 to 3, the last two 0 or 1.\nshadows = %d\nambient_shade = %d\nlighting = %d\nsurfaces = %d\nglow = %d\ncolors = %d\nsunbeams = %d\nsmooth_edges = %d\n"
-                    "# What draws, from the next start on: 0 Direct3D 12, 1 Vulkan. When it cannot start the other one does.\nvulkan = %d\n",
-                 s.original ? 1 : 0, s.level_view, s.troop_view, s.troops, s.fov, s.height, s.power, filter_places(s.filter), s.squad, s.crowded ? 1 : 0, s.turn_lock ? 1 : 0, s.sounds, s.shadows, s.shade, s.light, s.surfaces, s.glow, s.colors, s.sunbeams, s.edges, s.vulkan ? 1 : 0);
+                    "# The second GRAPHICS page, 0 is as in the original: 0 to 3, sunbeams 0 or 1.\nshadows = %d\nambient_shade = %d\nlighting = %d\nsurfaces = %d\nglow = %d\ncolors = %d\nsunbeams = %d\nanti_aliasing = %d\n"
+                    "# What draws, from the next start on: 0 Direct3D 12, 1 Vulkan. When it cannot start the other one does.\nvulkan = %d\n"
+                    "# 1: every picture waits for the screen, even and without tearing. 0: it is shown at once.\nvsync = %d\n"
+                    "# How a picture smaller than the screen is enlarged: 0 plainly, 1 with AMD FSR.\nupscaling = %d\n"
+                    "# 1: the games show the buttons of an Xbox controller.\nxbox_buttons = %d\n",
+                 s.original ? 1 : 0, s.level_view, s.troop_view, s.troops, s.fov, s.height, s.center ? 1 : 0, s.power, filter_places(s.filter), s.squad, s.crowded ? 1 : 0, s.turn_lock ? 1 : 0, s.unique ? 1 : 0, s.sounds, s.shadows, s.shade, s.light, s.surfaces, s.glow, s.colors, s.sunbeams, s.edges, s.vulkan ? 1 : 0, s.vsync ? 1 : 0, s.upscaling, s.xbox ? 1 : 0);
     std::fclose(f);
 }
 
@@ -147,7 +158,7 @@ static std::string times(int n) { return n <= 1 ? std::string("As far as in the 
 static std::string about(int row);
 std::string description(int row) {
     if (!off(row)) return about(row);
-    return row == defaults || row == fx_defaults ? std::string("ORIGINAL GAME is on.\nYour own settings are kept.") : about(row).substr(0, about(row).find('\n')) + "\nOff while ORIGINAL GAME is on.";
+    return resets(row) ? std::string("ORIGINAL GAME is on.\nYour own settings are kept.") : about(row).substr(0, about(row).find('\n')) + "\nOff while ORIGINAL GAME is on.";
 }
 static std::string about(int row) {
     const Settings &s = settings();
@@ -164,12 +175,15 @@ static std::string about(int row) {
     case fx_glow: return "Fire and bright things glow." + level("Low.", "Medium.", "High.");
     case fx_sunbeams: return std::string("Sunlight in the air.\n") + (s.sunbeams ? "On." : "Off, as in the original.");
     case fx_colors: return "The colors of the picture." + level("Natural.", "Vivid.", "Like a film.");
-    case fx_edges: return std::string("No more jagged edges.\n") + (s.edges ? "On." : "Off, as in the original.");
+    case fx_edges: return "No more jagged edges." + level("Low.", "Medium: exact outlines too.", "High: finest.");
+    case vsync: return s.vsync ? "Pictures wait for your screen.\nEven and without tearing." : "Pictures are shown at once.\nFaster controls, but it may tear.";
     case renderer: {
         const auto called = [](bool vulkan) { return std::string(vulkan ? "Vulkan" : "Direct3D 12"); };
         const bool runs = graphics_api() == 1;
         return s.vulkan == runs ? called(runs) + " draws the game.\nIf it runs badly: try " + (runs ? "DirectX." : "Vulkan.") : called(s.vulkan) + ", from the next start.\nNow it is still " + called(runs) + ".";
     }
+    case upscaling: return "Enlarging a smaller picture.\n" + std::string(s.upscaling <= 0 ? "The plain way." : "AMD FSR: sharper edges.");
+    case buttons: return "The buttons the game shows.\n" + std::string(s.xbox ? "Those of an Xbox controller." : "As in the original.");
     case fx_defaults: return "All effects off, as in the original.";
     case original_game: return chosen().original ? "The game as it was.\nYour own settings are kept." : "Plays the game as it was,\nwithout the new settings.";
     case level_view: return "How far you can see.\n" + times(s.level_view);
@@ -177,12 +191,14 @@ static std::string about(int row) {
     case soldiers: return "Soldiers on screen at once.\n" + (s.troops <= 24 ? std::string("Up to 24, the original number.") : "Up to " + std::to_string(s.troops) + ", originally 24.");
     case squad_size: return "Soldiers in each squad.\n" + (s.squad <= 0 ? std::string("4 to 6, as in the original.") : std::to_string(s.squad) + ", originally 4 to 6.");
     case mass_battles: return off(row) ? "All squads fight at once." : s.crowded ? "Every squad joins the fight at once." : "Squads wait behind the front line, as in the original.";
+    case unique_officers: return s.unique ? "Well known officers fight with\nweapons that suit them." : "Officers fight with plain\nweapons, as in the original.";
     case turn_lock: return s.turn_lock ? "Attacks turn to the enemy,\nas in the original." : "Attacks go where you steer,\nas in Empires.";
     case resolution: return "Sharpness of the picture.\n" + (scale() <= 1 ? std::string("As in the original.") : std::to_string(scale()) + " times the original.");
     case texture_filter: return "Clear ground in the distance.\n" + (s.filter <= 0 ? std::string("As in the original.") : s.filter == 1 ? "Trilinear: smooth." : "Anisotropic, " + std::to_string(filter_places(s.filter)) + "x.");
     case aspect: return wide() ? "Shape of the picture.\nWide: you see more at the sides." : "Shape of the picture.\nAs in the original.";
     case field_of_view: return "How wide the view is in battle.\n" + (s.fov <= kFov ? std::string("45 degrees, as in the original.") : std::to_string(s.fov) + " degrees, originally 45.");
     case camera_height: return "How high the camera is in battle.\n" + (s.height <= 0 ? std::string("As in the original.") : s.height == 1 ? "A little higher." : s.height == 2 ? "Higher." : "Highest.");
+    case center_camera: return std::string(s.xbox ? "LB" : "L1") + " brings the camera behind you.\n" + (s.center ? "Always." : "Not while you run, as in the original.");
     case cpu_power: return "How much of your PC is used.\n" + (s.power <= 1 ? std::string("As in the original.") : std::to_string(s.power) + " times the original.");
     default: return "Sets this page as in the original game.";
     }
@@ -202,13 +218,18 @@ bool change(int row, int step) {
     case squad_size: s.squad = kSquads[(squad_step() + step + 3) % 3]; break;
     case mass_battles: s.crowded = !s.crowded; break;
     case turn_lock: s.turn_lock = !s.turn_lock; break;
+    case unique_officers: s.unique = !s.unique; break;
     case resolution: set_video_scale(static_cast<std::uint32_t>(std::clamp(scale() + step, 1, 4))); break;
     case texture_filter: s.filter = std::clamp(s.filter + step, 0, kFilters); break;
     case aspect: set_widescreen(!wide()); break;
     case field_of_view: s.fov = std::clamp(s.fov + step * kFovStep, kFov, kFovMost); break;
     case camera_height: s.height = std::clamp(s.height + step, 0, kHeights); break;
+    case center_camera: s.center = !s.center; break;
     case cpu_power: s.power = std::clamp(s.power + step, 1, 4); break;
     case renderer: s.vulkan = !s.vulkan; break;
+    case vsync: s.vsync = !s.vsync, set_vsync(s.vsync); break;
+    case upscaling: s.upscaling = s.upscaling ? 0 : 1, set_upscaling(s.upscaling); break;
+    case buttons: s.xbox = !s.xbox; break;
     case sounds_at_once: s.sounds = std::clamp(s.sounds + step, 1, kMostSounds); break;
     case effects: put_set(s, std::clamp(set_of(s) < 0 && step > 0 ? fx_level(row) : fx_level(row) + step, 0, kLevels)); break;
     case fx_shadows: case fx_shade: case fx_light: case fx_surfaces: case fx_glow: case fx_sunbeams: case fx_colors: case fx_edges: {
@@ -223,22 +244,24 @@ bool change(int row, int step) {
     return before != s || before_scale != scale() || was_wide != wide();
 }
 
-bool set_defaults() {
-    if (off(defaults)) return false;
+bool set_defaults(int row) {
+    if (off(row)) return false;
     Settings &s = chosen();
     const Settings first;
-    s.level_view = first.level_view, s.troop_view = first.troop_view, s.troops = first.troops, s.power = heavier(s) ? kMorePower : first.power, s.fov = first.fov, s.height = first.height, s.filter = first.filter;
-    set_video_scale(1);
-    set_widescreen(false);
-    return true;
-}
-bool set_effects_off() {
-    if (off(fx_defaults)) return false;
-    put_set(chosen(), 0);
+    switch (page_of(row)) {
+    case 0:
+        s.level_view = first.level_view, s.troop_view = first.troop_view, s.troops = first.troops, s.power = heavier(s) ? kMorePower : first.power, s.fov = first.fov, s.height = first.height, s.center = first.center;
+        break;
+    case 1: put_set(s, 0); break;
+    default:
+        s.filter = first.filter, s.upscaling = first.upscaling, s.vsync = first.vsync, s.xbox = first.xbox;  // what draws stays: it may be the only one that works
+        set_video_scale(1), set_vsync(s.vsync), set_upscaling(s.upscaling);
+        if (!settings_held()) set_widescreen(false);
+    }
     return true;
 }
 void set_battle_defaults() {
-    if (!settings_held()) chosen().squad = Settings{}.squad, chosen().crowded = Settings{}.crowded, chosen().turn_lock = Settings{}.turn_lock;
+    if (!settings_held()) chosen().squad = Settings{}.squad, chosen().crowded = Settings{}.crowded, chosen().turn_lock = Settings{}.turn_lock, chosen().unique = Settings{}.unique;
 }
 void set_sound_defaults() {
     if (!settings_held()) chosen().sounds = Settings{}.sounds;
@@ -249,12 +272,13 @@ void set_sound_defaults() {
 namespace {
 
 // ---------------------------------------------------------------- what is where
-constexpr std::uint32_t kMenu = 0x05000000, kMenuRoom = 0x80000, kMagic = 0x4D344544;  // build_menu.py's block, the moves of the officers behind it; its header:
+constexpr std::uint32_t kMenu = 0x05300000, kMenuRoom = 0x100000, kOldMenu = 0x05000000, kMagic = 0x4D344544;  // build_menu.py's block, the moves of the officers behind it; its header:
 constexpr std::uint32_t kListPixels = kMenu + 0x08, kTitlePixels = kMenu + 0x0C, kPagePixels = kMenu + 0x10, kPageClut = kMenu + 0x14;
-constexpr std::uint32_t kListHeight = kMenu + 0x18, kPageHeight = kMenu + 0x1C, kListEnd = kMenu + 0x20, kEnds = kMenu + 0x90;
+constexpr std::uint32_t kListHeight = kMenu + 0x18, kPageHeight = kMenu + 0x1C, kListEnd = kMenu + 0x20, kEnds = kMenu + 0x100;
 constexpr std::uint32_t kEffectsPixels = kMenu + 0x84, kEffectsHeight = kMenu + 0x88;  // the second page: its ten labels, OFF and ON
-constexpr std::uint32_t kSettingsPixels = kMenu + 0x8C, kSettingsHeight = kMenu + 0xFC;  // our rows of the Settings page, and the words of their choices
+constexpr std::uint32_t kSettingsPixels = kMenu + 0x8C, kSettingsHeight = kMenu + 0x90;  // our rows of the Settings page, and the words of their choices
 
+constexpr std::uint32_t kScreenPixels = kMenu + 0x94, kScreenHeight = kMenu + 0x98;      // the third page
 constexpr std::uint32_t kOpen = 0x05F00000, kRows = 0x05F00004, kRow = 0x05F00008;  // which page is open; rows of the list; row of the page
 constexpr std::uint32_t kGraphicsPage = 1, kSettingsPage = 2;
 constexpr std::uint32_t kUploads = 0x05F10000, kPackets = 0x05F20000, kPacketRoom = 0x8000;
@@ -266,32 +290,33 @@ constexpr std::uint32_t kPressed = 0x362D18, kRepeated = 0x362D1C;  // buttons o
 
 constexpr std::uint32_t kState = 11, kScreenAdjust = 3;  // our state number in the menu, and the one our row stands below
 constexpr int kLabelRow = 30, kCell = 96, kWideCell = 124, kCellRow = 32, kPageTbp = 0x2580;
-enum Word { normal, large, huge, no, yes, narrow_picture, wide_picture };  // the words of the choices
+enum Word { normal, large, huge, no, yes, narrow_picture, wide_picture, fsr, ps2_buttons, xbox_buttons, directx };  // the words of the choices
 
 using namespace graphics;
 using namespace draw;
 
 // where a row of the pages stands: the last one apart
 constexpr int label_y(int row) { return resets(row) ? 360 : 86 + (row - first_of(page_of(row))) * 24; }
-// The lettering is in three pictures: of the first GRAPHICS page (with SOUNDS AT ONCE as its last label), of the second, and of our rows on the Settings page
-enum Letters { first_page, second_page, settings_rows };
-constexpr int kLabels[] = {effects + 1, squad_size - effects, sounds_at_once - squad_size + 1};
+// The lettering is in four pictures: of the first GRAPHICS page (with SOUNDS AT ONCE as its last label), of the other two, and of our rows on the Settings page
+enum Letters { first_page, second_page, third_page, settings_rows };
+constexpr int kLabels[] = {effects + 1, rows_of(1), rows_of(2), sounds_at_once - squad_size + 1};
+Letters sheet_of(int row) { return row == sounds_at_once ? first_page : row >= squad_size ? settings_rows : static_cast<Letters>(page_of(row)); }
 int label_of(int row) { return row == sounds_at_once ? effects : row >= squad_size ? row - squad_size + 1 : row - first_of(page_of(row)); }    // its place in its picture (ORIGINAL GAME is the first in two)
-std::uint32_t end_of(int row) { return ld32(kEnds + static_cast<std::uint32_t>(label_of(row) + (row == sounds_at_once || row < effects ? 0 : row < squad_size ? kLabels[0] : kLabels[0] + kLabels[1])) * 4); }  // and its width
+std::uint32_t end_of(int row) { return ld32(kEnds + static_cast<std::uint32_t>(label_of(row) + std::accumulate(kLabels, kLabels + sheet_of(row), 0)) * 4); }  // and its width
 
 // The Settings page: the game's rows are DIFFICULTY, EVENTS and DEFAULT, ours the three before the last
-enum SettingsRow { difficulty, events, our_original_game, our_squad_size, our_mass_battles, our_turn_lock, settings_default };
-constexpr int kSettingsRows = 7, kSettingsY[kSettingsRows] = {88, 158, 193, 228, 263, 298, 333}, kChoiceX[3] = {285, 370, 455}, kSquadX[3] = {285, 377, 464};
-constexpr std::uint32_t kSettingsRow = 0xB320, kSettingsLabels = 0x630DB8, kSettingsLines = 0x630DC8, kDefaultPlace = 252 + 105, kChoices = 0x630D90;
-bool ours(std::uint32_t row) { return row >= our_original_game && row <= our_turn_lock; }
-int setting_of(std::uint32_t row) { return row == our_original_game ? original_game : row == our_squad_size ? squad_size : row == our_mass_battles ? mass_battles : turn_lock; }
+enum SettingsRow { difficulty, events, our_original_game, our_squad_size, our_mass_battles, our_turn_lock, our_unique, settings_default };
+constexpr int kSettingsRows = 8, kSettingsY[kSettingsRows] = {88, 158, 189, 220, 251, 282, 313, 344}, kChoiceX[3] = {285, 370, 455}, kSquadX[3] = {285, 377, 464};
+constexpr std::uint32_t kSettingsRow = 0xB320, kSettingsLabels = 0x630DB8, kSettingsLines = 0x630DC8, kDefaultPlace = 252 + 116, kChoices = 0x630D90;
+bool ours(std::uint32_t row) { return row >= our_original_game && row <= our_unique; }
+int setting_of(std::uint32_t row) { return row == our_original_game ? original_game : row == our_squad_size ? squad_size : row == our_mass_battles ? mass_battles : row == our_turn_lock ? turn_lock : unique_officers; }
 std::uint32_t grey(int row, std::uint32_t alpha) { return off(row) ? alpha * 3 / 10 : alpha; }
 
 // A state saved by an older build brings that build's lettering along, which has other rows: the file's is put back
 void renew_lettering() {
-    constexpr std::uint32_t kVersion = 10;  // build_menu.py's
+    constexpr std::uint32_t kVersion = 12;  // build_menu.py's
     static bool tried = false;
-    if (tried || ld32(kMenu) != kMagic || ld32(kMenu + 4) == kVersion) return;
+    if (tried || (ld32(kMenu) != kMagic && ld32(kOldMenu) != kMagic) || ld32(kMenu + 4) == kVersion) return;  // (it lay elsewhere up to version 1.2)
     std::FILE *f = os::open(g_options.game_dir + "/menu.bin", "rb");
     std::vector<std::uint8_t> data(kMenuRoom);
     const std::size_t n = f ? std::fread(data.data(), 1, data.size(), f) : 0;
@@ -304,7 +329,6 @@ void renew_lettering() {
         std::fprintf(stderr, "[graphics] no menu.bin of version %u in %s\n", kVersion, g_options.game_dir.c_str());
         return;
     }
-    for (std::uint32_t i = 0; i < 12; i += 4) st32(kOpen + i, ld32(kMenu + 0x4F000 + i));  // where it had what is open, which the new lettering lies over
     for (std::size_t i = 0; i < data.size(); i += 4) {
         std::uint32_t v;
         std::memcpy(&v, data.data() + i, 4);
@@ -358,6 +382,7 @@ void panel(Packet &p, Box b, std::uint32_t alpha) {
 // The lettering, and the texture it is then
 std::uint64_t send_letters(Letters which = first_page) {
     if (which == settings_rows) upload(own_upload(4, 47, ld32(kSettingsPixels), 256, ld32(kSettingsHeight), true, ld32(kPageClut), kPageTbp));
+    else if (which == third_page) upload(own_upload(5, 47, ld32(kScreenPixels), 256, ld32(kScreenHeight), true, ld32(kPageClut), kPageTbp));
     else if (which == second_page) upload(own_upload(3, 47, ld32(kEffectsPixels), 256, ld32(kEffectsHeight), true, ld32(kPageClut), kPageTbp));
     else upload(own_upload(0, 47, ld32(kPagePixels), 256, ld32(kPageHeight), true, ld32(kPageClut), kPageTbp));
     return (tex0_of(47) & ~0x3FFFull) | kPageTbp;
@@ -379,8 +404,9 @@ void on_or_off(Packet &p, std::uint64_t letters, int y, bool is_on, std::uint32_
     word(p, letters, kChoiceX[0], y, yes, is_on, alpha, sheet), word(p, letters, kChoiceX[1], y, no, !is_on, alpha, sheet);
 }
 void said(Packet &p, int row, std::uint32_t alpha) {
-    panel(p, {299, 332, 314, 54}, alpha);
-    text(p, description(row), 309, 338, 298, alpha);
+    const int y = row >= squad_size || (row == original_game && !page()) ? 344 : 332;  // on the Settings page below its last row
+    panel(p, {299, y, 314, 54}, alpha);
+    text(p, description(row), 309, y + 6, 298, alpha);
 }
 
 void draw_page() {
@@ -388,19 +414,25 @@ void draw_page() {
     const std::uint32_t lines = w + 0x9900 + buffer * 0x910 + 0x1C0;  // the line under the first row of the Settings page (label at 88)
     const Settings &s = settings();
 
-    const bool second = page_of(static_cast<int>(row)) != 0;
-    const int first = first_of(second), end = first + rows_of(second);
-    const std::uint64_t letters = send_letters(second ? second_page : first_page);
+    const int which = page_of(static_cast<int>(row)), first = first_of(which), end = first + rows_of(which);
+    const Letters sheet = static_cast<Letters>(which);
+    const std::uint64_t letters = send_letters(sheet);
     Packet a(kPackets + buffer * kPacketRoom);
     for (int i = first; i < end; ++i) sprite(a, letters, {0, label_of(i) * kLabelRow, 256, kLabelRow}, {74, label_y(i), 256, kLabelRow}, grey(i, alpha));
     for (int i = first; i < end; ++i) underline(a, lines, 88, label_y(i), alpha);
-    if (second) {
-        for (const int r : {fx_sunbeams, fx_edges}) on_or_off(a, letters, label_y(r), fx_level(r) != 0, grey(r, alpha), second_page);
-        for (const int vulkan : {0, 1})  // the third and the fourth word of that picture, in wider cells
-            sprite(a, letters, {s.vulkan == (vulkan != 0) ? kWideCell : 0, kLabels[second_page] * kLabelRow + (2 + vulkan) * kCellRow, kWideCell, kCellRow - 4}, {kChoiceX[vulkan] - (vulkan ? -4 : 4), label_y(renderer), kCell, kCellRow - 4}, alpha);
+    const auto choice = [&](int r, int place, Word w, bool chosen) { word(a, letters, kChoiceX[place], label_y(r), w, chosen, grey(r, alpha), sheet); };
+    if (which == 1) {
+        on_or_off(a, letters, label_y(fx_sunbeams), fx_level(fx_sunbeams) != 0, grey(fx_sunbeams, alpha), sheet);
+    } else if (which == 2) {
+        choice(upscaling, 0, no, !s.upscaling), choice(upscaling, 1, fsr, s.upscaling == 1);
+        choice(aspect, 0, narrow_picture, !wide()), choice(aspect, 1, wide_picture, wide());
+        on_or_off(a, letters, label_y(vsync), s.vsync, alpha, sheet);
+        choice(buttons, 0, ps2_buttons, !s.xbox), choice(buttons, 1, xbox_buttons, s.xbox);
+        for (const int vulkan : {0, 1})  // the last two words of that picture, in wider cells
+            sprite(a, letters, {s.vulkan == (vulkan != 0) ? kWideCell : 0, kLabels[third_page] * kLabelRow + (directx - no + vulkan) * kCellRow, kWideCell, kCellRow - 4}, {kChoiceX[vulkan] - (vulkan ? -4 : 4), label_y(renderer), kCell, kCellRow - 4}, alpha);
     } else {
         on_or_off(a, letters, label_y(original_game), chosen().original, alpha);
-        word(a, letters, kChoiceX[0], label_y(aspect), narrow_picture, !wide(), grey(aspect, alpha)), word(a, letters, kChoiceX[1], label_y(aspect), wide_picture, wide(), grey(aspect, alpha));
+        on_or_off(a, letters, label_y(center_camera), settings().center, grey(center_camera, alpha));
     }
     std::uint32_t quads = a.close();
     link(a.start, quads);
@@ -408,15 +440,17 @@ void draw_page() {
     for (const int picture : {8, 2, 3}) upload(w + kUpload + picture * kUploadSize);
     Packet b((a.at + 0x3F) & ~0x3Fu);
     const auto bar_of = [&](int r, int step, int steps) { bar(b, label_y(r), step, steps, grey(r, alpha)); };
-    if (second) {
+    if (which == 1) {
         for (int r = effects; r < fx_defaults; ++r)
-            if (!fx_switch(r) && r != renderer) bar_of(r, fx_level(r), kLevels);
+            if (!fx_switch(r)) bar_of(r, fx_level(r), kLevels);
+    } else if (which == 2) {
+        bar_of(resolution, scale(), 4), bar_of(texture_filter, s.filter + 1, kFilters + 1);
     } else {
         bar_of(level_view, s.level_view, 5), bar_of(troop_view, s.troop_view, 5), bar_of(soldiers, troop_step() + 1, troop_steps());
-        bar_of(resolution, scale(), 4), bar_of(texture_filter, s.filter + 1, kFilters + 1), bar_of(field_of_view, fov_step() + 1, fov_steps()), bar_of(camera_height, s.height + 1, kHeights + 1), bar_of(cpu_power, s.power, 4);
+        bar_of(field_of_view, fov_step() + 1, fov_steps()), bar_of(camera_height, s.height + 1, kHeights + 1), bar_of(cpu_power, s.power, 4);
     }
     said(b, static_cast<int>(row), alpha);
-    text(b, second ? "L1 / R1:  Page 2 of 2" : "L1 / R1:  Page 1 of 2", 444, 36, 190, alpha);
+    text(b, (settings().xbox ? "LB / RB:  Page " : "L1 / R1:  Page ") + std::to_string(which + 1) + " of " + std::to_string(kPages), 444, 36, 190, alpha);
     quads = b.close();
     link(b.start, quads);
 }
@@ -435,6 +469,7 @@ void draw_settings() {
     on_or_off(a, letters, kSettingsY[our_original_game], chosen().original, alpha, settings_rows);
     on_or_off(a, letters, kSettingsY[our_mass_battles], settings().crowded, grey(mass_battles, alpha), settings_rows);
     on_or_off(a, letters, kSettingsY[our_turn_lock], settings().turn_lock, grey(turn_lock, alpha), settings_rows);
+    on_or_off(a, letters, kSettingsY[our_unique], settings().unique, grey(unique_officers, alpha), settings_rows);
     std::uint32_t quads = a.close();
     link(a.start, quads);
     if (!ours(row)) return;
@@ -567,9 +602,9 @@ std::uint32_t input(Cpu &c) {
     const std::uint32_t pressed = ld32(kPressed), repeated = ld32(kRepeated);
     int row = static_cast<int>(ld32(kRow)) % kAllRows, sound = -1;
     if (pressed & 0x4000) {
-        if ((row == defaults && set_defaults()) || (row == fx_defaults && set_effects_off())) sound = 3;
-    } else if (pressed & 0xC00) {  // L1, R1: the other page
-        st32(kRow, static_cast<std::uint32_t>(other_page(row)));
+        if (resets(row) && set_defaults(row)) sound = 3;
+    } else if (pressed & 0xC00) {  // L1, R1: the page before, the next one
+        st32(kRow, static_cast<std::uint32_t>(other_page(row, pressed & 0x800 ? 1 : -1)));
         sound = 0;
     } else if (pressed & 0x1000) {
         save();
@@ -731,6 +766,7 @@ void open_settings(const std::string &path) {
     Settings &s = chosen();
     char line[256], name[64];
     int value;
+    bool smooth = false, stepped = false;
     s.sounds = 0, s.power = 0;
     while (std::fgets(line, sizeof line, f)) {
         if (std::sscanf(line, " %63[a-z_] = %d", name, &value) != 2) continue;
@@ -744,8 +780,10 @@ void open_settings(const std::string &path) {
         else if (n == "camera_height") s.height = std::clamp(value, 0, graphics::kHeights);
         else if (n == "texture_filter")
             for (s.filter = 0; s.filter < graphics::kFilters && static_cast<int>(graphics::filter_places(s.filter + 1)) <= value;) ++s.filter;
+        else if (n == "center_camera") s.center = value != 0;
         else if (n == "cpu_power") s.power = std::clamp(value, 1, 4);
         else if (n == "mass_battles") s.crowded = value != 0;
+        else if (n == "unique_officers") s.unique = value != 0;
         else if (n == "turn_lock") s.turn_lock = value != 0;
         else if (n == "sounds_at_once") s.sounds = std::clamp(value, 1, kMostSounds);
         else if (n == "shadows") s.shadows = std::clamp(value, 0, graphics::kLevels);
@@ -755,15 +793,23 @@ void open_settings(const std::string &path) {
         else if (n == "glow") s.glow = std::clamp(value, 0, graphics::kLevels);
         else if (n == "colors") s.colors = std::clamp(value, 0, graphics::kLevels);
         else if (n == "sunbeams") s.sunbeams = value != 0;
-        else if (n == "smooth_edges") s.edges = value != 0;
+        else if (n == "anti_aliasing") s.edges = std::clamp(value, 0, graphics::kLevels), stepped = true;
+        else if (n == "smooth_edges") smooth = value != 0;  // files of 1.2 and before: on or off
+        else if (n == "vsync") s.vsync = value != 0;
+        else if (n == "upscaling") s.upscaling = std::clamp(value, 0, 1);
+        else if (n == "xbox_buttons") s.xbox = value != 0;
         else if (n == "vulkan") s.vulkan = value != 0;
     }
     std::fclose(f);
+    if (smooth && !stepped) s.edges = graphics::smooth_edges_were(s);
     if (!s.sounds) s.sounds = larger(s) ? kMostSounds : 1;  // a file from before there was this setting
     if (!s.power) s.power = heavier(s) ? kMorePower : 1;
     hold_widescreen(s.original);
     want_graphics_api(s.vulkan);
+    set_vsync(s.vsync);
+    set_upscaling(s.upscaling);
     settings_from_environment();
+    icons::start();
     enhanced::every_frame();  // the graphics card makes the programs for them before the first picture
 }
 

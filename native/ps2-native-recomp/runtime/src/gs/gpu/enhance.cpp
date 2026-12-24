@@ -339,7 +339,7 @@ void fill(Uniform &u, const Job &j, std::uint32_t serial) {
     static constexpr double kTone[4][4] = {{0, 1, 0, 1}, {0.22, 1.06, 0.15, 1.10}, {0.42, 1.26, 0.25, 1.18}, {0.45, 0.94, 0.1, 1.12}};
     const auto &tone = kTone[std::clamp(s.colour, 0, 3)];
     put(u.tone, tone[0], tone[1], tone[2], s.colour ? 1 : 0);
-    put(u.finish, s.edges ? 0.6 : 0.0, s.edges ? 1 : 0, tone[3], s.colour == 3 ? 1 : 0);
+    put(u.finish, s.edges ? (s.edges == 1 ? 0.35 : 0.6) : 0.0, std::clamp(s.edges, 0, 3), tone[3], s.colour == 3 ? 1 : 0);
 }
 
 // A bind group of the resources named by their numbers in enhance.wgsl; the layout is the pipeline's own

@@ -58,9 +58,35 @@ struct Raised {
 };
 std::array<Raised, 3> g_raised;
 
+// CENTER CAMERA. Whoever guards (L1) has the camera swing behind him, but the games do it only for somebody who stands: it is left where it is while he runs.
+// The camera itself is taken around him, some way in every picture, to where his back was; from there the game goes on.
+struct Center {
+    int left = 0;      // pictures
+    float to = 0;      // the direction
+    std::uint32_t man = 0;
+} g_center[2];         // of the first player and of the second, who is another character in every battle
+constexpr std::uint32_t kFaces = 0x84;  // of a character: the direction, as a view's
+
+void center(std::uint32_t at, std::uint32_t player) {
+    Center &c = g_center[player];
+    if (c.left <= 0) return;
+    --c.left;
+    const std::uint32_t man = c.man;
+    const float pi = std::numbers::pi_v<float>, off = std::remainder(c.to - ldf(at + kTurn), 2 * pi), step = std::clamp(off * 0.3f, -14 * kDegree, 14 * kDegree);
+    if (std::fabs(off) < 1.5f * kDegree) {
+        c.left = 0;
+        return;
+    }
+    const float x = ldf(at + kPlace) - ldf(man), z = ldf(at + kPlace + 8) - ldf(man + 8), s = std::sin(step), k = std::cos(step);
+    stf(at + kPlace, ldf(man) + x * k + z * s), stf(at + kPlace + 8, ldf(man + 8) - x * s + z * k);
+    stf(at + kTurn, std::remainder(ldf(at + kTurn) + step, 2 * pi));
+}
+
 void follows_in(std::uint32_t at) {
     const std::uint32_t view = (at - here().views) / kRecord;
-    if (at >= here().views && view < g_raised.size() && record(view) == at) g_raised[view].follows = frame_count();
+    if (at < here().views || view >= g_raised.size() || record(view) != at) return;
+    g_raised[view].follows = frame_count();
+    center(at, view == 2 ? 1 : 0);
 }
 
 // A picture that shows less from top to bottom goes up less, or the enemies ahead would leave it: about half as much at the original's angle
@@ -87,6 +113,10 @@ void trace(std::uint32_t view) {
     std::fprintf(stderr, "[camera] frame %llu view %u: %.3f + %.3f degrees, picture %u x %u\n", static_cast<unsigned long long>(frame_count()), view, ldf(record(view) + kAngle),
                  ldf(record(view) + kAngleMore), ld32(record(view) + 0xD8), ld32(record(view) + 0xDC));
 }
+}
+
+void guards(std::uint32_t man) {
+    if (settings().center) g_center[man != character(0)] = {24, ldf(man + kFaces), man};
 }
 
 void raise(const Cpu &c, std::uint32_t view) {

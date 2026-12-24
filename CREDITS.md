@@ -7,6 +7,8 @@
   disc in the tray uses the address from those patches.
 - **jpd002**: the VLC tables of the film decoder come from [Play!](https://github.com/jpd002/Play-) (BSD 2-clause, notice in
   `native/ps2-native-recomp/runtime/src/ipu/NOTICE`).
+- **AMD**: the upscaling is written after [FidelityFX Super Resolution 1.0](https://github.com/GPUOpen-Effects/FidelityFX-FSR) (MIT, notice in
+  `native/licenses/fidelityfx-fsr.txt`).
 - **Claude** (Anthropic) and **Codex** (OpenAI) wrote much of the code and the patches, directed and tested by the project's owner.
 
 In the ready-made zip, each under its own licence (the texts are in `native/licenses`, Python's is in its folder):

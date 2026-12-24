@@ -1200,7 +1200,10 @@ fn e_between(at: vec2<f32>) -> vec4<f32> {
 
 // Smooth edges, by the brightness (after Timothy Lottes' FXAA): along an edge its two ends are looked for, and how near the closer one is says how far
 // the dot is moved over the edge
+// (three steps: 1 looks only a little way along an edge, 3 further and at fainter ones)
 fn e_smooth_edges(at: vec2<i32>) -> vec4<f32> {
+    let fine = e.finish.y > 2.5;
+    let looks = select(select(10, 5, e.finish.y < 1.5), 20, fine);
     let m = e_at(at);
     let n = e_at(at + vec2<i32>(0, -1)).w;
     let s = e_at(at + vec2<i32>(0, 1)).w;
@@ -1209,7 +1212,7 @@ fn e_smooth_edges(at: vec2<i32>) -> vec4<f32> {
     let high = max(m.w, max(max(n, s), max(w, o)));
     let low = min(m.w, min(min(n, s), min(w, o)));
     let range = high - low;
-    if (range < max(0.03, high * 0.10)) {
+    if (range < select(max(0.03, high * 0.10), max(0.018, high * 0.055), fine)) {
         return m;
     }
     let nw = e_at(at + vec2<i32>(-1, -1)).w;
@@ -1237,7 +1240,7 @@ fn e_smooth_edges(at: vec2<i32>) -> vec4<f32> {
     var fa = false;
     var fb = false;
     var step = 1.0;
-    for (var i = 0; i < 10; i = i + 1) {
+    for (var i = 0; i < looks; i = i + 1) {
         if (!fa) {
             ea = e_between(start - along * da).w - mean;
             fa = abs(ea) >= steep;
@@ -1249,7 +1252,7 @@ fn e_smooth_edges(at: vec2<i32>) -> vec4<f32> {
         if (fa && fb) {
             break;
         }
-        step = select(1.0, 2.0, i > 3);
+        step = select(1.0, 2.0, i > select(3, 9, fine));
         if (!fa) {
             da = da + step;
         }
@@ -1262,7 +1265,7 @@ fn e_smooth_edges(at: vec2<i32>) -> vec4<f32> {
     var shift = select(0.0, 0.5 - min(da, db) / (da + db), right);
     let all_round = (2.0 * (n + s + w + o) + nw + no + sw + so) / 12.0;
     let single = smoothstep(0.0, 1.0, clamp(abs(all_round - m.w) / range, 0.0, 1.0));
-    shift = max(shift, single * single * 0.6);
+    shift = max(shift, single * single * select(0.6, 0.8, fine));
     return e_between(here + across * shift);
 }
 
@@ -1337,7 +1340,10 @@ fn e_finish(@builtin(global_invocation_id) gid: vec3<u32>) {
     var c = e_at(q).xyz;
     if (e.finish.y > 0.0) {
         c = e_smooth_edges(q).xyz;
-        let outline = e_outline(q);
+        var outline = vec3<f32>(0.0);
+        if (e.finish.y > 1.5) {
+            outline = e_outline(q);
+        }
         if (outline.z > 0.0) {
             c = mix(e_at(q).xyz, e_at(q + vec2<i32>(outline.xy)).xyz, outline.z);
         }

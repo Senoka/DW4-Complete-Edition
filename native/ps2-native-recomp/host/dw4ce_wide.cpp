@@ -516,6 +516,7 @@ struct Screen {
 
     // Pages whose pieces slide in as one: each has its place from the first picture on, also while it waits outside
     bool scroll = false;    // the first page of Xtreme Legends' encyclopedia
+    bool film = false;      // its OPENING EDIT
     bool slides(int i) {
         const Shape &s = shapes[i];
         const auto put = [&](float b) { return places[i] = squeezed(b), true; };
@@ -529,12 +530,25 @@ struct Screen {
             return p->x1 >= kWidth && put(kFree);
         }
         if (scroll && s.prim == 6 && ((s.z == 5 && (s.y1 - s.y0 == 40 || s.y1 - s.y0 == 8)) || (s.z == 3 && cut(328, 192)))) return put(0);
+        if (options && part(s) == 3) return put(moved(s.x0, s.x1));    // the sign beside the rows, also while one page gives way to another
+        // OPENING EDIT: a strip of film with the scenes beside a window. The frame around the chosen scene touches the window or not, and moved the strip with it
+        if (film && s.z >= 2 && s.z <= 6 && s.x0 >= 20 && s.y0 >= 18 && s.y1 <= 410) return put(kMiddle);
         if (overlay == 7 && s.z == 0xFFC7 && s.x0 >= 320)    // the frame around the letter in ENTER NAME stands on the field of letters
             for (const float u : {0.0f, 8.0f, 16.0f})
                 for (const float v : {152.0f, 160.0f, 168.0f})
                     if (cut(u, v)) return put(moved(330, 610));
         return false;
     }
+
+    // Xtreme Legends: the rings of light when the camera looks into the sun. They come at the depth where the displays begin, but they stand in the world: each
+    // is round around its place. Taken for displays they dragged along whatever they touched, the caption of a battle's opening from edge to edge.
+    bool glare(int i) {
+        const Shape &s = shapes[i];
+        if (empires || wide[i] >= 0 || s.z != kDisplays || s.prim != 4 || !s.textured) return false;
+        places[i] = squeezed((1 - kSmaller) * (s.x0 + s.x1) / 2);
+        return true;
+    }
+    bool loading = false;    // the name of a battle while it is loaded: first the menu shows it, then the battle
 
     // What needs no neighbours to be placed; true if the shape is done
     bool by_itself(int i, bool main_menu, bool modes, bool road, std::uint32_t ground) {
@@ -549,7 +563,8 @@ struct Screen {
         if (in_book(s)) return places[i] = squeezed(!s.textured || s.texture == 0x2CE0 || (s.x0 + s.x1) / 2 >= book ? kFree : 0), true;
         if (const Message *const m = message(i)) return places[i] = squeezed(std::fabs(m->box.x0 + m->box.x1 - kWidth) < 48 ? kMiddle : moved(m->box.x0, m->box.x1)), true;
         if (land && wide[i] < 0 && on_land(i)) return true;
-        if (slides(i)) return stays = true;
+        if (slides(i) || glare(i)) return stays = true;
+        if (loading && wide[i] < 0 && s.z == 0xFFFE && s.y0 >= 170) return places[i] = squeezed(kFree), stays = true;
         if (main_menu && s.z == 1 && s.x1 - s.x0 >= 700) return places[i] = taller(268), true;    // the blade, also while it comes in
         const float across = s.x1 - s.x0;
         if (!empires && overlay == 2 && (s.z == 4 || s.z == 5) && s.prim == 6 && across >= 60 && across <= 200 && std::fabs(across - (s.y1 - s.y0)) < 2 && s.x0 < 120) return places[i] = squeezed(0), true;    // emblems on their wheel
@@ -615,6 +630,8 @@ struct Screen {
             const bool list = !empires && overlay == 2 && s.prim == 6 && s.textured;
             land |= !empires && overlay == 2 && wide[i] >= 0 && s.textured && s.prim == 4 && s.z == 2;
             scroll |= !empires && overlay == 6 && s.z == 2 && s.prim == 6 && s.textured && s.x0 == 0 && s.x1 == 312 && s.y0 == 65;
+            film |= options && s.z == 2 && s.prim == 6 && s.textured && s.x0 == 28 && s.x1 == 92 && s.y0 == 82 && s.y1 == 384;
+            loading |= !empires && s.z == 0xFFFE && s.prim == 6 && s.textured && s.x0 == 288 && s.x1 == 608 && std::fabs(s.y0 - 176) <= 1.5f && std::fabs(s.y1 - 204) <= 1.5f;    // (half a line lower at every other refresh)
             stages |= list && s.z == 1 && s.x0 == 32 && s.y0 == 112 && s.y1 == 152;
             forces |= list && s.z == 4 && s.x1 - s.x0 == 256 && s.y1 - s.y0 == 256;
             faces |= list && s.z == 0x32 && s.texture == 0x2F00 && s.y1 - s.y0 == 40;
@@ -687,7 +704,7 @@ struct Screen {
                 places[i] = {Place::move, a, 0, a / kSmaller, 0};
                 continue;
             }
-            if (s.frame != kPicture || nothing(s) || wide[i] >= 0 || s.y0 >= 224) continue;
+            if (s.frame != kPicture || nothing(s) || wide[i] >= 0 || s.y0 >= 224 || glare(i)) continue;
             if (duelling && s.z == 0xFFC0 && s.y1 <= 60) {
                 places[i] = duel(s);
                 continue;

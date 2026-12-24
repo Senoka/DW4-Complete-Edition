@@ -11,10 +11,14 @@
 //   0x6246F4  the choice is written down: 47 or 48, with the officer behind it in dw4ce_officers.cpp
 //   0x61FEF0  the figures of SELECT MODEL are drawn: the list instead
 //
+// Among the officers of no kingdom the ones made in OFFICER EDIT come first, all of them that are on the shelf (dw4ce_edited.cpp). The game has four places
+// for those; whoever the list stands on is put into one of them, and who was there comes back when somebody else is chosen.
+//
 // Everything the page knows is in the game's memory, so it is part of a saved state.
 
 #include "dw4ce.hpp"
 #include "dw4ce_draw.hpp"
+#include "dw4ce_figures.hpp"
 #include "dw4ce_guest.hpp"
 
 #include "ps2/disc.hpp"
@@ -45,6 +49,8 @@ constexpr std::uint32_t kStep = kPage + 28;      // how far the page is with lea
 constexpr std::uint32_t kAgain = kPage + 32;     // the figure is loaded again, the page itself is open
 constexpr std::uint32_t kLeave = kPage + 36;     // triangle was pressed while the figure was being loaded
 constexpr std::uint32_t kBattle = kPage + 40;    // the number of the battle that has been chosen, or none
+constexpr std::uint32_t kPlaceFor = kPage + 44;  // for the edited officers: which of the four places, and from bit 8 on the file that was in it
+constexpr std::uint32_t kEdited = 0x8000;        // in the list: a file of the shelf instead of a record
 constexpr std::uint32_t kLast = kPage + 48;      // of each force, 0 to 8: the record chosen last
 constexpr std::uint32_t kList = kPage + 0x100;   // the records, two bytes each
 constexpr std::uint32_t kHere = kPage + 0x400;   // whether each of them fights in the coming battle, on the player's side; a byte each
@@ -58,7 +64,7 @@ constexpr std::uint32_t kWork = 0x363108, kPressed = 0x362D18, kRepeated = 0x362
 constexpr std::uint32_t kCharacters = 0x9220, kKind = 0x9230, kForces = 0x923C, kForceIds = 0x9240, kForce = 0x955C, kCostumes = 0x9540, kFigure = 0x9574, kDark = 0x9578;
 constexpr std::uint32_t kPictures = 0x7F60, kPictureSize = 0x140, kTitlePicture = 11;  // what sends its pictures; SELECT MODEL is number 11
 constexpr std::uint32_t kWidget = 0x7F20, kWidgetFrame = 0x59E0 + 0x2548;              // of the page: 0 opening, 1 open, 2 closing, 4 closed; and since when
-constexpr std::uint32_t kOfficerTitle = 0x05000080, kLetteringMark = 0x4D344544;       // build_menu.py's SELECT OFFICER
+constexpr std::uint32_t kOfficerTitle = 0x05300080, kLetteringMark = 0x4D344544;       // build_menu.py's SELECT OFFICER
 constexpr std::uint32_t kCross = 0x4000, kTriangle = 0x1000, kSquare = 0x8000, kLeft = 0x80, kRight = 0x20, kUp = 0x10, kDown = 0x40;
 
 constexpr std::uint32_t kLoader = 0x362420;  // whose figure is loaded
@@ -77,6 +83,7 @@ std::uint32_t chosen() { return at_row(ld32(kRow)); }
 
 // Two officers with the same body, colours, moves and weapon are the same figure
 std::uint32_t look(std::uint32_t record) {
+    if (record & kEdited) return 0x80000000u | record;
     const std::uint32_t at = record_at(record);
     return ld8(at + 4) | ld8(at + 5) << 8 | ld8(at + 6) << 16 | ld8(at + 0x15) << 24;
 }
@@ -152,12 +159,21 @@ void fill(std::uint32_t wanted, std::uint32_t player, std::uint32_t character) {
         const bool one = force(a.second) == near, other_one = force(b.second) == near;
         return one != other_one ? one : a.first < b.first;
     });
-    st32(kKingdom, wanted), st32(kCount, static_cast<std::uint32_t>(all.size())), st32(kRow, 0);
-    for (std::uint32_t i = 0; i < all.size(); ++i) {
-        st16(kList + i * 2, static_cast<std::uint16_t>(all[i].second));
-        st8(kHere + i, here[name_of(all[i].second)]);
-        if (all[i].second == ld32(kLast + wanted * 4)) st32(kRow, i);
+    std::uint32_t n = 0;
+    st32(kKingdom, wanted), st32(kRow, 0);
+    const auto add = [&](std::uint32_t entry, bool fights) {
+        st16(kList + n * 2, static_cast<std::uint16_t>(entry)), st8(kHere + n, fights);
+        if (entry == ld32(kLast + wanted * 4)) st32(kRow, n);
+        ++n;
+    };
+    if (wanted == kOthers && !dw4ce::chosen().original) {
+        const std::uint32_t theirs = ld32(work() + kCharacters + other * 4) - 42;  // the other player's place
+        if (character - 42 < edited::kPlaces) st32(kLast + wanted * 4, kEdited | edited::file_at(character - 42));
+        for (std::uint32_t file = 0; file < edited::kShelf; ++file)
+            if (edited::on_shelf(file) && !(theirs < edited::kPlaces && edited::file_at(theirs) == file)) add(kEdited | file, false);
     }
+    for (const auto &[text, record] : all) add(record, here[name_of(record)]);
+    st32(kCount, n);
 }
 
 void keep_in_view() {
@@ -178,6 +194,26 @@ void show_values(const Cpu &c, std::uint32_t number) {
     g.arg(0, number), g.call(0x621280);
 }
 
+// The place for whoever of the edited officers the list stands on: that of the one who is chosen on the screen, else one that is empty, else the last. Not
+// the other player's
+void find_place(std::uint32_t player, std::uint32_t character) {
+    const std::uint32_t theirs = ld32(work() + kCharacters + (1 - player) * 4) - 42;
+    std::uint32_t place = character - 42;
+    if (place >= edited::kPlaces || place == theirs) {
+        place = theirs == 3 ? 2 : 3;
+        for (std::uint32_t i = edited::kPlaces; i-- > 0;)
+            if (i != theirs && !edited::on_shelf(edited::file_at(i))) place = i;
+    }
+    st32(kPlaceFor, place | edited::file_at(place) << 8);
+}
+void put_back(Cpu &c) { edited::bring(c, ld32(kPlaceFor) & 3, ld32(kPlaceFor) >> 8); }
+
+// The number the game knows somebody of the list by
+std::uint32_t number_of(Cpu &c, std::uint32_t entry) { return entry & kEdited ? 42 + edited::bring(c, ld32(kPlaceFor) & 3, entry & 0xFF) : kEach + entry; }
+
+// An edited officer is one of the six figures of Empires, or the old man or woman: his body is that one from now on
+void figure_of_place(std::uint32_t place) { figures::show(ld8(0x464578 + place * 64 + 0x1C) == 0x2B, figures::of_slot(place)); }
+
 // Up and down go through the list, left and right a page at a time
 void move(Cpu &c, std::uint32_t player) {
     const std::uint32_t pads = ld32(kRepeated) >> player * 16;
@@ -193,7 +229,7 @@ void move(Cpu &c, std::uint32_t player) {
     keep_in_view();
     st32(kLast + ld32(kKingdom) * 4, chosen());
     sound(c, 0);
-    show_values(c, kEach + chosen());
+    show_values(c, number_of(c, chosen()));
 }
 
 std::uint32_t character_shown(std::uint32_t stack) {  // the one of the 42 who is chosen on the select screen
@@ -206,6 +242,7 @@ std::uint32_t character_shown(std::uint32_t stack) {  // the one of the 42 who i
 // ---------------------------------------------------------------- the loop of the select screen. s4: the player, s1: its work area
 
 std::uint32_t select_begins(Cpu &c) {  // 0x623B50
+    unique::now();
     if (here_now()) st32(kState, kClosed), st32(kBattle, battle_of(c));
     return 0;
 }
@@ -230,21 +267,28 @@ std::uint32_t select_input(Cpu &c) {  // 0x623C7C
     if (!ld32(kCount)) return 0;
     st32(kTop, ld32(kRow) > 4 ? ld32(kRow) - 4 : 0), keep_in_view();
     st32(kState, kLoading), st32(kStep, 0), st32(kAgain, 0), st32(kLeave, 0), st32(kStill, 0);
-    show_values(c, kEach + chosen());
+    find_place(player, character_shown(c.r[29].w[0]));
+    show_values(c, number_of(c, chosen()));
     set(c.r[4], 3);
     return ENTER(0x623E0C);  // the sound, and on as if it had been circle
 }
 
 // The figure is about to be loaded, s5 whose
 std::uint32_t figure_wanted(Cpu &c) {  // 0x623F38
-    if (!here_now() || ld32(kState) != kLoading) return 0;
+    if (!here_now()) return 0;
+    if (ld32(kState) != kLoading) {  // the game's own page
+        if (c.r[21].w[0] - 42 < edited::kPlaces) figure_of_place(c.r[21].w[0] - 42);
+        return 0;
+    }
     if (ld32(kStep) == 0) {  // the painting behind it first: the one without anybody, and back here
         st32(kStep, 1);
         set(c.r[4], 44), set(c.r[31], ENTER(0x623F38));
         return ENTER(0x623050);
     }
     st32(kShown, look(chosen())), st32(work() + kCostumes, 1);
-    set(c.r[21], kEach + chosen());
+    const std::uint32_t number = number_of(c, chosen());
+    if (number < kEach) figure_of_place(number - 42);
+    set(c.r[21], number);
     set(c.r[1], work() + 0x10000);
     return 0;
 }
@@ -272,6 +316,7 @@ std::uint32_t page_input(Cpu &c) {  // 0x624314
         const std::uint32_t character = character_shown(c.r[29].w[0]);
         if (ld32(kState) != kLeaving) {  // the panel and the painting are those of the chosen character again
             st32(kState, kLeaving), st32(kLeave, 0);
+            put_back(c);
             show_values(c, character);
             Guest g(c);
             g.arg(0, character);
@@ -298,6 +343,8 @@ std::uint32_t page_input(Cpu &c) {  // 0x624314
 std::uint32_t choice_made(Cpu &c) {  // 0x6246F4
     if (!here_now() || ld32(kState) == kClosed) return 0;
     const std::uint32_t player = c.r[20].w[0] & 1;
+    if (chosen() & kEdited) return set(c.r[4], number_of(c, chosen())), 0;
+    put_back(c);
     choose(player, chosen());
     set(c.r[4], 47 + player);
     return 0;
@@ -381,6 +428,11 @@ void draw_list_page(const Cpu &c) {
     sprite(p, ld64(w + kPictures + kTitlePicture * kPictureSize + 0x110), {0, 0, 256, 24}, {slide, 0x68, 256, 24}, alpha, 0xFFC0);
     for (int i = 0; i < kRowsShown && top + i < count; ++i) {  // those who fight in this battle in gold
         const std::uint32_t n = static_cast<std::uint32_t>(top + i), colour = ld8(kHere + n) ? 0x408090 : 0x707070;
+        if (const std::uint32_t entry = at_row(n); entry & kEdited) {
+            const std::string s = edited::name_on_shelf(entry & 0xFF);
+            text(p, s.empty() ? "File " + std::to_string((entry & 0xFF) + 1) : s, kNameX + slide, kFirstRow + i * kRowHeight, 150, alpha, 0xFFC0, top + i == row ? 0xA09070u : 0x907860u);
+            continue;
+        }
         name(p, name_of(at_row(n)), kNameX + slide, kFirstRow + i * kRowHeight, alpha, top + i == row ? colour + 0x101010 : colour);
     }
     if (count > kRowsShown) {  // how much of the list this is

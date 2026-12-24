@@ -15,6 +15,7 @@
 #include "ps2/os.hpp"
 #include "ps2/state.hpp"
 #include "ps2/system.hpp"
+#include "ps2/video.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -387,7 +388,7 @@ void transfer_pixel(std::uint32_t value) {
 std::uint8_t g_carry[4];
 std::size_t g_carried = 0;
 
-void feed_image(const std::uint8_t *data, std::size_t bytes) {
+void feed_image_now(const std::uint8_t *data, std::size_t bytes) {
 #ifdef PS2_GPU
     if (gpu_on() && (g_state.trxdir & 3u) == 0) gpu::image_data(data, bytes);
 #endif
@@ -411,6 +412,101 @@ void feed_image(const std::uint8_t *data, std::size_t bytes) {
         else std::memcpy(&v, data + bit / 8, bits / 8);
         transfer_pixel(v);
     }
+}
+
+// Pictures changed on their way (ps2/video.hpp, watch_pictures). Everything here runs on the thread that draws.
+namespace sent {
+struct Kept {
+    std::uint64_t buf = 0, reg = 0;
+    std::vector<std::uint8_t> bytes;  // as the game sent them
+};
+std::vector<ps2::SentPicture> watched;
+void (*change)(const ps2::SentPicture &, std::uint8_t *) = nullptr;
+std::vector<Kept> kept;
+std::vector<std::uint8_t> coming;
+std::size_t whole = 0;  // bytes the picture that is coming has; 0 while none of ours is
+int which = -1;
+std::atomic<std::uint32_t> asked{0};
+std::uint32_t answered = 0;
+bool sending = false;
+
+std::size_t bytes_of(const ps2::SentPicture &p) { return static_cast<std::size_t>(p.width) * p.height * bits_per_pixel(p.format) / 8; }
+
+// The game starts to send a picture
+void begin(const State &s) {
+    whole = 0;
+    if (sending || !change || s.trxpos & 0x07FF07FF00000000ull) return;
+    const std::uint32_t place = static_cast<std::uint32_t>(s.bitbltbuf >> 32) & 0x3FFFu, format = static_cast<std::uint32_t>(s.bitbltbuf >> 56) & 0x3Fu;
+    if (place < watched.front().place || place > watched.back().place) return;
+    for (std::size_t i = 0; i < watched.size(); ++i) {
+        const ps2::SentPicture &p = watched[i];
+        if (p.place != place || p.format != format || s.trxreg != (p.width | static_cast<std::uint64_t>(p.height) << 32)) continue;
+        which = static_cast<int>(i), whole = bytes_of(p);
+        coming.clear();
+        if (!i) kept.assign(watched.size(), Kept{});
+        return;
+    }
+}
+
+bool take(const std::uint8_t *data, std::size_t bytes) {
+    if (!whole) return false;
+    coming.insert(coming.end(), data, data + bytes);
+    if (coming.size() < whole) return true;
+    const std::size_t i = static_cast<std::size_t>(which);
+    kept[i] = Kept{g_state.bitbltbuf, g_state.trxreg, coming};
+    whole = 0;
+    change(watched[i], coming.data());
+    feed_image_now(coming.data(), coming.size());
+    return true;
+}
+
+// Between two transfers of the game: what has been asked for since
+void again() {
+    const std::uint32_t now = asked.load(std::memory_order_relaxed);
+    if (now == answered || sending || kept.empty()) return;
+    answered = now;
+    sending = true;
+    const std::uint64_t old[4] = {g_state.bitbltbuf, g_state.trxpos, g_state.trxreg, g_state.trxdir};
+    for (std::size_t i = 0; i < kept.size(); ++i) {
+        if (kept[i].bytes.empty()) continue;
+        coming = kept[i].bytes;
+        change(watched[i], coming.data());
+        write(0x50, kept[i].buf);
+        write(0x51, 0);
+        write(0x52, kept[i].reg);
+        write(0x53, 0);
+        feed_image_now(coming.data(), coming.size());
+    }
+    g_state.bitbltbuf = old[0], g_state.trxpos = old[1], g_state.trxreg = old[2], g_state.trxdir = old[3];
+    sending = false;
+}
+
+// Another graphics memory was loaded: what is in it stands for what the game sent
+void loaded() {
+    whole = 0;
+    if (!change) return;
+    kept.assign(watched.size(), Kept{});
+    for (std::size_t i = 0; i < watched.size(); ++i) {
+        const ps2::SentPicture &p = watched[i];
+        const std::uint32_t bits = bits_per_pixel(p.format);
+        std::vector<std::uint8_t> bytes(bytes_of(p));
+        std::size_t at = 0;
+        for (std::uint32_t y = 0; y < p.height; ++y)
+            for (std::uint32_t x = 0; x < p.width; ++x, at += bits) {
+                const std::uint32_t v = read_pixel(p.format, p.place, p.memory_width, x, y);
+                if (bits == 4) bytes[at / 8] |= static_cast<std::uint8_t>(v << (at & 4));
+                else std::memcpy(bytes.data() + at / 8, &v, bits / 8);
+            }
+        kept[i] = Kept{static_cast<std::uint64_t>(p.place) << 32 | static_cast<std::uint64_t>(p.memory_width) << 48 | static_cast<std::uint64_t>(p.format) << 56,
+                       p.width | static_cast<std::uint64_t>(p.height) << 32, std::move(bytes)};
+    }
+    answered = asked.load(std::memory_order_relaxed) - 1;
+}
+}
+
+void feed_image(const std::uint8_t *data, std::size_t bytes) {
+    if ((g_state.trxdir & 3u) == 0 && sent::take(data, bytes)) return;
+    feed_image_now(data, bytes);
 }
 
 void local_copy() {
@@ -1025,6 +1121,7 @@ void write(std::uint32_t reg, std::uint64_t value) {
             std::fprintf(stderr, "[gs] trx dir %llu buf 0x%016llX pos 0x%016llX reg 0x%016llX\n", static_cast<unsigned long long>(value & 3u),
                          static_cast<unsigned long long>(s.bitbltbuf), static_cast<unsigned long long>(s.trxpos), static_cast<unsigned long long>(s.trxreg));
         }
+        if (!(value & 3u)) sent::again(), sent::begin(s);
         trace::transfer(s, value);
         s.trxdir = value;
         if (!(value & 3u) && s.trxreg == (16ull | 16ull << 32)) film_block(s);
@@ -2371,6 +2468,7 @@ void render_state(ps2::state::Stream &s) {
     }
 #endif
     s.bytes(g_memory, kMemorySize);
+    if (s.loading()) sent::loaded();
     s.pod(scale);
     s.vec(vram);
     s.vec(clut);
@@ -2418,5 +2516,13 @@ void state(ps2::state::Stream &s) {
 }
 
 namespace ps2 {
+void watch_pictures(const SentPicture *watched, int count, void (*change)(const SentPicture &, std::uint8_t *)) {
+    gs::sent::watched.assign(watched, watched + count);
+    gs::sent::kept.assign(static_cast<std::size_t>(count), gs::sent::Kept{});
+    gs::sent::change = change;
+}
+
+void change_pictures_again() { gs::sent::asked.fetch_add(1, std::memory_order_relaxed); }
+
 bool picture_wide() { return g_options.widescreen && !gs::g_film.load(std::memory_order_relaxed); }
 }

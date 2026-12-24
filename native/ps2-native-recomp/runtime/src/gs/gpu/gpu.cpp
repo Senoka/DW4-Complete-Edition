@@ -91,9 +91,27 @@ WGPUAdapter g_adapter = nullptr;
 WGPUSurface g_surface = nullptr;
 WGPUTextureFormat g_surface_format = WGPUTextureFormat_Undefined;
 WGPUPresentMode g_present_mode = WGPUPresentMode_Fifo;
+WGPUPresentMode g_synced_mode = WGPUPresentMode_Fifo;  // what it is with VSYNC on
+bool g_can_tear = false, g_mode_asked = false;         // the surface offers Immediate; PS2_PRESENT_MODE has a say
 std::uint32_t g_frame_latency = 0;  // pictures the swap chain may keep in flight; 0 = the library's default (2)
 std::uint32_t g_surface_width = 0, g_surface_height = 0;
 WGPURenderPipeline g_blit = nullptr;
+// UPSCALING (FSR 1, blit.wgsl): the picture enlarged into a texture of its size in the window, and from there, sharpened, onto the window's
+struct Fsr {
+    WGPURenderPipeline easu = nullptr, rcas = nullptr;
+    WGPUBindGroupLayout layout = nullptr;
+    WGPUTexture texture = nullptr;
+    WGPUTextureView view = nullptr;
+    WGPUBindGroup group = nullptr;
+    std::uint32_t width = 0, height = 0;
+} g_fsr;
+constexpr std::uint32_t kFsrOption = 1u << 12;  // of the options blit.wgsl gets
+// The look of the picture for blit.wgsl, with FSR when it is asked for and the picture is smaller than its place in the window
+std::uint32_t look_of(std::uint32_t width, std::uint32_t height, float shown_w, float shown_h) {
+    const float w = static_cast<float>(width), h = static_cast<float>(height);
+    const bool larger = w <= shown_w * 1.0625f && h <= shown_h * 1.0625f && (w < shown_w || h < shown_h);
+    return ps2::video_options() | (ps2::upscaling() == 1 && larger ? kFsrOption : 0u);
+}
 // PS2_BLIT_CHECK=<file>: a second present pass from that WGSL file (the blit to compare with, e.g. blit.wgsl before a change), drawn
 // with g_blit into two textures of the window's size after every timed present of a PS2_GPU_PROFILE window run; the bytes are compared
 // and a line "[blit-check]" says how many window pixels differ (a measuring aid for changes to blit.wgsl: they must give the same pixels)
@@ -4323,9 +4341,52 @@ void ensure_capacity() {
     if (changed || !g_group) rebuild_group();
 }
 
+// The first of FSR's two passes; false when it cannot be done
+bool encode_easu(WGPUCommandEncoder enc, std::uint32_t width, std::uint32_t height) {
+    if (!g_fsr.easu || !g_fsr.rcas || !width || !height) return false;
+    if (g_fsr.width != width || g_fsr.height != height) {
+        if (g_fsr.group) wgpuBindGroupRelease(g_fsr.group);
+        if (g_fsr.view) wgpuTextureViewRelease(g_fsr.view);
+        if (g_fsr.texture) wgpuTextureRelease(g_fsr.texture);
+        g_fsr.group = nullptr, g_fsr.view = nullptr, g_fsr.texture = nullptr, g_fsr.width = width, g_fsr.height = height;
+        WGPUTextureDescriptor td = WGPU_TEXTURE_DESCRIPTOR_INIT;
+        td.usage = WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_TextureBinding;
+        td.size = {width, height, 1};
+        td.format = WGPUTextureFormat_RGBA8Unorm;
+        g_fsr.texture = wgpuDeviceCreateTexture(g_device, &td);
+        if (g_fsr.texture) g_fsr.view = wgpuTextureCreateView(g_fsr.texture, nullptr);
+        if (!g_fsr.view) return false;
+        WGPUBindGroupEntry entry = WGPU_BIND_GROUP_ENTRY_INIT;
+        entry.binding = 2;
+        entry.textureView = g_fsr.view;
+        WGPUBindGroupDescriptor bd = WGPU_BIND_GROUP_DESCRIPTOR_INIT;
+        bd.layout = g_fsr.layout;
+        bd.entryCount = 1;
+        bd.entries = &entry;
+        g_fsr.group = wgpuDeviceCreateBindGroup(g_device, &bd);
+    }
+    if (!g_fsr.group) return false;
+    WGPURenderPassColorAttachment color = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
+    color.view = g_fsr.view;
+    color.loadOp = WGPULoadOp_Clear;
+    color.storeOp = WGPUStoreOp_Store;
+    color.clearValue = WGPUColor{0.0, 0.0, 0.0, 1.0};
+    WGPURenderPassDescriptor rd = WGPU_RENDER_PASS_DESCRIPTOR_INIT;
+    rd.colorAttachmentCount = 1;
+    rd.colorAttachments = &color;
+    WGPURenderPassEncoder rp = wgpuCommandEncoderBeginRenderPass(enc, &rd);
+    wgpuRenderPassEncoderSetPipeline(rp, g_fsr.easu);
+    wgpuRenderPassEncoderSetBindGroup(rp, 0, g_blit_group, 0, nullptr);
+    wgpuRenderPassEncoderDraw(rp, 3, 1, 0, 0);
+    wgpuRenderPassEncoderEnd(rp);
+    wgpuRenderPassEncoderRelease(rp);
+    return true;
+}
+
 // The picture onto the window's texture: the blit (blit.wgsl) and the overlay panel, one render pass. With `pipeline` (PS2_BLIT_CHECK)
 // that present pass instead of g_blit, and no overlay.
 void encode_present(WGPUCommandEncoder enc, WGPUTextureView view, const WGPUPassTimestampWrites *timestamps, WGPURenderPipeline pipeline = nullptr) {
+    const bool enlarge = !pipeline && post::g_blit[7] & kFsrOption && encode_easu(enc, post::g_blit[5], post::g_blit[6]);
     WGPURenderPassColorAttachment color = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
     color.view = view;
     color.loadOp = WGPULoadOp_Clear;
@@ -4340,8 +4401,8 @@ void encode_present(WGPUCommandEncoder enc, WGPUTextureView view, const WGPUPass
     const float aspect = picture_wide() ? 16.0f / 9.0f : 4.0f / 3.0f;
     const float vw = std::min(w, h * aspect), vh = vw / aspect;
     wgpuRenderPassEncoderSetViewport(rp, (w - vw) * 0.5f, (h - vh) * 0.5f, vw, vh, 0.0f, 1.0f);
-    wgpuRenderPassEncoderSetPipeline(rp, pipeline ? pipeline : g_blit);
-    wgpuRenderPassEncoderSetBindGroup(rp, 0, g_blit_group, 0, nullptr);
+    wgpuRenderPassEncoderSetPipeline(rp, pipeline ? pipeline : enlarge ? g_fsr.rcas : g_blit);
+    wgpuRenderPassEncoderSetBindGroup(rp, 0, enlarge ? g_fsr.group : g_blit_group, 0, nullptr);
     wgpuRenderPassEncoderDraw(rp, 3, 1, 0, 0);
     if (!pipeline && g_overlay.on && g_overlay.group && g_surface_width && g_surface_height) {
         // the panel's own rectangle, cut to the window (a window made smaller than the panel shows its top left part)
@@ -4354,6 +4415,73 @@ void encode_present(WGPUCommandEncoder enc, WGPUTextureView view, const WGPUPass
     }
     wgpuRenderPassEncoderEnd(rp);
     wgpuRenderPassEncoderRelease(rp);
+}
+
+// PS2_WINDOW_SHOT=<frame>:<width>x<height>:<file>.ppm, for tests: the picture as a window of that size shows it, enlarged and all
+void window_shot() {
+    static const std::string spec = os::env("PS2_WINDOW_SHOT");
+    static bool taken = false;
+    unsigned long long frame = 0;
+    unsigned width = 0, height = 0;
+    int from = 0;
+    if (spec.empty() || taken || std::sscanf(spec.c_str(), "%llu:%ux%u:%n", &frame, &width, &height, &from) != 3 || !from || frame_count() < frame) return;
+    taken = true;
+    post::drain();
+    const std::uint32_t old_w = g_surface_width, old_h = g_surface_height, row = (width * 4 + 255) / 256 * 256;
+    std::uint32_t kept[8];
+    std::memcpy(kept, post::g_blit, sizeof kept);
+    g_surface_width = width, g_surface_height = height;
+    const float aspect = picture_wide() ? 16.0f / 9.0f : 4.0f / 3.0f, vw = std::min(static_cast<float>(width), static_cast<float>(height) * aspect), vh = vw / aspect;
+    post::g_blit[5] = static_cast<std::uint32_t>(vw), post::g_blit[6] = static_cast<std::uint32_t>(vh), post::g_blit[7] = look_of(kept[0], kept[1], vw, vh);
+    wgpuQueueWriteBuffer(g_queue, g_blit_params, 0, post::g_blit, sizeof kept);
+    WGPUTextureDescriptor td = WGPU_TEXTURE_DESCRIPTOR_INIT;
+    td.size = {width, height, 1};
+    td.format = g_surface_format;
+    td.usage = WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_CopySrc;
+    WGPUTexture tex = wgpuDeviceCreateTexture(g_device, &td);
+    WGPUBuffer read = make_buffer(static_cast<std::uint64_t>(row) * height, WGPUBufferUsage_MapRead | WGPUBufferUsage_CopyDst);
+    WGPUCommandEncoder enc = wgpuDeviceCreateCommandEncoder(g_device, nullptr);
+    WGPUTextureView v = wgpuTextureCreateView(tex, nullptr);
+    encode_present(enc, v, nullptr);
+    wgpuTextureViewRelease(v);
+    WGPUTexelCopyTextureInfo src = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
+    src.texture = tex;
+    WGPUTexelCopyBufferInfo dst = WGPU_TEXEL_COPY_BUFFER_INFO_INIT;
+    dst.buffer = read;
+    dst.layout.bytesPerRow = row;
+    dst.layout.rowsPerImage = height;
+    const WGPUExtent3D size = {width, height, 1};
+    wgpuCommandEncoderCopyTextureToBuffer(enc, &src, &dst, &size);
+    WGPUCommandBuffer cmd = wgpuCommandEncoderFinish(enc, nullptr);
+    wgpuQueueSubmit(g_queue, 1, &cmd);
+    wgpuCommandBufferRelease(cmd);
+    wgpuCommandEncoderRelease(enc);
+    bool done = false;
+    WGPUBufferMapCallbackInfo cb = WGPU_BUFFER_MAP_CALLBACK_INFO_INIT;
+    cb.mode = WGPUCallbackMode_AllowProcessEvents;
+    cb.callback = [](WGPUMapAsyncStatus, WGPUStringView, void *flag, void *) { *static_cast<bool *>(flag) = true; };
+    cb.userdata1 = &done;
+    wgpuBufferMapAsync(read, WGPUMapMode_Read, 0, static_cast<std::uint64_t>(row) * height, cb);
+    wait_until(done);
+    const auto *b = static_cast<const std::uint8_t *>(wgpuBufferGetConstMappedRange(read, 0, static_cast<std::size_t>(row) * height));
+    if (std::FILE *f = b ? os::open(spec.substr(static_cast<std::size_t>(from)), "wb") : nullptr) {
+        const bool bgr = g_surface_format == WGPUTextureFormat_BGRA8Unorm;
+        std::fprintf(f, "P6\n%u %u\n255\n", width, height);
+        std::vector<std::uint8_t> line(width * 3u);
+        for (std::uint32_t y = 0; y < height; ++y) {
+            const std::uint8_t *a = b + static_cast<std::size_t>(row) * y;
+            for (std::uint32_t x = 0; x < width; ++x) line[x * 3] = a[x * 4 + (bgr ? 2 : 0)], line[x * 3 + 1] = a[x * 4 + 1], line[x * 3 + 2] = a[x * 4 + (bgr ? 0 : 2)];
+            std::fwrite(line.data(), 1, line.size(), f);
+        }
+        std::fclose(f);
+        std::fprintf(stderr, "[gpu] frame %llu as a window of %u x %u shows it: %s, look %X\n", static_cast<unsigned long long>(frame_count()), width, height, spec.c_str() + from, post::g_blit[7]);
+    }
+    wgpuBufferUnmap(read);
+    wgpuBufferRelease(read);
+    wgpuTextureRelease(tex);
+    g_surface_width = old_w, g_surface_height = old_h;
+    std::memcpy(post::g_blit, kept, sizeof kept);
+    wgpuQueueWriteBuffer(g_queue, g_blit_params, 0, post::g_blit, sizeof kept);
 }
 
 // PS2_BLIT_CHECK: the present pass of g_blit and of g_blit_ref into two textures of the window's size, read back and compared byte by byte.
@@ -7297,9 +7425,12 @@ bool attach_surface(const SurfaceTarget &target) {
         const WGPUPresentMode asked = want == "fifo" ? WGPUPresentMode_Fifo : want == "relaxed" ? WGPUPresentMode_FifoRelaxed : want == "mailbox" ? WGPUPresentMode_Mailbox : want == "immediate" ? WGPUPresentMode_Immediate : WGPUPresentMode_Undefined;
         bool offered = false;
         for (std::size_t i = 0; i < caps.presentModeCount; ++i) offered |= caps.presentModes[i] == asked;
-        if (offered) g_present_mode = asked;
+        if (offered) g_present_mode = asked, g_mode_asked = true;
         else std::fprintf(stderr, "[gpu] PS2_PRESENT_MODE=%s is not fifo, relaxed, mailbox or immediate, or this surface does not offer it: ignored\n", want.c_str());
     }
+    g_synced_mode = g_present_mode, g_can_tear = false;
+    for (std::size_t i = 0; i < caps.presentModeCount; ++i) g_can_tear |= caps.presentModes[i] == WGPUPresentMode_Immediate;
+    if (!ps2::vsync() && g_can_tear && !g_mode_asked) g_present_mode = WGPUPresentMode_Immediate;
     if (const int latency = std::atoi(os::env("PS2_FRAME_LATENCY").c_str()); latency >= 1 && latency <= 8) g_frame_latency = static_cast<std::uint32_t>(latency);
     {
         std::string offers;
@@ -7361,6 +7492,33 @@ bool attach_surface(const SurfaceTarget &target) {
     rd.vertex.entryPoint = view("vs");
     rd.fragment = &fragment;
     g_blit = wgpuDeviceCreateRenderPipeline(g_device, &rd);
+    if (blit_text.empty()) {  // FSR's two passes
+        WGPUColorTargetState plain = WGPU_COLOR_TARGET_STATE_INIT;
+        plain.format = WGPUTextureFormat_RGBA8Unorm;
+        fragment.entryPoint = view("fs_easu");
+        fragment.targets = &plain;
+        g_fsr.easu = wgpuDeviceCreateRenderPipeline(g_device, &rd);
+        WGPUBindGroupLayoutEntry te = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT;
+        te.binding = 2;
+        te.visibility = WGPUShaderStage_Fragment;
+        te.texture.sampleType = WGPUTextureSampleType_Float;
+        te.texture.viewDimension = WGPUTextureViewDimension_2D;
+        WGPUBindGroupLayoutDescriptor tl = WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT;
+        tl.entryCount = 1;
+        tl.entries = &te;
+        if (g_fsr.layout) wgpuBindGroupLayoutRelease(g_fsr.layout);
+        g_fsr.layout = wgpuDeviceCreateBindGroupLayout(g_device, &tl);
+        WGPUPipelineLayoutDescriptor fl = WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT;
+        fl.bindGroupLayoutCount = 1;
+        fl.bindGroupLayouts = &g_fsr.layout;
+        WGPUPipelineLayout second = wgpuDeviceCreatePipelineLayout(g_device, &fl);
+        rd.layout = second;
+        fragment.entryPoint = view("fs_rcas");
+        fragment.targets = &color;
+        g_fsr.rcas = wgpuDeviceCreateRenderPipeline(g_device, &rd);
+        wgpuPipelineLayoutRelease(second);
+        rd.layout = pipeline_layout, fragment.entryPoint = view("fs"), g_fsr.width = 0;
+    }
     wgpuShaderModuleRelease(module);
     if (const std::string path = os::env("PS2_BLIT_CHECK"); !path.empty() && !g_blit_ref) {
         std::string ref_text;
@@ -7596,7 +7754,7 @@ void set_scale(std::uint32_t new_scale) {
         const float sw = static_cast<float>(g_surface_width), sh = static_cast<float>(g_surface_height);
         const float aspect = picture_wide() ? 16.0f / 9.0f : 4.0f / 3.0f;
         const float vw = std::min(sw, sh * aspect), vh = vw / aspect;
-        const std::uint32_t blit[8] = {g_last_src.width * g_scale, g_last_src.height * g_scale, current, previous, 0u, static_cast<std::uint32_t>(vw), static_cast<std::uint32_t>(vh), ps2::video_options()};
+        const std::uint32_t blit[8] = {g_last_src.width * g_scale, g_last_src.height * g_scale, current, previous, 0u, static_cast<std::uint32_t>(vw), static_cast<std::uint32_t>(vh), look_of(g_last_src.width * g_scale, g_last_src.height * g_scale, vw, vh)};
         wgpuQueueWriteBuffer(g_queue, g_blit_params, 0, blit, sizeof blit);
         ++g_field;
         g_have_previous = true;
@@ -7639,7 +7797,7 @@ void picture_key(const DisplaySource &src, std::uint32_t (&key)[29]) {
     const DisplayOverlay &o = src.overlay;
     const std::uint32_t words[29] = {src.fbp, src.fbw, src.psm, src.dbx, src.dby, src.width, src.height, src.halved ? 1u : 0u, o.active ? 1u : 0u, o.fbp, o.fbw, o.psm, o.dbx, o.dby,
                                      static_cast<std::uint32_t>(o.x), static_cast<std::uint32_t>(o.y), o.width, o.height, g_surface_width, g_surface_height,
-                                     picture_wide() ? 1u : 0u, ps2::video_options(), g_scale, g_overlay.on ? 1u : 0u, g_overlay.x, g_overlay.y, g_overlay.width, g_overlay.height, g_picture_epoch};
+                                     picture_wide() ? 1u : 0u, ps2::video_options() | static_cast<std::uint32_t>(ps2::upscaling()) << 12, g_scale, g_overlay.on ? 1u : 0u, g_overlay.x, g_overlay.y, g_overlay.width, g_overlay.height, g_picture_epoch};
     std::memcpy(key, words, sizeof words);
 }
 
@@ -7705,6 +7863,7 @@ bool present(const DisplaySource &from) {
     static const bool tell = !os::env("PS2_PRESENT_TELL").empty();  // tests: what the screen gets, and whether it goes half a line down
     if (tell) std::fprintf(stderr, "[shown] frame %llu odd %d lower %d stage %d at %.2f\n", static_cast<unsigned long long>(frame_count()), g_shown_odd ? 1 : 0, lower ? 1 : 0, static_cast<int>(g_scene.stage), std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count());
     log.skipped(false);
+    window_shot();  // of the picture before: this one's is not made yet
     const std::uint32_t current = field_base(g_field), previous = field_base(g_field + 1);
     static const bool weave_off = std::getenv("PS2_NO_DEINTERLACE") != nullptr;
     const bool blend = src.halved && g_have_previous && g_last_width == src.width && g_last_height == src.height && !weave_off;
@@ -7718,7 +7877,7 @@ bool present(const DisplaySource &from) {
     const float sw = static_cast<float>(g_surface_width), sh = static_cast<float>(g_surface_height);
     const float aspect = picture_wide() ? 16.0f / 9.0f : 4.0f / 3.0f;
     const float vw = std::min(sw, sh * aspect), vh = vw / aspect;
-    const std::uint32_t blit[8] = {src.width * g_scale, src.height * g_scale, current, previous, (blend ? 1u : 0u) | (half && lower ? 2u : 0u) | g_scale << 8, static_cast<std::uint32_t>(vw), static_cast<std::uint32_t>(vh), ps2::video_options()};
+    const std::uint32_t blit[8] = {src.width * g_scale, src.height * g_scale, current, previous, (blend ? 1u : 0u) | (half && lower ? 2u : 0u) | g_scale << 8, static_cast<std::uint32_t>(vw), static_cast<std::uint32_t>(vh), look_of(src.width * g_scale, src.height * g_scale, vw, vh)};
     post::drain();  // the last picture is presented before this one's acquire
     std::memcpy(post::g_blit, blit, sizeof blit);  // written by the next submit (its job with the submit thread), before the frame's other writes
     post::g_blit_pending = true;
@@ -7732,6 +7891,11 @@ bool present(const DisplaySource &from) {
     const auto acquire_from = PresentLog::Clock::now();
     ps2::hitch::enter_present_stage("waiting for the next screen picture (wgpuSurfaceGetCurrentTexture)");
     const bool faked = fake.hit();
+    if (const WGPUPresentMode now = ps2::vsync() || !g_can_tear || g_mode_asked ? g_synced_mode : WGPUPresentMode_Immediate; now != g_present_mode) {  // VSYNC was switched
+        g_present_mode = now;
+        std::fprintf(stderr, "[gpu] presenting with %s from now on\n", present_mode_name(now));
+        configure_surface();
+    }
     if (faked && !fake.status) std::this_thread::sleep_for(std::chrono::seconds(12));
     if (faked && fake.status) st.status = static_cast<WGPUSurfaceGetCurrentTextureStatus>(fake.status);
     else {
@@ -7919,7 +8083,8 @@ bool present_again() {
     const float sw = static_cast<float>(g_surface_width), sh = static_cast<float>(g_surface_height);
     const float aspect = picture_wide() ? 16.0f / 9.0f : 4.0f / 3.0f;
     const float vw = std::min(sw, sh * aspect), vh = vw / aspect;
-    const std::uint32_t tail[3] = {static_cast<std::uint32_t>(vw), static_cast<std::uint32_t>(vh), ps2::video_options()};
+    const std::uint32_t tail[3] = {static_cast<std::uint32_t>(vw), static_cast<std::uint32_t>(vh), look_of(post::g_blit[0], post::g_blit[1], vw, vh)};
+    std::memcpy(post::g_blit + 5, tail, sizeof tail);
     wgpuQueueWriteBuffer(g_queue, g_blit_params, 20, tail, sizeof tail);
     WGPUSurfaceTexture st = WGPU_SURFACE_TEXTURE_INIT;
     wgpuSurfaceGetCurrentTexture(g_surface, &st);

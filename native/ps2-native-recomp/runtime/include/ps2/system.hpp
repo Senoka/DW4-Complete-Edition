@@ -9,6 +9,9 @@
 #include <vector>
 
 namespace ps2 {
+// A sound of the host's own, mixed into what the sound chip puts out: one channel, so many samples a second, 1 as loud as they are. A new one ends the one
+// before; an empty one is silence.
+void play_sound(std::vector<std::int16_t> samples, int rate, float volume);
 
 inline constexpr std::uint64_t kEeClock = 294912000ull;
 inline constexpr std::uint32_t kHandlerReturn = 0x00001000u;

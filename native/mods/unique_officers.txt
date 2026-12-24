@@ -1,0 +1,127 @@
+# UNIQUE OFFICERS: the better known officers without a face of their own fight with a character's weapon and moves that suit them.
+# name | whose weapon | why (the games' own encyclopedia, or the novel). "name #n" is the one with the name number n where two share a name.
+# mods/build_unique.py makes host/dw4ce_unique.inc of it. Everybody else keeps what he has.
+
+# Yellow Turbans
+Zhang Bao #170 | Sima Yi | Zhang Jiao's brother, "General of the Land", a sorcerer: the black feather fan
+Zhang Liang | Zhuge Liang | the youngest brother, "General of the People": the white feather fan
+Zhang Man Cheng | Zhang Jiao | led the rebellion in his master's name: the staff
+Zhang Lu | Zhang Jiao | head of the Five Bushels sect
+Cheng Yuanzhi | Huang Zhong | came at the volunteers with a great blade
+Deng Mao | Zhao Yun | a spearman, the first to fall to Zhang Fei
+Guan Hai | Zhang Liao | held out against Guan Yu in a duel
+Pei Yuan Shao | Gan Ning | a bandit chief who tried to steal Red Hare
+Gao Sheng | Xiahou Dun | Zhang Bao's general
+He Yi | Xu Zhu | caught by Xu Zhu
+
+# Dong Zhuo, Lu Bu, Yuan Shu
+Hua Xiong | Xiahou Dun | the vanguard of Fan Shui Gate, with his long blade
+Li Ru | Sima Yi | Dong Zhuo's schemer
+Li Jue | Zhang Liao | seized the capital
+Guo Si | Gan Ning | a horse thief before and a bandit after
+Xu Rong | Jiang Wei | beat Cao Cao in the field
+Zhang Ji | Zhao Yun | uncle of the northern spear master
+Gao Shun | Ma Chao | "could break any enemy camp": the lance
+Chen Gong | Sima Yi | Lu Bu's strategist
+Zang Ba | Dian Wei | ran with the brigands of Mt. Tai
+Ji Ling | Lu Bu | "an expert with his War Trident"
+Yuan Shu | Yuan Shao | the half-brother: the family's sword
+
+# Yuan Shao
+Yan Liang | Xu Huang | drove Xu Huang back
+Wen Chou | Ma Chao | the lancer who avenged Yan Liang
+Gao Lan | Xu Zhu | fought Xu Zhu at Guan Du
+Tian Feng | Zhuge Liang | the strategist nobody listened to
+Ju Shou | Sima Yi | adviser of Yuan Shao
+Guo Tu | Sima Yi | adviser of Yuan Shao
+Shen Pei | Zhuge Liang | adviser of Yuan Shao
+Yuan Tan | Yuan Shao | the eldest son
+Yuan Xi | Yuan Shao | the second son
+Yuan Shang | Yuan Shao | the third son
+
+# Wei
+Guo Jia | Sima Yi | "If only I had Guo Jia"
+Xun Yu | Sima Yi | Cao Cao's first adviser
+Xun You | Sima Yi | his nephew
+Cheng Yu | Sima Yi | adviser of Cao Cao
+Jia Xu | Sima Yi | the tactician who beat Cao Cao
+Xu Shu | Zhou Yu | "an expert swordsman"
+Cao Pi | Cao Cao | his father's sword
+Cao Ang | Cao Cao | the eldest son
+Sima Zhao | Sima Yi | his father's fan
+Cao Hong | Xiahou Dun | gave Cao Cao his horse
+Cao Zhang | Dian Wei | wrestled wild beasts
+Cao Zhen | Xu Huang | held the west against Shu
+Cao Xiu | Zhang Liao | led the cavalry
+Xiahou En | Cao Cao | carried Cao Cao's own swords
+Xiahou Ba | Xiahou Yuan | his father's rod
+Xiahou Mao | Xiahou Dun | Xiahou Dun's heir
+Pang De | Wei Yan | brought his coffin to the battle: the double blade
+Yu Jin | Xiahou Dun | one of the Five Generals
+Yue Jin | Lu Xun | one of the Five Generals, small and quick: twin blades
+Li Dian | Zhao Yun | cool and careful: a spear
+Niu Jin | Cao Ren | Cao Ren's officer: the shield blade
+Deng Ai | Jiang Wei | Jiang Wei's rival, and his match
+Zhong Hui | Rapier | proud and brilliant
+Xing Daorong | Xu Huang | boasted of his great axe
+
+# Wu
+Lu Su | Zhou Yu | came on Zhou Yu's word and followed him
+Zhuge Jin | Zhuge Liang | the elder brother
+Cheng Pu | Zhang Fei | the veteran with the serpent spear
+Han Dang | Huang Zhong | the veteran with the great blade
+Ling Tong | Sun Ce | light on his feet: tonfa
+Ling Cao | Sun Jian | among the first with Sun Ce
+Jiang Qin | Gan Ning | a river bandit before he served
+Dong Xi | Huang Gai | a giant on the ships
+Ding Feng | Lu Meng | seventy years at war
+Xu Sheng | Great Sword | held the river against Cao Pi
+Pan Zhang | Guan Yu | was given Guan Yu's Blue Dragon
+Zhu Ran | Lu Xun | Lu Xun's fire attack
+Zhu Huan | Zhang Liao | beat Cao Xiu at You Ting
+Sun Shao | Sun Jian | adopted by the Suns
+
+# Shu
+Guan Ping | Great Sword | Guan Yu's adopted son
+Guan Xing | Guan Yu | won his father's blade back
+Guan Suo | Jiang Wei | led the way in the southern campaign
+Zhang Bao #171 | Zhang Fei | his father's serpent spear
+Zhou Cang | Guan Yu | bore Guan Yu's blade
+Liao Hua | Xiahou Dun | from the first day of Shu to the last
+Ma Dai | Ma Chao | rode with Ma Chao
+Yan Yan | Huang Zhong | the other old general
+Li Yan | Huang Zhong | fought Huang Zhong to a draw
+Wang Ping | Zhao Yun | steady at Jie Ting
+Liu Feng | Liu Bei | the adopted son
+Liu Chan | Liu Bei | the second emperor
+Ma Su | Zhuge Liang | Zhuge Liang's pupil
+Ma Liang | Zhuge Liang | "White Eyebrows"
+Fa Zheng | Zhuge Liang | planned the Shu campaign
+Sha Moke | Xu Zhu | king of the Wu Xi, with a spiked club
+
+# the others
+Gongsun Zan | Jiang Wei | the "General of Bai Ma": a spear with two heads
+Zhang Xiu | Zhao Yun | the king of spears in the north
+Hu Che Er | Dian Wei | stole Dian Wei's weapon
+Zhang Ren | Zhang Liao | "A man cannot serve two masters"
+Liu Biao | Sun Quan | governor of Jing
+Han Sui | Ma Chao | lord of the west, with Ma Chao
+Huang Zu | Sun Jian | the end of Sun Jian
+Yan Baihu | Zhang He | the "White Tiger": claws
+Huang Cheng Yuan | Yue Ying | Yue Ying's father
+Yu Ji | Pang Tong | the mystic
+He Jin | Dong Zhuo | the grand general
+Huangfu Song | Sun Jian | put the rebellion down
+Zhu Jun | Sun Quan | put the rebellion down
+
+# Nanman
+King Mulu | Zhang Jiao | calls on wind and rain
+King Duosi | Pang Tong | "the wisest man in all of Nanman"
+Wu Tugu | Xu Zhu | an extremely large man
+Meng You | Meng Huo | the younger brother: the same fists
+Dailai Dongzhu | Zhu Rong | Zhu Rong's brother: the family's blade
+Jinhuan Sanjie | Gan Ning | first cavern: the pirate sword
+Dong Tu Ne | Gan Ning | second cavern: the pirate sword
+Ahui Nan | Gan Ning | third cavern: the pirate sword
+Mang Yachang | Gan Ning | Meng Huo's lieutenant: the pirate sword
+E Huan | Lu Bu | Gao Ding's giant, with a halberd like Lu Bu's

@@ -135,8 +135,8 @@ std::vector<Colour> colours_of(const std::vector<Colour> &picture, int wide, std
 
 // The portrait `times` as large as it is; empty if there is none
 std::vector<Pixel> portrait_at(std::uint32_t portrait, int times) {
-    const std::uint32_t block = kPortraitBlocks + portrait * kBlockSize, pixels = ld32(block + 0x120), palette = ld32(block + 0x130);
-    if (portrait >= kPortraits || ld32(block + 0x40) != kWide || ld32(block + 0x44) != kHigh || !pixels || !palette) return {};
+    const std::uint32_t own = looks::face_block(portrait), block = own ? own : kPortraitBlocks + portrait * kBlockSize, pixels = ld32(block + 0x120), palette = ld32(block + 0x130);
+    if ((!own && portrait >= kPortraits) || ld32(block + 0x40) != kWide || ld32(block + 0x44) != kHigh || !pixels || !palette) return {};
     std::vector<Pixel> small(kWide * kHigh);
     for (std::uint32_t i = 0; i < small.size(); ++i) {
         const std::uint32_t colour = ld32(palette + static_cast<std::uint32_t>(unswizzled(ld8(pixels + i))) * 4);
@@ -182,6 +182,7 @@ constexpr int kEyes[kPortraits - kFirstPortrait] = {75, 73, 73, 72, 73, 78, 77, 
 // of video memory). They look to the left there, and the portraits to the right
 void draw_eyes(std::uint32_t portrait, std::uint32_t strip, std::uint32_t palette) {
     const std::vector<Pixel> big = portrait < kFirstPortrait ? std::vector<Pixel>{} : portrait_at(portrait, 2);
+    const int eyes = portrait < kPortraits ? kEyes[portrait < kFirstPortrait ? 0 : portrait - kFirstPortrait] : 74;
     std::array<Pixel, 256> colours;
     for (int k = 0; k < 256; ++k)
         for (std::uint32_t i = 0; i < 4; ++i) colours[static_cast<std::size_t>(k)][i] = ld8(palette + static_cast<std::uint32_t>(unswizzled(k)) * 4 + i);
@@ -189,7 +190,7 @@ void draw_eyes(std::uint32_t portrait, std::uint32_t strip, std::uint32_t palett
         for (int x = 0; x < kWide * 2; ++x) {
             Pixel want{};
             if (!big.empty()) {
-                const Pixel &p = big[static_cast<std::size_t>((kEyes[portrait - kFirstPortrait] - 13 + y) * kWide * 2 + kWide * 2 - 1 - x)];
+                const Pixel &p = big[static_cast<std::size_t>((eyes - 13 + y) * kWide * 2 + kWide * 2 - 1 - x)];
                 want[3] = std::clamp(p[3], 0.0f, 128.0f);
                 for (std::size_t i = 0; i < 3 && want[3] >= 1; ++i) want[i] = std::clamp(p[i] / want[3], 0.0f, 255.0f);
             }
@@ -210,7 +211,7 @@ void draw_eyes(std::uint32_t portrait, std::uint32_t strip, std::uint32_t palett
 // loaded, for its size and form, and the same with a name of the versus screen,
 std::uint32_t painting_wanted(Cpu &c) {  // 0x130930
     const std::uint32_t archive = c.r[4].w[0], size = c.r[6].w[0], number = size ? c.r[5].w[0] / size : 0;
-    const bool painting = archive == kPaintingArchive && size == kPaintingSectors && number >= kFirstPortrait && number < kPortraits;
+    const bool painting = archive == kPaintingArchive && size == kPaintingSectors && number < kPortraits && (number >= kFirstPortrait || (number >= 42 && looks::face_of_player(number)));
     if (!(painting || (archive == kNameArchive && size == kNameSectors && officer(number))) || c.r[5].w[0] % size) return 0;
     g_wanted = number, g_archive = archive, g_stack = c.r[29].w[0];
     c.r[5].sd[0] = 0;
@@ -220,7 +221,8 @@ std::uint32_t painting_wanted(Cpu &c) {  // 0x130930
 // and the portrait takes its place. s1 is where it was loaded to
 std::uint32_t painting_loaded(Cpu &c) {  // 0x130A38
     if (!g_wanted || c.r[29].w[0] + 0x40 != g_stack) return 0;
-    if (g_archive == kPaintingArchive) paint(g_wanted, c.r[17].w[0]);
+    const std::uint32_t own = g_archive == kPaintingArchive ? looks::face_of_player(g_wanted) : 0;
+    if (g_archive == kPaintingArchive) own && looks::painted(own, c.r[17].w[0]) ? void() : paint(own ? own : g_wanted, c.r[17].w[0]);
     else draw_versus_name(g_wanted, c.r[17].w[0] + kPixels);
     g_wanted = 0;
     return 0;

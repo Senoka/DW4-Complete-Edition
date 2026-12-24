@@ -58,7 +58,7 @@ constexpr std::uint32_t kFirstSprite = 50, kSpriteRoom = 50;  // those of the bu
 constexpr std::uint32_t kPictures = 26, kLabels = 10, kWords = 14, kIcons = 15, kRowNames = 8, kChoices = 22, kChoicesLit = 23, kBar = 17, kBarLit = 18;
 
 // ---------------------------------------------------------------- ours: the file, then what has to stay with a saved state
-constexpr std::uint32_t kFile = 0x3E00000, kFileRoom = 0x20000, kMagic = 0x45344544, kVersion = 6;
+constexpr std::uint32_t kFile = 0x3E00000, kFileRoom = 0x20000, kMagic = 0x45344544, kVersion = 8;
 constexpr std::uint32_t kReady = kFile + kFileRoom, kPhase = kReady + 4, kStep = kReady + 8, kRow = kReady + 12, kTex0 = kReady + 16;
 constexpr std::uint32_t kGuests = kReady + 0x40, kGuestsPhase = kGuests + 4, kGuestsStep = kGuests + 8, kGuestsRow = kGuests + 12, kGuestsSay = kGuests + 16;  // our rows on another page: which page
 constexpr std::uint32_t kPageTexture = 0x3100;  // in video memory, between the background (its last page ends at 0x30CC) and the font (0x34C0): on the sheet of the weapons (weapon_sheet)
@@ -106,14 +106,14 @@ struct Box {
     int x, y, w, h;
 };
 constexpr int kNames = 50, kNameW = 160, kValues = 222, kValueW = 368, kBoxH = 20, kTop = 107, kLast = 335;
-constexpr Box kFrame{53, 115, 534, 266}, kSaid{kValues, 335, kValueW, 50}, kSaidBelow{232, 336, 358, 50};
-constexpr int kWordRow = 21;    // the row of the page's picture with LARGE and HUGE; the names of all rows are above it, and 4:3 and 16:9 below
+constexpr Box kFrame{53, 115, 534, 266}, kSaid{kValues, 335, kValueW, 50}, kSaidBelow{232, 341, 358, 50};
+constexpr int kWordRow = 28;    // the row of the page's picture with LARGE and HUGE; the names of all rows are above it, and four more pairs of words below
 constexpr int row_y(int row) {  // the last one stands apart
     const int page = graphics::page_of(row), at = row - graphics::first_of(page);
     return graphics::resets(row) ? kLast : kTop - 3 + at * 23;
 }
-constexpr int name_row(int row) {  // where its name is in the page's picture
-    return row == graphics::texture_filter ? 23 : row == graphics::renderer ? 24 : row < graphics::defaults ? row - (row > graphics::texture_filter) : row >= graphics::squad_size ? row - graphics::squad_size + 9 : row - graphics::effects + 12;
+constexpr int name_row(int row) {  // where its name is in the page's picture: as the rows follow one another, without the DEFAULTs
+    return row == graphics::sounds_at_once ? 27 : row == graphics::unique_officers ? 26 : row - graphics::page_of(row < graphics::kAllRows ? row : 0) - (row >= graphics::kAllRows ? graphics::kPages : 0);
 }
 
 void put(std::uint32_t at, Box b) { st16(at, static_cast<std::uint16_t>(b.x)), st16(at + 2, static_cast<std::uint16_t>(b.y)), st16(at + 4, static_cast<std::uint16_t>(b.w)), st16(at + 6, static_cast<std::uint16_t>(b.h)); }
@@ -207,26 +207,29 @@ void show(const Cpu &c) {
         p.grey = off(last);
         p.add(kRowNames, {kNames, kLast + p.middle - 12, kNameW, 24}, 0, 24);
         const auto bar_of = [&](int r, int at, int steps) { p.grey = off(r), bar(p, row_y(r), at, steps, 26); };  // the rows stand close
-        if (first)
+        const auto pair = [&](int r, int words, bool second) { p.grey = off(r), word(p, 244, row_y(r), true, 0, 24 * (kWordRow + words), !second), word(p, 328, row_y(r), true, 80, 24 * (kWordRow + words), second); };
+        if (page == 2) {
+            bar_of(resolution, scale(), 4), bar_of(texture_filter, s.filter + 1, kFilters + 1);
+            pair(aspect, 1, wide()), pair(renderer, 2, s.vulkan), pair(upscaling, 3, s.upscaling != 0), pair(buttons, 4, s.xbox);
+            p.grey = false, on_or_off(p, 244, row_y(vsync), s.vsync);
+        } else if (page == 1)
             for (int r = effects; r < fx_defaults; ++r) {
-                if (r == renderer) p.grey = false, word(p, 244, row_y(r), true, 0, 24 * 25, !s.vulkan), word(p, 328, row_y(r), true, 80, 24 * 25, s.vulkan);
-                else if (!fx_switch(r)) bar_of(r, fx_level(r), kLevels);
+                if (!fx_switch(r)) bar_of(r, fx_level(r), kLevels);
                 else p.grey = off(r), on_or_off(p, 244, row_y(r), fx_level(r) != 0);
             }
     }
     if (alpha && !first) {
         const auto bar_of = [&](int r, int at, int steps) { p.grey = off(r), bar(p, row_y(r), at, steps, 26); };  // its rows stand closer
-        bar_of(level_view, s.level_view, 5), bar_of(troop_view, s.troop_view, 5), bar_of(soldiers, troop_step() + 1, troop_steps()), bar_of(resolution, scale(), 4), bar_of(texture_filter, s.filter + 1, kFilters + 1);
+        bar_of(level_view, s.level_view, 5), bar_of(troop_view, s.troop_view, 5), bar_of(soldiers, troop_step() + 1, troop_steps());
         bar_of(field_of_view, fov_step() + 1, fov_steps()), bar_of(camera_height, s.height + 1, kHeights + 1), bar_of(cpu_power, s.power, 4);
+        on_or_off(p, 244, row_y(center_camera), s.center);
         p.grey = false, on_or_off(p, 244, row_y(original_game), chosen().original);
-        p.grey = off(aspect);
-        word(p, 244, row_y(aspect), true, 0, 24 * (kWordRow + 1), !wide()), word(p, 328, row_y(aspect), true, 80, 24 * (kWordRow + 1), wide());
     }
     for (std::uint32_t i = p.next; i < kSpriteRoom; ++i) st8(kSprites + (kFirstSprite + i) * kSpriteSize + 3, 0);
     say(c, kSaid, alpha ? description(static_cast<int>(row)) : std::string(), alpha);
-    const char *const which = first ? "L1 R1  2/2" : "L1 R1  1/2";
+    const std::string which = std::string(settings().xbox ? "LB RB  " : "L1 R1  ") + std::to_string(page + 1) + "/3";
     st8(kShortLine, alpha != 0), st8(kShortLine + 1, static_cast<std::uint8_t>(alpha)), st16(kShortLine + 2, 484), st16(kShortLine + 4, 70);
-    for (std::uint32_t i = 0; i <= std::strlen(which); ++i) st8(kShortLine + 6 + i, static_cast<std::uint8_t>(which[i]));
+    for (std::uint32_t i = 0; i <= which.size(); ++i) st8(kShortLine + 6 + i, static_cast<std::uint8_t>(which[i]));
 }
 
 // The entries as the menu's other pages expect them
@@ -268,11 +271,11 @@ void buttons(const Cpu &c) {
         st32(kRow, static_cast<std::uint32_t>(row));
         glow_from(23, 1), hint(c, row), play(c, kMoved);
     } else if (pressed & 0xC00) {  // L1, R1: the other page
-        row = other_page(row);
+        row = other_page(row, pressed & 0x800 ? 1 : -1);
         st32(kRow, static_cast<std::uint32_t>(row));
         glow_from(23, 1), hint(c, row), play(c, kMoved);
     } else if (pressed & 0x4000) {
-        if ((row == defaults && set_defaults()) || (row == fx_defaults && set_effects_off())) play(c, kChosen);
+        if (resets(row) && set_defaults(row)) play(c, kChosen);
     } else if (repeated & 0xA0) {
         if (change(row, repeated & 0x20 ? 1 : -1)) play(c, kChanged);
     }
@@ -282,14 +285,14 @@ void buttons(const Cpu &c) {
 struct Guests {
     std::uint32_t state, row_at;    // of the page, and where its chosen row is
     int above, last;                // the game's row ours stand below, and its last one, which sets everything back
-    int rows[3], y[3], count;
+    int rows[4], y[4], count;
     Box name, value;                // y is the row's
     std::uint32_t first_box, glow;  // entries the page does not use
     std::uint32_t first_glow;       // that of the game's first row
     bool says;
 };
 constexpr Guests kGuestRows[] = {
-    {0, 0x6AE064, 1, 2, {graphics::original_game, graphics::squad_size, graphics::mass_battles}, {216, 256, 296}, 3, {60, 0, 160, 28}, {232, 0, 358, 28}, 5, 5, 0, true},
+    {0, 0x6AE064, 1, 2, {graphics::original_game, graphics::squad_size, graphics::mass_battles, graphics::unique_officers}, {210, 242, 274, 306}, 4, {60, 0, 160, 28}, {232, 0, 358, 28}, 5, 5, 0, true},
     {2, 0x6AE07C, 2, 4, {graphics::sounds_at_once}, {233}, 1, {50, 0, 160, 28}, {222, 0, 368, 28}, 0, 0, 9, false},
 };
 constexpr int kTestTextY = 0xFD;  // the line of the sound test
@@ -302,10 +305,10 @@ void make_room() {
         int y;
     };
     const auto put_y = [](std::uint32_t at, int y) { st16(at, static_cast<std::uint16_t>(y)); };
-    for (const Row &r : {Row{0x0F, 0x0F, 165}, {0x14, 0x14, 165}, {0x10, 0x10, 199}, {0x15, 0x15, 199}, {0x11, 0x11, 249 + kTestLower}, {0x16, 0x16, 249 + kTestLower}, {0x12, 0x12, 303}, {2, 2, 340}})
+    for (const Row &r : {Row{0x0F, 0x0F, 165}, {0x14, 0x14, 165}, {0x10, 0x10, 199}, {0x15, 0x15, 199}, {0x11, 0x11, 249 + kTestLower}, {0x16, 0x16, 249 + kTestLower}, {0x12, 0x12, 303}, {2, 2, 350}})
         put_y(kBoxPlaces + r.first * 8 + 2, r.y);
-    for (const Row &r : {Row{10, 10, 165}, {11, 11, 199}, {12, 12, 249 + kTestLower}, {13, 13, 303}, {2, 2, 340}}) put_y(kGlowPlaces + r.first * 8 + 2, r.y), put_y(kGlows + r.first * kGlowSize + 6, r.y);
-    for (const Row &r : {Row{0x63, 0x63, 167}, {0x64, 0x64, 201}, {0x65, 0x65, 251 + kTestLower}, {0x66, 0x66, 305}, {0x6B, 0x6C, 163}, {0x6D, 0x6E, 197}, {0x75, 0x7A, 255 + kTestLower}, {0x1E, 0x1E, 342}})
+    for (const Row &r : {Row{10, 10, 165}, {11, 11, 199}, {12, 12, 249 + kTestLower}, {13, 13, 303}, {2, 2, 350}}) put_y(kGlowPlaces + r.first * 8 + 2, r.y), put_y(kGlows + r.first * kGlowSize + 6, r.y);
+    for (const Row &r : {Row{0x63, 0x63, 167}, {0x64, 0x64, 201}, {0x65, 0x65, 251 + kTestLower}, {0x66, 0x66, 305}, {0x6B, 0x6C, 163}, {0x6D, 0x6E, 197}, {0x75, 0x7A, 255 + kTestLower}, {0x1E, 0x1E, 352}})
         for (std::uint32_t k = r.first; k <= r.last; ++k) put_y(kSpriteKinds + k * kKindSize + 4, r.y), put_y(kSprites + k * kSpriteSize + 6, r.y);
     put_y(kFramePlaces + 3 * 8 + 6, 206);
     st16(kFramePlaces + 4, 524), st16(kFramePlaces + 6, 251);
@@ -337,9 +340,10 @@ void show_guests(const Cpu &c, const Guests &g) {
             if (r == squad_size) word(p, 232, y, false, 0, 96, squad_step() == 0), word(p, 316, y, true, 0, 24 * kWordRow, squad_step() == 1), word(p, 400, y, true, 80, 24 * kWordRow, squad_step() == 2);
             else if (r == original_game) on_or_off(p, 232, y, chosen().original);
             else if (r == mass_battles) on_or_off(p, 232, y, s.crowded);
+            else if (r == unique_officers) on_or_off(p, 232, y, s.unique);
             else bar(p, y, s.sounds, kMostSounds);
         }
-    for (std::uint32_t i = p.next; i < 10; ++i) st8(kSprites + (kFirstSprite + i) * kSpriteSize + 3, 0);  // no more than ours: the last of the others are the SOUND page's
+    for (std::uint32_t i = p.next; i < 13; ++i) st8(kSprites + (kFirstSprite + i) * kSpriteSize + 3, 0);  // no more than ours: the last of the others are the SOUND page's
 
     if (g.says) {
         const float grown = std::min(share(say_step, 0, 6), boxes);

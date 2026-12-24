@@ -22,7 +22,7 @@ struct Settings {
     int glow = 0;      // bright places glow: 1 to 3
     int rays = 0;      // the sun's rays: 0, 1
     int colour = 0;    // 0 as it is, 1 natural, 2 vivid, 3 film
-    int edges = 0;     // smooth edges: 0, 1
+    int edges = 0;     // smooth edges: 0 to 3
     bool any() const { return shadows || ambient || bounce || light || relief || glow || rays || colour || edges; }
     bool operator==(const Settings &) const = default;
 };

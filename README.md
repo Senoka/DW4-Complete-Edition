@@ -40,17 +40,19 @@ takes 4 GB more for each.
 
 ## What is new
 
-With everything at its default the game plays as it did on the PlayStation 2. The rest is up to you, in the game's own option menus:
+At first the game plays as it did on the PlayStation 2, apart from Unique Officers (below), which SETTINGS switches off, and names centered over heads. The rest is up to you, in the game's own option menus:
 
 - **One game:** all modes of the three games from one main menu, with one memory card. It starts right in the menu. No disc swapping, no "load original".
 - **Bigger battles:** up to 384 soldiers on screen, squads of up to 20, and whole armies that join the fight at once.
-- **Picture:** true 16:9, a field of view up to 90 degrees, a higher camera, more view distance, sharper resolution, a texture filter.
+- **Picture:** true 16:9, a field of view up to 90 degrees, a higher camera, more view distance, sharper resolution, a texture filter, anti-aliasing, FSR upscaling, vsync on or off.
 - **Enhanced graphics:** shadows, lighting, surfaces, glow, sunbeams, colors and smooth edges, together or one by one.
-- **Officer Edit:** the whole editor of Empires in Xtreme Legends' own: six models, six voices, the motions of all 42 characters and the two of Fu Xi and Nu Wa, and the same
-  officers in every mode.
+- **Officer Edit:** the whole editor of Empires in Xtreme Legends' own: six models with portraits, twelve voices, the motions of all 42 characters and the two of Fu Xi and Nu Wa,
+  room for 52 officers, and the same ones in every mode.
+- **Unique Officers:** over a hundred of the better known generic officers have weapons that suit them, and the most famous a look and portrait of their own.
 - **Additional Officers:** the generic officers of every kingdom are playable, with the moves and lines Empires has for them.
 - **Sound:** many more sounds at once, so big fights do not cut each other off.
-- **Turn lock:** off lets you turn your attacks the way Empires does.
+- **Turn lock:** off lets you turn your attacks the way Empires does. **Center camera** puts it behind you with L1.
+- **Buttons:** the pictures of a PlayStation or an Xbox controller.
 - **ORIGINAL GAME:** one switch that turns all of this off.
 
 ## Keys

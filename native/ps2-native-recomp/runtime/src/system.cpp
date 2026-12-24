@@ -602,6 +602,12 @@ void set_video_options(std::uint32_t options) { g_video_options.store(options, s
 std::uint32_t video_options() { return g_video_options.load(std::memory_order_relaxed); }
 void set_texture_filter(std::uint32_t places) { g_texture_filter.store(places, std::memory_order_relaxed); }
 std::uint32_t texture_filter() { return g_texture_filter.load(std::memory_order_relaxed); }
+static std::atomic<bool> g_vsync{true};
+void set_vsync(bool on) { g_vsync = on; }
+bool vsync() { return g_vsync; }
+static std::atomic<int> g_upscaling{0};
+void set_upscaling(int how) { g_upscaling = how; }
+int upscaling() { return g_upscaling; }
 void want_graphics_api(int api) { g_wanted_api.store(api); }
 int wanted_graphics_api() { return g_wanted_api.load(); }
 void note_graphics_api(int api) { g_used_api.store(api); }

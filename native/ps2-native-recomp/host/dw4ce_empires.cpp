@@ -42,6 +42,7 @@ std::uint32_t logos(Cpu &c) {
 
 // 0x1F265C, every frame of the menu before the buttons are looked at. s1: the mode it returns.
 std::uint32_t menu_buttons(Cpu &c) {
+    unique::now();
     if (edited::opens_editor(c)) return ENTER(0x1F27B4);
     if (!complete_edition() || !(ld32(kPressed) & kTriangle)) return 0;
     Guest g(c);
@@ -86,8 +87,29 @@ constexpr Hook kHooks[] = {
     HOOK(0x13B140, edited::taken_empires),
     HOOK(0x13B2B0, edited::taken_empires),
     HOOK(0x13B490, edited::written_empires),
+    HOOK(0x1FD3E4, edited::voice_unpacked),
+    HOOK(0x6A8A20, edited::empires_files),
+    HOOK(0x143F10, edited::voice_named),
     // larger tables
     HOOK(0x16E7F0, tables_made),
+    HOOK(0x1CA3A0, unique::battle),
+    HOOK(0x1C9570, looks::parts_loaded),
+    HOOK(0x1C8FD0, looks::parts_placed),
+    HOOK(0x1C7FF0, looks::parts_freed),
+    HOOK(0x20BEA0, looks::parts_drawn),
+    HOOK(0x14F170, looks::face_sent_of),
+    HOOK(0x14F220, looks::face_asked),
+    HOOK(0x14F270, looks::face_sent),
+    HOOK(0x14F2F0, looks::bar_wanted),
+    HOOK(0x2DE6E0, looks::scene),
+    HOOK(0x1513C4, looks::talker_loaded),
+    HOOK(0x1513D8, looks::talker_loaded),
+    HOOK(0x20BD80, looks::talker_edited),
+    HOOK(0x20BB10, looks::painting_edited),
+    HOOK(0x13E7A0, looks::body_asked_empires),
+    HOOK(0x14F380, looks::bar_loaded),
+    HOOK(0x196060, tags::name),
+    HOOK(0x195E90, tags::bar),
     HOOK(0x12E830, memory_wanted),
     HOOK(0x12E700, memory_freed),
     HOOK(0x169424, member_made),
