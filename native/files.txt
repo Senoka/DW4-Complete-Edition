@@ -90,6 +90,7 @@ native/ps2-native-recomp/host/dw4ce_kingdoms.inc
 native/ps2-native-recomp/host/dw4ce_looks.cpp
 native/ps2-native-recomp/host/dw4ce_looks.inc
 native/ps2-native-recomp/host/dw4ce_mainmenu.cpp
+native/ps2-native-recomp/host/dw4ce_memory.cpp
 native/ps2-native-recomp/host/dw4ce_menu.cpp
 native/ps2-native-recomp/host/dw4ce_models.cpp
 native/ps2-native-recomp/host/dw4ce_near.cpp

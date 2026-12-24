@@ -198,6 +198,9 @@ def link(objects, empires):
     say('putting the game together')
     os.makedirs(BUILT, exist_ok=True)
     host = [os.path.splitext(f)[0] for f in os.listdir(os.path.join(READY, KIND, 'host')) if f.endswith('.obj')]
+    # an update is unpacked over the old folder: a part the new version no longer has is still there
+    sources = os.path.join(ENGINE, 'host')
+    host = [n for n in host if not n.startswith('dw4ce') or os.path.exists(os.path.join(sources, n + '.cpp')) and n != 'dw4ce_tags']
     first = 'main_with_empires' if empires else 'main'
     parts = ['ready/%s/host/%s.obj' % (KIND, n) for n in [first] + sorted(n for n in host if not n.startswith('main'))]
     words = [*MACHINE, '-ffp-contract=off', '-O3', '-DNDEBUG', '-mwindows', '-static-libgcc', '-static-libstdc++', '-Wl,--stack,16777216', *parts, *objects,

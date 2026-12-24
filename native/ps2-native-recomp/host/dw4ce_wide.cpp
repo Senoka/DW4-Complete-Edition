@@ -587,7 +587,9 @@ struct Screen {
             return places[i] = taller(224), true;                                                  // the places on the map, and the trail from the chosen one
         }
         if (forces && wide[i] < 0 && ((s.z >= 2 && s.z <= 4 && s.prim == 6) || (s.z == 0x32 && s.y0 >= 318 && s.y1 <= 402))) return places[i] = squeezed(kMiddle * 0.4f), true;
-        if (faces && wide[i] < 0 && s.z == 0x32 && s.y0 >= 330 && s.y1 <= 402 && (s.texture == 0x2F00 || s.x1 < 464)) return places[i] = squeezed(0), true;
+        // The glow is at the chosen head's middle, wherever in the row that is (0x6217D0: the head's middle is 32 * place + 48, the glow begins 36 before it): it goes with the heads
+        const bool chosen = s.prim == 6 && s.texture == kFrames && std::fabs(s.u0 - 328) < 1 && std::fabs(s.v0 - 192) < 1;
+        if (faces && wide[i] < 0 && s.z == 0x32 && s.y0 >= 330 && s.y1 <= 402 && (s.texture == 0x2F00 || chosen || s.x1 < 464)) return places[i] = squeezed(0), true;
         if (empires && s.texture == kFrames && s.textured && s.y0 == 24 && s.y1 == 32) return places[i] = squeezed(kMiddle), true;    // the line behind a page's name
         if (s.x0 >= kWidth) return places[i] = squeezed(kFree), true;    // waiting beyond an edge
         if (s.x1 <= 0) return places[i] = squeezed(0), true;

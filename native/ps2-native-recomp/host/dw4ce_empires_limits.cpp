@@ -110,9 +110,9 @@ std::uint32_t memory_wanted(Cpu &c) {
     const std::uint32_t back = c.r[31].w[0];
     const bool records = back == 0x1CD854, slots = back == 0x1CC188 || back == 0x1CC26C || back == 0x1CC30C;
     const bool parts = back == 0x1CD8C4 || back == 0x1CD8FC || back == 0x1CD9CC || back == 0x1CD9E8;
-    if (!records && !slots && !parts) return 0;
+    if (!records && !slots && !parts) return reserve::wanted(c);
     if (records) set(FreedModels, large_tables() ? kMore : 0), set(FreedRecord, large_tables() ? kMore * kRecordSize : 0);
-    if (!large_tables()) return 0;
+    if (!large_tables()) return reserve::wanted(c);
     if (back == 0x1CC188) g_heap = kHeap;  // the first of them
     std::uint32_t at = kRecords;
     if (!records) {
@@ -127,7 +127,10 @@ std::uint32_t memory_wanted(Cpu &c) {
     return kReturn | back;
 }
 // 0x12E700: and given back
-std::uint32_t memory_freed(Cpu &c) { return c.r[4].w[0] >= kHeap && c.r[4].w[0] < kRamSize ? kReturn | c.r[31].w[0] : 0; }
+std::uint32_t memory_freed(Cpu &c) {
+    if (const std::uint32_t back = reserve::freed(c)) return back;
+    return c.r[4].w[0] >= kHeap && c.r[4].w[0] < kRamSize ? kReturn | c.r[31].w[0] : 0;
+}
 
 // 0x169424: the list of free members is made. s1 the number, s0 the node. 255 means nobody, and 256 has the low byte of the first player.
 std::uint32_t member_made(Cpu &c) {

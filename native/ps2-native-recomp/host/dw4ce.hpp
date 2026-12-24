@@ -92,6 +92,11 @@ std::uint32_t face_sent_of(ps2::Cpu &), face_asked(ps2::Cpu &), bar_wanted(ps2::
 std::uint32_t face_of(std::uint32_t record), face_of_player(std::uint32_t portrait), face_block(std::uint32_t face);  // portraits of their own; 0: none
 }
 
+// More memory when the console's is full (dw4ce_memory.cpp)
+namespace reserve {
+std::uint32_t made(ps2::Cpu &), wanted(ps2::Cpu &), wanted_anywhere(ps2::Cpu &), given(ps2::Cpu &), freed(ps2::Cpu &);
+}
+
 // The better known of the officers with arms of their own (dw4ce_unique.cpp)
 namespace unique {
 void now();                        // no battle is running: everybody as the setting says

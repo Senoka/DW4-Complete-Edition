@@ -37,7 +37,7 @@ using namespace ps2;
 namespace {
 
 // Two halves used in turn: what a loaded state still has under way refers to the one it was saved with (the first word tells which)
-constexpr std::uint32_t kRoom = 0x3200000, kHalf = 0x600000;
+constexpr std::uint32_t kRoom = 0x3200000, kHalf = 0x400000;  // the reserve of dw4ce_memory.cpp is behind them
 constexpr std::array kShares{0.5f, 0.25f, 0.14f};
 // From how far on a copy is used; the height of a man in the picture is about 146,000 lines (of 448) divided by this
 constexpr std::array<float, 3> kFrom{1300, 2600, 5200};
