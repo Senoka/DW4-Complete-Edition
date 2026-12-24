@@ -145,21 +145,28 @@ struct Screen {
         }
     }
 
-    // Names and bars over heads: sprites in the world and what is written on them, smaller where they are. They hang on the place where the
-    // game puts the left edge of a name (its shadow begins 2 before it) and of what is in a bar (its frame begins 8 before it), measured in both shapes.
+    // Names and bars over heads: sprites in the world and what is written on them. The games work out one point P for a head and hang both on it (Xtreme
+    // Legends 0x19A9A0): a name begins at P, its shadow 2 before it; a bar's inside begins at P, its frame 8 before it. In 16:9 P is the head as well, and each
+    // of them gets 3/4 as wide around its own P, so it stands to the head as in 4:3. A name begins with its shadow and a bar with the left end of its frame, 8
+    // wide with the next piece behind it: soldiers at the same depth come right after one another. (runs/signs.py and runs/drawn.py check it by the numbers.)
     void signs() {
         for (int i = 0; i < n;) {
             const std::uint32_t z = shapes[i].z;
-            Box b;
-            bool sign = false, bar = false;
             int j = i;
-            for (; j < n && shapes[j].z == z && wide[j] < 0; ++j) {
-                if (nothing(shapes[j])) continue;
-                b.add(shapes[j]);
-                sign |= shapes[j].prim == 6 && shapes[j].textured, bar |= shapes[j].prim == 6 && shapes[j].texture == kFrames;
+            bool sign = false;
+            for (; j < n && shapes[j].z == z && wide[j] < 0; ++j) sign |= !nothing(shapes[j]) && shapes[j].prim == 6 && shapes[j].textured;
+            if (sign && z && z < kDisplays) {
+                bool begun = false;
+                float point = 0;
+                for (int k = i; k < j; ++k) {
+                    const Shape &s = shapes[k];
+                    if (s.prim == 6 && s.textured && s.x1 > s.x0) {
+                        const bool end = s.texture == kFrames && std::fabs(s.x1 - s.x0 - 8) < 0.1f && k + 1 < j && std::fabs(shapes[k + 1].x0 - s.x1) < 0.1f;
+                        if (end || s.texture != kFrames || !begun) point = s.x0 + (s.texture == kFrames ? 8.0f : 2.0f), begun = true;
+                    }
+                    if (begun) places[k] = squeezed((1 - kSmaller) * point);
+                }
             }
-            if (sign && z && z < kDisplays)
-                for (int k = i; k < j; ++k) places[k] = squeezed((1 - kSmaller) * (b.x0 + (bar ? 8 : 2)));
             i = std::max(j, i + 1);
         }
     }
@@ -869,7 +876,7 @@ void decide(const std::vector<Shape> &given, std::vector<Place> &places, std::ui
         const Shape &a = shapes[i];
         const Place &p = places[i];
         if (!nothing(a) && a.frame == kPicture)
-            std::fprintf(stderr, "[wide] %4d %4.0f,%4.0f-%4.0f,%4.0f z%-4X p%d T%-4X %08X %s x%.2f+%.0f y%.2f uv %.0f,%.0f-%.0f,%.0f\n", i, a.x0, a.y0, a.x1, a.y1, a.z, a.prim,
+            std::fprintf(stderr, "[wide] %4d %6.2f,%6.2f-%6.2f,%6.2f z%-4X p%d T%-4X %08X %s x%.2f+%.3f y%.2f uv %.0f,%.0f-%.0f,%.0f\n", i, a.x0, a.y0, a.x1, a.y1, a.z, a.prim,
                          a.textured ? a.texture : 0, a.rgba, p.how == Place::keep ? "keep" : p.how == Place::filled ? "fill" : "move", p.ax, p.bx, p.ay, a.u0, a.v0, a.u1, a.v1);
         if (!s.up.empty() && s.top(i) == i && !nothing(a)) {
             Box b;

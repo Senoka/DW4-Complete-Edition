@@ -100,7 +100,6 @@ native/ps2-native-recomp/host/dw4ce_officer_painting.cpp
 native/ps2-native-recomp/host/dw4ce_officers.cpp
 native/ps2-native-recomp/host/dw4ce_playlog.cpp
 native/ps2-native-recomp/host/dw4ce_squads.cpp
-native/ps2-native-recomp/host/dw4ce_tags.cpp
 native/ps2-native-recomp/host/dw4ce_thin.cpp
 native/ps2-native-recomp/host/dw4ce_thin.hpp
 native/ps2-native-recomp/host/dw4ce_unique.cpp

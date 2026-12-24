@@ -99,11 +99,6 @@ void gained();                     // the values of the played officers were rea
 std::uint32_t battle(ps2::Cpu &);  // a battle is about to put together which moves it needs
 }
 
-// Names and bars over the heads (dw4ce_tags.cpp)
-namespace tags {
-std::uint32_t name(ps2::Cpu &), bar(ps2::Cpu &);
-}
-
 namespace edited {
 constexpr std::uint32_t kPlaces = 4, kShelf = 52;  // officers a game has at a time, and files there are
 bool on_shelf(std::uint32_t file);                 // somebody is in it

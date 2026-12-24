@@ -803,8 +803,6 @@ constexpr Hook kHooks[] = {
     HOOK(0x13E230, looks::body_asked),
     HOOK(0x153160, looks::face_sent),
     HOOK(0x17E030, looks::face_speaks),
-    HOOK(0x19B080, tags::name),
-    HOOK(0x19AEA0, tags::bar),
     HOOK(0x20F670, figures::parts_placed),
     HOOK(0x61F3C0, editor::file_shown),
     HOOK(0x6209FC, editor::file_input),

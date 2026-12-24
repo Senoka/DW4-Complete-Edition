@@ -108,8 +108,6 @@ constexpr Hook kHooks[] = {
     HOOK(0x20BB10, looks::painting_edited),
     HOOK(0x13E7A0, looks::body_asked_empires),
     HOOK(0x14F380, looks::bar_loaded),
-    HOOK(0x196060, tags::name),
-    HOOK(0x195E90, tags::bar),
     HOOK(0x12E830, memory_wanted),
     HOOK(0x12E700, memory_freed),
     HOOK(0x169424, member_made),

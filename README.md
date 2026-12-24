@@ -40,7 +40,7 @@ takes 4 GB more for each.
 
 ## What is new
 
-At first the game plays as it did on the PlayStation 2, apart from Unique Officers (below), which SETTINGS switches off, and names centered over heads. The rest is up to you, in the game's own option menus:
+At first the game plays as it did on the PlayStation 2, apart from Unique Officers (below), which SETTINGS switches off. The rest is up to you, in the game's own option menus:
 
 - **One game:** all modes of the three games from one main menu, with one memory card. It starts right in the menu. No disc swapping, no "load original".
 - **Bigger battles:** up to 384 soldiers on screen, squads of up to 20, and whole armies that join the fight at once.
