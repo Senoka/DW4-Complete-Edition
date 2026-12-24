@@ -10,7 +10,7 @@ const Addresses kXlAddresses{
     .characters = 0x3623C0, .character_size = 0x230, .member_size = 0x40, .squads = 0x490CF0, .free_members = 0x49F920, .players = 0x362D78, .flags = 0x3626F0, .cells = 0x49DCA0,
     .models = 0x7619DC0, .models_at = 0,
     .view_matrix = 0x45B6E0, .views = 0x45A8A0, .matrices = 0x45AF60, .ahead_x = 0x45B268, .ahead_z = 0x45B288, .view_far = 0x490C1C, .packet = 0x44DD80, .lights = 0x55B4B0,
-    .goal_of = 0x207650, .ground_at = 0x136160, .put_at = 0x1EB670, .wall_between = 0x1711E0, .sight = 0x1356D0, .view_turned = 0x139800, .stop_feet = 0x1EC040, .look_at_target = 0x205A40,
+    .goal_of = 0x207650, .ground_at = 0x136160, .put_at = 0x1EB670, .wall_between = 0x1711E0, .stick = 0x217140, .sight = 0x1356D0, .view_turned = 0x139800, .stop_feet = 0x1EC040, .look_at_target = 0x205A40,
     .squad_goes = ENTER(0x16A8E8), .squad_stays = ENTER(0x16A908), .squad_asked = ENTER(0x160E5C), .squad_asked_again = ENTER(0x160F04), .placed_member = 18,
     .looks_back = {0x16F720, 0x16F8C0, 0x16F420, 0x16F308, 0x16F558}, .wants_back = {0x16F6FC, 0x16F89C, 0x16F3FC, 0x16F2E4, 0x205A88}, .target_found = ENTER(0x2DCB48),
     .player_asked = {{0x2057B0, 0x205930}, {0x2059A0, 0x205A40}}, .circle_done = ENTER(0x206038), .strikes = {0x2037F0, 0x203C60},

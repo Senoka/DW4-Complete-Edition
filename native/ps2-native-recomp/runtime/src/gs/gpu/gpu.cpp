@@ -2,6 +2,7 @@
 #include "hwdraw.hpp"
 #include "overlay.hpp"
 #include "setup.hpp"
+#include "shader_cache.hpp"
 #include "tiles.hpp"
 #include "ps2/depth_view.hpp"
 #include "ps2/hitch.hpp"
@@ -5933,7 +5934,9 @@ static bool open_backend([[maybe_unused]] std::uint32_t backends, const char *na
     // old FXC that comes with Windows. A non-empty dxc_dll is the full path of dxcompiler.dll (dxil.dll sits beside it).
     if (!dxc_dll.empty()) {
         extras.dx12ShaderCompiler = WGPUDx12Compiler_Dxc;
-        extras.dxcPath = WGPUStringView{dxc_dll.data(), dxc_dll.size()};
+        static std::string dxc;
+        dxc = shader_cache::begin(dxc_dll, g_options.game_dir.empty() ? "" : g_options.game_dir + "/shader-cache");
+        extras.dxcPath = WGPUStringView{dxc.data(), dxc.size()};
     } else {
         extras.dx12ShaderCompiler = WGPUDx12Compiler_Fxc;
     }
@@ -6345,7 +6348,7 @@ static bool compile_pipelines() {
         if (!g_pipelines[i]) return false;
     }
     if (strips && !(g_raster_strips = make_pipeline(kRaster, false, true))) return false;
-    std::fprintf(stderr, "[gpu] %d shaders compiled in %.0f ms\n", kPipelines, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - compile_start).count());
+    std::fprintf(stderr, "[gpu] %d shaders ready in %.0f ms%s%s\n", kPipelines, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - compile_start).count(), shader_cache::report().empty() ? "" : ", ", shader_cache::report().c_str());
 #ifdef __EMSCRIPTEN__
     if (has_mip) build_mip();  // the browser build has no threads
 #endif

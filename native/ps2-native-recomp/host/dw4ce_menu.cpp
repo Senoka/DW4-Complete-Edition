@@ -138,7 +138,7 @@ void save() {
     }
     std::fprintf(f, "# What the GRAPHICS page of the Option menu holds. The game writes this file when a page is left; the resolution and 16:9 are in keys.ini.\n"
                     "# 1: the game as it came on the disc. The other numbers then wait until this is 0 again.\noriginal_game = %d\n"
-                    "view_distance = %d\ntroop_distance = %d\nsoldiers = %d\nfield_of_view = %d\n# How far the camera behind the player is raised, 0 to 3.\ncamera_height = %d\n# 1: guarding (L1) brings the camera behind the player also while running.\ncenter_camera = %d\ncpu_power = %d\n"
+                    "view_distance = %d\ntroop_distance = %d\nsoldiers = %d\nfield_of_view = %d\n# How far the camera behind the player is raised, 0 to 3.\ncamera_height = %d\n# 1: the right stick turns the camera.\nturn_camera = %d\n# 1: guarding (L1) brings the camera behind the player also while running.\ncenter_camera = %d\n# 1: L1 does that in the middle of an attack.\nattack_centering = %d\ncpu_power = %d\n"
                     "# How textures are read: 0 as in the original, 1 trilinear, 2, 4, 8 or 16 for anisotropic filtering.\ntexture_filter = %u\n"
                     "# From the SETTINGS page: people in a squad (0: 4 to 6 as in the original), and whether every squad joins the fight at once.\nsquad_size = %d\nmass_battles = %d\n"
                     "# 0: the stick turns you while you attack, as in Empires. 1: attacks turn to the enemy, as in the original Xtreme Legends.\nturn_lock = %d\n"
@@ -149,7 +149,7 @@ void save() {
                     "# 1: every picture waits for the screen, even and without tearing. 0: it is shown at once.\nvsync = %d\n"
                     "# How a picture smaller than the screen is enlarged: 0 plainly, 1 with AMD FSR.\nupscaling = %d\n"
                     "# 1: the games show the buttons of an Xbox controller.\nxbox_buttons = %d\n",
-                 s.original ? 1 : 0, s.level_view, s.troop_view, s.troops, s.fov, s.height, s.center ? 1 : 0, s.power, filter_places(s.filter), s.squad, s.crowded ? 1 : 0, s.turn_lock ? 1 : 0, s.unique ? 1 : 0, s.sounds, s.shadows, s.shade, s.light, s.surfaces, s.glow, s.colors, s.sunbeams, s.edges, s.vulkan ? 1 : 0, s.vsync ? 1 : 0, s.upscaling, s.xbox ? 1 : 0);
+                 s.original ? 1 : 0, s.level_view, s.troop_view, s.troops, s.fov, s.height, s.turn ? 1 : 0, s.center ? 1 : 0, s.center_attack ? 1 : 0, s.power, filter_places(s.filter), s.squad, s.crowded ? 1 : 0, s.turn_lock ? 1 : 0, s.unique ? 1 : 0, s.sounds, s.shadows, s.shade, s.light, s.surfaces, s.glow, s.colors, s.sunbeams, s.edges, s.vulkan ? 1 : 0, s.vsync ? 1 : 0, s.upscaling, s.xbox ? 1 : 0);
     std::fclose(f);
 }
 
@@ -198,7 +198,9 @@ static std::string about(int row) {
     case aspect: return wide() ? "Shape of the picture.\nWide: you see more at the sides." : "Shape of the picture.\nAs in the original.";
     case field_of_view: return "How wide the view is in battle.\n" + (s.fov <= kFov ? std::string("45 degrees, as in the original.") : std::to_string(s.fov) + " degrees, originally 45.");
     case camera_height: return "How high the camera is in battle.\n" + (s.height <= 0 ? std::string("As in the original.") : s.height == 1 ? "A little higher." : s.height == 2 ? "Higher." : "Highest.");
-    case center_camera: return std::string(s.xbox ? "LB" : "L1") + " brings the camera behind you.\n" + (s.center ? "Always." : "Not while you run, as in the original.");
+    case turn_camera: return s.turn ? "The right stick turns the camera\naround you, up and down too." : "The right stick does nothing,\nas in the original.";
+    case center_camera: return std::string(s.xbox ? "LB" : "L1") + " brings the camera behind you.\n" + (s.center ? "While you run, too." : "Not while you run, as in the original.");
+    case attack_centering: return std::string(s.xbox ? "LB" : "L1") + " while you attack " + (s.center_attack ? "brings\nthe camera behind you." : "leaves\nthe camera, as in the original.");
     case cpu_power: return "How much of your PC is used.\n" + (s.power <= 1 ? std::string("As in the original.") : std::to_string(s.power) + " times the original.");
     default: return "Sets this page as in the original game.";
     }
@@ -224,7 +226,9 @@ bool change(int row, int step) {
     case aspect: set_widescreen(!wide()); break;
     case field_of_view: s.fov = std::clamp(s.fov + step * kFovStep, kFov, kFovMost); break;
     case camera_height: s.height = std::clamp(s.height + step, 0, kHeights); break;
+    case turn_camera: s.turn = !s.turn; break;
     case center_camera: s.center = !s.center; break;
+    case attack_centering: s.center_attack = !s.center_attack; break;
     case cpu_power: s.power = std::clamp(s.power + step, 1, 4); break;
     case renderer: s.vulkan = !s.vulkan; break;
     case vsync: s.vsync = !s.vsync, set_vsync(s.vsync); break;
@@ -250,7 +254,7 @@ bool set_defaults(int row) {
     const Settings first;
     switch (page_of(row)) {
     case 0:
-        s.level_view = first.level_view, s.troop_view = first.troop_view, s.troops = first.troops, s.power = heavier(s) ? kMorePower : first.power, s.fov = first.fov, s.height = first.height, s.center = first.center;
+        s.level_view = first.level_view, s.troop_view = first.troop_view, s.troops = first.troops, s.power = heavier(s) ? kMorePower : first.power, s.fov = first.fov, s.height = first.height, s.turn = first.turn, s.center = first.center, s.center_attack = first.center_attack;
         break;
     case 1: put_set(s, 0); break;
     default:
@@ -314,7 +318,7 @@ std::uint32_t grey(int row, std::uint32_t alpha) { return off(row) ? alpha * 3 /
 
 // A state saved by an older build brings that build's lettering along, which has other rows: the file's is put back
 void renew_lettering() {
-    constexpr std::uint32_t kVersion = 12;  // build_menu.py's
+    constexpr std::uint32_t kVersion = 14;  // build_menu.py's
     static bool tried = false;
     if (tried || (ld32(kMenu) != kMagic && ld32(kOldMenu) != kMagic) || ld32(kMenu + 4) == kVersion) return;  // (it lay elsewhere up to version 1.2)
     std::FILE *f = os::open(g_options.game_dir + "/menu.bin", "rb");
@@ -432,7 +436,9 @@ void draw_page() {
             sprite(a, letters, {s.vulkan == (vulkan != 0) ? kWideCell : 0, kLabels[third_page] * kLabelRow + (directx - no + vulkan) * kCellRow, kWideCell, kCellRow - 4}, {kChoiceX[vulkan] - (vulkan ? -4 : 4), label_y(renderer), kCell, kCellRow - 4}, alpha);
     } else {
         on_or_off(a, letters, label_y(original_game), chosen().original, alpha);
+        on_or_off(a, letters, label_y(turn_camera), settings().turn, grey(turn_camera, alpha));
         on_or_off(a, letters, label_y(center_camera), settings().center, grey(center_camera, alpha));
+        on_or_off(a, letters, label_y(attack_centering), settings().center_attack, grey(attack_centering, alpha));
     }
     std::uint32_t quads = a.close();
     link(a.start, quads);
@@ -780,7 +786,9 @@ void open_settings(const std::string &path) {
         else if (n == "camera_height") s.height = std::clamp(value, 0, graphics::kHeights);
         else if (n == "texture_filter")
             for (s.filter = 0; s.filter < graphics::kFilters && static_cast<int>(graphics::filter_places(s.filter + 1)) <= value;) ++s.filter;
+        else if (n == "turn_camera") s.turn = value != 0;
         else if (n == "center_camera") s.center = value != 0;
+        else if (n == "attack_centering") s.center_attack = value != 0;
         else if (n == "cpu_power") s.power = std::clamp(value, 1, 4);
         else if (n == "mass_battles") s.crowded = value != 0;
         else if (n == "unique_officers") s.unique = value != 0;

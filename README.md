@@ -51,7 +51,8 @@ At first the game plays as it did on the PlayStation 2, apart from Unique Office
 - **Unique Officers:** over a hundred of the better known generic officers have weapons that suit them, and the most famous a look and portrait of their own.
 - **Additional Officers:** the generic officers of every kingdom are playable, with the moves and lines Empires has for them.
 - **Sound:** many more sounds at once, so big fights do not cut each other off.
-- **Turn lock:** off lets you turn your attacks the way Empires does. **Center camera** puts it behind you with L1.
+- **Turn lock:** off lets you turn your attacks the way Empires does.
+- **Camera:** turn it with the right stick, or bring it behind you with L1, in the middle of an attack too.
 - **Buttons:** the pictures of a PlayStation or an Xbox controller.
 - **ORIGINAL GAME:** one switch that turns all of this off.
 

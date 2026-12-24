@@ -115,12 +115,30 @@
       "when": {"original_game": "0"}
     },
     {
+      "id": "turn_camera",
+      "label": "Turn Camera",
+      "group": "Game",
+      "help": "On: the right stick turns the camera around you, up and down too.",
+      "choices": [{"label": "Off", "set": {"turn_camera": "0"}}, {"label": "On", "set": {"turn_camera": "1"}}],
+      "defaults": {"turn_camera": "0"},
+      "when": {"original_game": "0"}
+    },
+    {
       "id": "center_camera",
       "label": "Center Camera",
       "group": "Game",
       "help": "On: guarding (L1 or LB) brings the camera behind you while you run as well.",
       "choices": [{"label": "Off", "set": {"center_camera": "0"}}, {"label": "On", "set": {"center_camera": "1"}}],
       "defaults": {"center_camera": "0"},
+      "when": {"original_game": "0"}
+    },
+    {
+      "id": "attack_centering",
+      "label": "Attack Camera",
+      "group": "Game",
+      "help": "On: L1 or LB brings the camera behind you in the middle of an attack.",
+      "choices": [{"label": "Off", "set": {"attack_centering": "0"}}, {"label": "On", "set": {"attack_centering": "1"}}],
+      "defaults": {"attack_centering": "0"},
       "when": {"original_game": "0"}
     },
     {

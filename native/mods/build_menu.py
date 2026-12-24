@@ -14,7 +14,7 @@ import sys
 BASE = 0x05300000
 WORD_DROP = 0  # how much lower the choices' words stand in their cells
 MAGIC = 0x4D344544  # "DE4M"
-VERSION = 12         # dw4ce_menu.cpp knows it too
+VERSION = 14         # dw4ce_menu.cpp knows it too
 ARCHIVE = 178       # the pictures of the Option menu in LINKDATA
 SELECT_ARCHIVE, SELECT_MODEL = 21, 13  # those of the character select screen; SELECT MODEL among them
 OFFICERS = 0x80     # where in the header the address of SELECT OFFICER is; behind it that of the second page's letters, and their height
@@ -23,7 +23,7 @@ SECTOR = 2048
 LABEL_ROW, CELL_W, CELL_H = 30, 96, 32
 PAGE_W = 256
 # the labels of the page in the order of its rows, two for the game's own Settings page and one for its Sound page, then the words of the choices
-LABELS = ['ORIGINAL GAME', 'VIEW DISTANCE', 'TROOP DISTANCE', 'SOLDIERS', 'FIELD OF VIEW', 'CAMERA HEIGHT', 'CENTER CAMERA', 'CPU POWER', 'DEFAULT',
+LABELS = ['ORIGINAL GAME', 'VIEW DISTANCE', 'TROOP DISTANCE', 'SOLDIERS', 'FIELD OF VIEW', 'CAMERA HEIGHT', 'TURN CAMERA', 'CENTER CAMERA', 'ATTACK CAMERA', 'CPU POWER', 'DEFAULT',
           'SOUNDS AT ONCE']  # the last one for the SOUND page
 WORDS = ['OFF', 'ON']
 SETTINGS = ['ORIGINAL GAME', 'SQUAD SIZE', 'MASS BATTLES', 'TURN LOCK', 'UNIQUE OFFICERS']  # our rows of the SETTINGS page

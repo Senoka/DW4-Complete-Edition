@@ -36,6 +36,7 @@ struct Addresses {
     std::uint32_t ground_at;          // (x, high up, z): the ground below
     std::uint32_t put_at;             // (member, x z)
     std::uint32_t wall_between;       // (x, z, x, z)
+    std::uint32_t stick;              // (controller, 0 to 3: right stick across and down, left stick across and down): 0 to 255
     std::uint32_t sight;              // (view, from, to, where, which way it faces): whether something of the level is between; the last four are places in memory
     std::uint32_t view_turned;        // (view's record): the way it looks, worked out from its angles
     std::uint32_t stop_feet;          // (member, 0, 0.0, 0.0)

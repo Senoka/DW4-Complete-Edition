@@ -58,35 +58,61 @@ struct Raised {
 };
 std::array<Raised, 3> g_raised;
 
-// CENTER CAMERA. Whoever guards (L1) has the camera swing behind him, but the games do it only for somebody who stands: it is left where it is while he runs.
-// The camera itself is taken around him, some way in every picture, to where his back was; from there the game goes on.
-struct Center {
-    int left = 0;      // pictures
-    float to = 0;      // the direction
+// CENTER CAMERA, and ATTACK CAMERA for the same in the middle of an attack. Whoever guards (L1) has the camera swing behind him, but the games do it only for somebody who stands: it is left where it is while he runs.
+// The camera itself is taken around him, some way in every picture, to where his back is; from there the game goes on. While the button is held it follows
+// his back, so whoever turns in the middle of his blows has it behind him after them.
+//
+// TURN CAMERA. The right stick takes it around him the same way: the game's camera keeps its distance to him and looks at him from wherever it stands, so it stays
+// there until he runs, and then swings behind him by the game's own rules. Up and down go through CAMERA HEIGHT's way (raise). Nothing in the games uses that stick.
+struct Turning {
+    int left = 0;            // pictures to go of CENTER CAMERA
     std::uint32_t man = 0;
-} g_center[2];         // of the first player and of the second, who is another character in every battle
+    float across = 0;        // the stick, -1 to 1, to the right
+    float up = 0;            // degrees above where the camera would be, by the stick
+    std::uint64_t read = 0;  // when it was read last: not while the game stands
+} g_turn[2];                 // of the first player and of the second, who is another character in every battle
+constexpr float kAcross = 2.6f, kUp = 1.1f, kUpMost = 42.0f, kUpLeast = -10.0f;  // degrees in a picture, and the limits
 constexpr std::uint32_t kFaces = 0x84;  // of a character: the direction, as a view's
 
-void center(std::uint32_t at, std::uint32_t player) {
-    Center &c = g_center[player];
-    if (c.left <= 0) return;
-    --c.left;
-    const std::uint32_t man = c.man;
-    const float pi = std::numbers::pi_v<float>, off = std::remainder(c.to - ldf(at + kTurn), 2 * pi), step = std::clamp(off * 0.3f, -14 * kDegree, 14 * kDegree);
-    if (std::fabs(off) < 1.5f * kDegree) {
-        c.left = 0;
-        return;
-    }
-    const float x = ldf(at + kPlace) - ldf(man), z = ldf(at + kPlace + 8) - ldf(man + 8), s = std::sin(step), k = std::cos(step);
-    stf(at + kPlace, ldf(man) + x * k + z * s), stf(at + kPlace + 8, ldf(man + 8) - x * s + z * k);
-    stf(at + kTurn, std::remainder(ldf(at + kTurn) + step, 2 * pi));
+// Whether something of the level stands between two places
+bool hidden(const Cpu &c, std::uint32_t at, const float (&from)[4], const float (&to)[4]) {
+    Guest g(c);
+    for (std::uint32_t i = 0; i < 4; ++i) stf(g.scratch + i * 4, from[i]), stf(g.scratch + 16 + i * 4, to[i]);
+    g.arg(0, ld32(at + 0xCC)), g.arg(1, g.scratch), g.arg(2, g.scratch + 16), g.arg(3, g.scratch + 32), g.arg(4, g.scratch + 48);
+    return g.call(here().sight) != 0;
 }
 
-void follows_in(std::uint32_t at) {
+// The camera goes around the player by this angle
+void around(const Cpu &c, std::uint32_t at, std::uint32_t man, float step, bool looks) {
+    const float x = ldf(at + kPlace) - ldf(man), z = ldf(at + kPlace + 8) - ldf(man + 8), s = std::sin(step), k = std::cos(step);
+    float near = 1;  // before a wall it comes closer; the game takes it back to its distance when there is room
+    if (looks) {
+        const float from[4] = {ldf(man), ldf(man + 4) - 150, ldf(man + 8), 1};
+        for (; near > 0.35f; near -= 0.15f) {
+            const float to[4] = {ldf(man) + (x * k + z * s) * near, ldf(at + kPlace + 4), ldf(man + 8) + (z * k - x * s) * near, 1};
+            if (!hidden(c, at, from, to)) break;
+        }
+    }
+    stf(at + kPlace, ldf(man) + (x * k + z * s) * near), stf(at + kPlace + 8, ldf(man + 8) + (z * k - x * s) * near);
+    stf(at + kTurn, std::remainder(ldf(at + kTurn) + step, 2 * std::numbers::pi_v<float>));
+}
+
+void turns(const Cpu &c, std::uint32_t at, std::uint32_t player) {
+    Turning &t = g_turn[player];
+    if (t.read + 4 < frame_count() || t.read > frame_count()) return;
+    if (t.across != 0) return around(c, at, t.man, t.across * kAcross * kDegree, true);
+    if (t.left <= 0) return;
+    --t.left;
+    const float off = std::remainder(ldf(t.man + kFaces) - ldf(at + kTurn), 2 * std::numbers::pi_v<float>);
+    if (std::fabs(off) < 1.5f * kDegree) return;
+    around(c, at, t.man, std::clamp(off * 0.3f, -14 * kDegree, 14 * kDegree), false);
+}
+
+void follows_in(const Cpu &c, std::uint32_t at) {
     const std::uint32_t view = (at - here().views) / kRecord;
     if (at < here().views || view >= g_raised.size() || record(view) != at) return;
     g_raised[view].follows = frame_count();
-    center(at, view == 2 ? 1 : 0);
+    turns(c, at, view == 2 ? 1 : 0);
 }
 
 // A picture that shows less from top to bottom goes up less, or the enemies ahead would leave it: about half as much at the original's angle
@@ -99,7 +125,7 @@ float highest(std::uint32_t at) {
 // Where a view stands when it is `by` degrees higher. The way it looks along the ground is as the game works it out (Addresses::view_turned)
 struct Higher { float x, y, z, more; };
 Higher higher(const std::array<float, 6> &at, float ahead, float below, float by) {
-    const float e = std::atan2(below, ahead), far = std::hypot(below, ahead), to = std::max(e, std::min(e + by * kDegree, kSteepest * kDegree));
+    const float e = std::atan2(below, ahead), far = std::hypot(below, ahead), to = std::max(std::min(e, 2 * kDegree), std::min(e + by * kDegree, std::max(e, kSteepest * kDegree)));
     const float dx = std::sin(at[4]), dz = std::cos(at[4]), back = ahead - far * std::cos(to);
     return {at[0] + dx * back, at[1] + below - far * std::sin(to), at[2] + dz * back, to - e};
 }
@@ -115,17 +141,40 @@ void trace(std::uint32_t view) {
 }
 }
 
-void guards(std::uint32_t man) {
-    if (settings().center) g_center[man != character(0)] = {24, ldf(man + kFaces), man};
+// A player's character `man` has his input: whether he has just begun to guard or still does, and his controller
+void input(const Cpu &c, std::uint32_t man, bool begins, bool holds, std::uint32_t pad) {
+    Turning &t = g_turn[man != character(0)];
+    const Settings &s = settings();
+    t.man = man, t.read = frame_count();
+    // what he does just now: 16 bytes, the last word is the number of the attack or 0xFFFF
+    const std::uint32_t motion = ld32(man + 0x5C);
+    const bool attacks = motion && motion < 0x8000000 && (ld32(motion + 12) & 0xFFFF) != 0xFFFF, wanted = attacks ? s.center_attack : s.center;
+    if (wanted && begins) t.left = 24, t.up = 0;
+    else if (wanted && holds && t.left > 0) t.left = std::max(t.left, 2);
+    if (!s.turn) {
+        t.across = t.up = 0;
+        return;
+    }
+    float stick[2];  // across to the right, and down
+    for (int i = 0; i < 2; ++i) {
+        Guest g(c);
+        g.arg(0, pad), g.arg(1, static_cast<std::uint32_t>(i));
+        const float v = (static_cast<float>(g.call(here().stick) & 255) - 127.5f) / 127.5f, size = std::clamp((std::fabs(v) - 0.25f) / 0.7f, 0.0f, 1.0f);
+        stick[i] = std::copysign(size * size * 0.6f + size * 0.4f, v) * (size > 0 ? 1.0f : 0.0f);
+    }
+    t.across = stick[0];
+    if (stick[0] != 0 || stick[1] != 0) t.left = 0;
+    t.up = std::clamp(t.up - stick[1] * kUp, kUpLeast, kUpMost);
 }
 
 void raise(const Cpu &c, std::uint32_t view) {
     if (view >= g_raised.size()) return;
     Raised &r = g_raised[view];
     const std::uint32_t at = record(view);
-    const float most = highest(at);
+    const Turning &turned = g_turn[view == 2 ? 1 : 0];
+    const float most = std::clamp(highest(at) + turned.up, kUpLeast, kUpMost);
     r.changed = false;
-    if (most <= 0 && r.by <= 0) return;
+    if (most == 0 && r.by == 0) return;
     const std::array<float, 6> now{ldf(at + kPlace), ldf(at + kPlace + 4), ldf(at + kPlace + 8), ldf(at + kPitch), ldf(at + kTurn), ldf(at + 0x28)};
     const std::uint64_t frame = frame_count();
     const bool follows = r.follows + 1 >= frame && r.follows <= frame;
@@ -137,22 +186,21 @@ void raise(const Cpu &c, std::uint32_t view) {
     if (cut || (r.seen != frame && (now != r.last || follows))) {  // once a frame, and a picture that stands still keeps what it has
         float to = follows ? most : 0;
         // the camera has to see what it turns around
-        for (int tries = 0; to > 0 && r.ahead > 1.0f; ++tries) {
+        for (int tries = 0; to != 0 && r.ahead > 1.0f; ++tries) {
             const Higher h = higher(now, r.ahead, r.below, to);
             const float from[4] = {now[0] + std::sin(now[4]) * r.ahead, now[1] + r.below, now[2] + std::cos(now[4]) * r.ahead, 1}, there[4] = {h.x, h.y, h.z, 1};
-            Guest g(c);
-            for (std::uint32_t i = 0; i < 4; ++i) stf(g.scratch + i * 4, from[i]), stf(g.scratch + 16 + i * 4, there[i]);
-            g.arg(0, ld32(at + 0xCC)), g.arg(1, g.scratch), g.arg(2, g.scratch + 16), g.arg(3, g.scratch + 32), g.arg(4, g.scratch + 48);
-            if (!g.call(here().sight)) break;
+            if (!hidden(c, at, from, there)) break;
             to = tries < 3 ? to - most / 4 : 0;
         }
-        r.by = cut || std::fabs(to - r.by) < 0.05f ? to : r.by + (to - r.by) * (follows && to < r.by ? 0.25f : 0.08f);  // out of a wall's way sooner than back
+        r.by = cut || std::fabs(to - r.by) < 0.05f ? to : r.by + (to - r.by) * (follows && (to < r.by || turned.up != 0) ? 0.25f : 0.08f);  // out of a wall's way sooner than back
     }
     r.last = now, r.seen = frame;
-    if (r.by <= 0 || r.ahead <= 1.0f) return;
+    if (r.by == 0 || r.ahead <= 1.0f) return;
+    // what the stick adds it looks down as well, or the player would leave the picture at the bottom
+    const float looks = std::lerp(kDown, 0.97f, std::clamp(std::fabs(turned.up) / 15.0f, 0.0f, 1.0f));
     for (std::uint32_t i = 0; i < r.kept.size(); ++i) r.kept[i] = ld32(at + kPitch + i * 4);
     const Higher h = higher(now, r.ahead, r.below, r.by);
-    stf(at + kPlace, h.x), stf(at + kPlace + 4, h.y), stf(at + kPlace + 8, h.z), stf(at + kPitch, now[3] - h.more * kDown);
+    stf(at + kPlace, h.x), stf(at + kPlace + 4, h.y), stf(at + kPlace + 8, h.z), stf(at + kPitch, now[3] - h.more * looks);
     r.changed = true;
     static const bool tell = std::getenv("DW4_TRACE_CAMERA") != nullptr;
     if (tell)
@@ -189,7 +237,7 @@ std::uint32_t angle_wanted(Cpu &c) {
 
 // The camera behind the player gets its angle: f0 the original's, f2 how much more because it is close to him. A wide one needs less of that, 90 degrees nothing
 std::uint32_t follows(Cpu &c) {
-    follows_in(c.r[18].w[0]), follows_in(c.r[20].w[0]);  // in one of the two places the record is in s2, in the other in s4
+    follows_in(c, c.r[18].w[0]), follows_in(c, c.r[20].w[0]);  // in one of the two places the record is in s2, in the other in s4
     const int fov = settings().fov;
     if (fov <= graphics::kFov) return 0;
     c.f[0] = std::bit_cast<std::uint32_t>(static_cast<float>(fov));
@@ -198,7 +246,7 @@ std::uint32_t follows(Cpu &c) {
 }
 // The same for some of the attacks, v1 the angle
 std::uint32_t follows_attack(Cpu &c) {
-    follows_in(c.r[17].w[0]);
+    follows_in(c, c.r[17].w[0]);
     if (settings().fov > graphics::kFov) c.r[3].sd[0] = std::bit_cast<std::int32_t>(static_cast<float>(settings().fov));
     return 0;
 }

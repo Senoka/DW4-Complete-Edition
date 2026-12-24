@@ -125,6 +125,7 @@ native/ps2-native-recomp/host/switch_file.hpp
 native/ps2-native-recomp/host/web.cpp
 native/ps2-native-recomp/host/window.cpp
 native/ps2-native-recomp/host/window.hpp
+native/ps2-native-recomp/ready/made.txt
 native/ps2-native-recomp/recomp/analysis.cpp
 native/ps2-native-recomp/recomp/analysis.hpp
 native/ps2-native-recomp/recomp/chdunpack/chdunpack.cpp
@@ -209,6 +210,8 @@ native/ps2-native-recomp/runtime/src/gs/gpu/hwstat.hpp
 native/ps2-native-recomp/runtime/src/gs/gpu/mip_span.hpp
 native/ps2-native-recomp/runtime/src/gs/gpu/overlay.hpp
 native/ps2-native-recomp/runtime/src/gs/gpu/setup.hpp
+native/ps2-native-recomp/runtime/src/gs/gpu/shader_cache.cpp
+native/ps2-native-recomp/runtime/src/gs/gpu/shader_cache.hpp
 native/ps2-native-recomp/runtime/src/gs/gpu/texel_bounds.hpp
 native/ps2-native-recomp/runtime/src/gs/gpu/tiles.cpp
 native/ps2-native-recomp/runtime/src/gs/gpu/tiles.hpp

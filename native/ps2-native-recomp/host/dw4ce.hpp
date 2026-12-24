@@ -31,6 +31,8 @@ struct Settings {
     bool turn_lock = true; // an attack turns to the one it hits, whatever the stick says. Off: as in Empires, where the stick comes first (Xtreme Legends only)
     int upscaling = 0;     // how a picture smaller than the screen is enlarged: 0 plainly, 1 with AMD's FSR 1 (ps2/video.hpp)
     bool unique = true;    // the better known officers have the weapons and moves of characters that suit them (dw4ce_unique.cpp)
+    bool turn = false;     // the right stick turns the camera
+    bool center_attack = false;  // L1 brings the camera behind the player while he attacks
     bool center = false;   // guarding brings the camera behind the player also while running
     bool xbox = false;     // the buttons of an Xbox controller in the games' texts and pictures
     bool vsync = true;     // every picture waits for the screen's refresh. Off: it is shown at once, which may tear
@@ -124,11 +126,11 @@ void every_frame();                        // at every vertical blank, on the em
 
 // The rows of our settings, in both games (dw4ce_menu.cpp): those of the two GRAPHICS pages, the others stand on the games' own pages
 namespace graphics {
-enum Row { original_game, level_view, troop_view, soldiers, field_of_view, camera_height, center_camera, cpu_power, defaults,                   // the battle
+enum Row { original_game, level_view, troop_view, soldiers, field_of_view, camera_height, turn_camera, center_camera, attack_centering, cpu_power, defaults,                   // the battle
            effects, fx_shadows, fx_shade, fx_light, fx_surfaces, fx_glow, fx_sunbeams, fx_colors, fx_edges, fx_defaults,                        // the effects
            resolution, upscaling, texture_filter, aspect, vsync, renderer, buttons, screen_defaults,                                            // the screen
            squad_size, mass_battles, turn_lock, unique_officers, sounds_at_once };
-constexpr int kPages = 3, kAllRows = squad_size, kMostRows = resolution - effects;  // of all pages, and of the longest one
+constexpr int kPages = 3, kAllRows = squad_size, kMostRows = effects > resolution - effects ? effects : resolution - effects;  // of all pages, and of the longest one
 constexpr int page_of(int row) { return row >= resolution ? 2 : row >= effects ? 1 : 0; }
 constexpr int first_of(int page) { return page >= 3 ? static_cast<int>(squad_size) : page == 2 ? static_cast<int>(resolution) : page ? static_cast<int>(effects) : 0; }
 constexpr int rows_of(int page) { return first_of(page + 1) - first_of(page); }    // the last is DEFAULT
@@ -159,7 +161,7 @@ void save();  // to the settings file
 
 // The camera's field of view and the 16:9 picture (dw4ce_camera.cpp)
 namespace camera {
-void guards(std::uint32_t man);                         // a player's character has just begun to (CENTER CAMERA)
+void input(const ps2::Cpu &c, std::uint32_t man, bool guard_begins, bool guards, std::uint32_t pad);  // a player's character gets his (CENTER CAMERA, TURN CAMERA)
 void raise(const ps2::Cpu &c, std::uint32_t view);      // the matrices of a view are about to be made
 void view_made(const ps2::Cpu &c, std::uint32_t view);  // they have been made
 std::uint32_t angle_wanted(ps2::Cpu &), follows(ps2::Cpu &), follows_attack(ps2::Cpu &);

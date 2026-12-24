@@ -343,7 +343,7 @@ std::uint32_t player_input(Cpu &c) {
         std::fprintf(stderr, "[input] frame %llu: character %X (%X, %X), player %u: %08X\n", static_cast<unsigned long long>(frame_count()), c.r[16].w[0], character(0), character(1), ld8(c.r[18].w[0]), in);
         last[who] = in;
     }
-    if (ld32(c.r[17].w[0]) & 0x10) camera::guards(c.r[16].w[0]);  // just now
+    camera::input(c, c.r[16].w[0], ld32(c.r[17].w[0]) & 0x10, ld32(c.r[17].w[0]) & 0x10000, ld8(c.r[18].w[0] + 4));  // L1: bit 4 just now, bit 16 still
     if (c.r[16].w[0] != character(0)) return 0;
     ++g_updates;
     if (g_running == Game::Xl) officers::battle_goes_on(c);
