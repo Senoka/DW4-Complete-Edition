@@ -98,7 +98,7 @@ std::uint32_t tables_made(Cpu &) {
     if (!ld32(kSlots) && !ld32(kRecordsAt)) {
         const bool large = wants_large();
         use_tables(large);
-        std::memset(g_ram + kWidePages, 0, kWideCount - kWidePages + 4);
+        std::memset(g_ram + kWidePages, 0, kWideCount - kWidePages + 4); std::memset(g_ram + kWidePagesMore, 0, kWidePagesMoreSize);
         if (large) std::memset(g_ram + kTable, 0, kLists - kTable);
         std::fprintf(stderr, "[battle] Empires: tables for %u drawn, %u people (frame %llu)\n", large ? kSoldiers : kFewSoldiers, large ? kPeople : 128u, static_cast<unsigned long long>(frame_count()));
     }
@@ -119,8 +119,8 @@ std::uint32_t memory_wanted(Cpu &c) {
         const std::uint32_t size = back == 0x1CC188 || back == 0x1CC26C ? kModels * kSlotSize : c.r[5].w[0];
         at = g_heap, g_heap += (size + 63) & ~63u;
         if (g_heap > kHeapEnd) {
-            std::fprintf(stderr, "[battle] Empires: no room for the models\n");
-            at = 0;
+            g_heap -= (size + 63) & ~63u;
+            at = reserve::take(size, 64);
         }
     }
     c.r[2].sd[0] = static_cast<std::int32_t>(at);

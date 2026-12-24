@@ -376,7 +376,7 @@ bool reads_now(Cpu &c) {
     g_now = false;
     const std::uint32_t at = guest(c, 0x12E5D0, {0x40, sectors * 2048});
     g_now = true;
-    if (at) disc::read(sector, sectors, g_ram + (at & 0x7FFFFFF));
+    if (at) disc::read(sector, sectors, g_ram + (at & (kRamSize - 1)));
     set(c.r[2], at);
     return true;
 }

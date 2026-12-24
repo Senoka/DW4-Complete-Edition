@@ -148,7 +148,7 @@ void input(const Cpu &c, std::uint32_t man, bool begins, bool holds, std::uint32
     t.man = man, t.read = frame_count();
     // what he does just now: 16 bytes, the last word is the number of the attack or 0xFFFF
     const std::uint32_t motion = ld32(man + 0x5C);
-    const bool attacks = motion && motion < 0x8000000 && (ld32(motion + 12) & 0xFFFF) != 0xFFFF, wanted = attacks ? s.center_attack : s.center;
+    const bool attacks = motion && motion < kRamSize && (ld32(motion + 12) & 0xFFFF) != 0xFFFF, wanted = attacks ? s.center_attack : s.center;
     if (wanted && begins) t.left = 24, t.up = 0;
     else if (wanted && holds && t.left > 0) t.left = std::max(t.left, 2);
     if (!s.turn) {

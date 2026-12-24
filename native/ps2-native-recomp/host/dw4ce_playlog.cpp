@@ -153,7 +153,7 @@ float ldf(std::uint32_t a) { return std::bit_cast<float>(ld32(a)); }
 std::string name_of(std::uint32_t number) {
     const std::uint32_t who = ld8(character(number) + 0x192), at = who < kNameCount ? ld32(here().names + who * 4) : 0;
     std::string name;
-    if (at >= 0x100000u && at < 0x2000000u)
+    if (at >= 0x100000u && at < kRamSize)
         for (std::uint32_t i = 0; i < 24; ++i) {
             const std::uint32_t c = ld8(at + i);
             if (!c) break;

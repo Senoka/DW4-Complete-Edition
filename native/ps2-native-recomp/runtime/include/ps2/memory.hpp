@@ -8,9 +8,10 @@
 namespace ps2 {
 
 // The console has 32 MB and that is what the game is told (GetMemorySize, the first stack). The memory after it, up to kRamSize, is
-// ours: code patches and hooks (host/dw4ce.cpp) keep larger tables there, the way a TOOL console or an emulator with 128 MB would.
+// ours: code patches and hooks (host/dw4ce.cpp) keep larger tables there, the way a TOOL console with 128 MB would, and a game gets more
+// memory from there. 256 MB is all there can be: the addresses from 0x10000000 on are the hardware.
 inline constexpr std::uint32_t kConsoleRam = 32u << 20;
-inline constexpr std::uint32_t kRamSize = 128u << 20;
+inline constexpr std::uint32_t kRamSize = 256u << 20;
 inline constexpr std::uint32_t kScratchpadBase = 0x70000000u;
 inline constexpr std::uint32_t kScratchpadSize = 16u << 10;
 
@@ -225,6 +226,9 @@ inline void sdr(const Reg128 &rt, std::uint32_t a) {
 // part of the game's memory, so a saved state holds them. When the byte was changed by something else the page no longer fits it and does
 // not count.
 inline constexpr std::uint32_t kWidePages = 0x7900000u, kWideCount = 0x7910000u, kWideData = 0x7912000u, kWideMost = 256u, kWideNumbers = 512u;
+// The list of pages is for the first 128 MB; for those behind them there is another one
+inline constexpr std::uint32_t kWideFirst = 128u << 20, kWidePagesMore = 0x8000000u, kWidePagesMoreSize = 0x10000u;
+inline std::uint32_t wide_page(std::uint32_t a) { return (a < kWideFirst ? kWidePages : kWidePagesMore - (kWideFirst >> 12) * 2) + (a >> 12) * 2; }
 void slow_st8_wide(std::uint32_t a, std::uint32_t v);
 
 inline std::uint32_t and8_wide(std::uint32_t v) { return v < kWideNumbers ? v : v & 0xFFu; }
@@ -232,7 +236,7 @@ inline std::uint32_t and8_wide(std::uint32_t v) { return v < kWideNumbers ? v : 
 inline std::uint32_t ld8_wide(std::uint32_t a) {
     const std::uint32_t low = ld8(a);
     if (a >= kRamSize) return low;
-    const std::uint32_t page = load<std::uint16_t>(PS2_RAM + kWidePages + (a >> 12) * 2);
+    const std::uint32_t page = load<std::uint16_t>(PS2_RAM + wide_page(a));
     if (!page) [[likely]] return low;
     const std::uint32_t v = load<std::uint16_t>(PS2_RAM + kWideData + (page - 1) * 0x2000u + (a & 0xFFFu) * 2);
     return (v & 0xFFu) == low ? v : low;
@@ -241,7 +245,7 @@ inline std::uint32_t ld8_wide(std::uint32_t a) {
 inline void st8_wide(std::uint32_t a, std::uint32_t v) {
     v = and8_wide(v);
     st8(a, static_cast<std::uint8_t>(v));
-    if (a < kRamSize && (v > 0xFFu || load<std::uint16_t>(PS2_RAM + kWidePages + (a >> 12) * 2))) [[unlikely]] slow_st8_wide(a, v);
+    if (a < kRamSize && (v > 0xFFu || load<std::uint16_t>(PS2_RAM + wide_page(a)))) [[unlikely]] slow_st8_wide(a, v);
 }
 
 }

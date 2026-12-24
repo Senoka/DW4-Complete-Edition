@@ -114,6 +114,8 @@ constexpr Hook kHooks[] = {
     HOOK(0x12E8BC, reserve::given),
     HOOK(0x12E8D0, reserve::wanted_anywhere),
     HOOK(0x12E92C, reserve::given),
+    HOOK(0x1304A4, reserve::file_queued),
+    HOOK(0x1308E0, reserve::files_linked),
     HOOK(0x169424, member_made),
     HOOK(0x1B8074, pair_read),
     HOOK(0x1B8210, pair_noted),

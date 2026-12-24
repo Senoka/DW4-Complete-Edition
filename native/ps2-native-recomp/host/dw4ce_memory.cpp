@@ -20,9 +20,10 @@ using namespace ps2;
 
 namespace {
 
-constexpr std::uint32_t kBegin = 0x3A00000, kEnd = 0x3E00000;  // behind the room of the far models (dw4ce_models.cpp)
-constexpr std::uint32_t kMark = 0x45565352, kCount = kBegin + 4, kBlocks = kBegin + 16, kMostBlocks = 8000, kFirst = kBegin + 0x10000;  // each block: where, how large; by address
-static_assert(kBlocks + kMostBlocks * 8 <= kFirst);
+constexpr std::uint32_t kBegin = kWidePagesMore + kWidePagesMoreSize, kEnd = kRamSize;  // the second 128 MB
+constexpr std::uint32_t kMark = 0x45565352, kCount = kBegin + 4, kBlocks = kBegin + 16, kMostBlocks = 60000;  // each block: where, how large; by address
+constexpr std::uint32_t kFiles = kBegin + 0x80000, kMostFiles = 4096, kFilesCount = kBegin + 8, kFilesLinked = kBegin + 12, kFirst = kFiles + kMostFiles * 16;
+static_assert(kBlocks + kMostBlocks * 8 <= kFiles);
 
 std::uint32_t g_align = 0, g_size = 0;  // what is being asked for
 
@@ -47,6 +48,8 @@ std::uint32_t place(std::uint32_t size, std::uint32_t align) {
 }
 
 }  // namespace
+
+std::uint32_t take(std::uint32_t size, std::uint32_t align) { return place(size, align); }
 
 // The game makes its list of free memory (s0 bytes): at the start of either program. DW4_LESS_MEMORY=<bytes>, for tests: so much less of it
 std::uint32_t made(Cpu &c) {
@@ -83,7 +86,7 @@ std::uint32_t given(Cpu &c) {
 
 std::uint32_t freed(Cpu &c) {
     const std::uint32_t at = c.r[4].w[0];
-    if (at < kBegin || at >= kEnd) return 0;
+    if (at < kConsoleRam || at >= kEnd) return 0;  // (what is not in the list came with a state of an older version)
     const std::uint32_t n = count();
     for (std::uint32_t i = 0; i < n; ++i) {
         if (ld32(kBlocks + i * 8) != at) continue;
@@ -92,6 +95,36 @@ std::uint32_t freed(Cpu &c) {
         break;
     }
     return c.r[31].w[0] | 1u;
+}
+
+// The files a battle needs are put in a list first, sector, size and place, and then read in the order of the disc. The list has 304 lines in Xtreme Legends
+// (0x452010) and 512 in Empires; one more was left out without a word, and its place stayed empty. Yi Ling with unique officers comes to 292. What does not
+// fit is kept here, and goes before the first of the game's when the reading begins (each line has the next one's place at its end).
+//
+// 0x130184 (Empires 0x1304A4): v1 how many there are, v0 the place, s0 and s1 the size and the file's line in the table of all files
+std::uint32_t file_queued(Cpu &c) {
+    static const std::uint32_t test = [] { const char *v = std::getenv("DW4_SHORT_QUEUE"); return v ? static_cast<std::uint32_t>(std::atoi(v)) : 0u; }();  // for tests: so few lines
+    const bool xl = running() == Game::Xl;
+    const std::uint32_t most = test ? test : xl ? 0x130 : 0x200;
+    if (c.r[3].w[0] < most) return 0;
+    if (ld32(kFilesLinked)) st32(kFilesCount, 0), st32(kFilesLinked, 0);
+    const std::uint32_t n = ld32(kFilesCount), at = kFiles + n * 16;
+    if (n < kMostFiles) {
+        st32(at, ld32(xl ? 0x453320 + c.r[16].w[0] : 0x4B9AA0 + c.r[17].w[0])), st32(at + 4, c.r[xl ? 17 : 16].w[0]), st32(at + 8, c.r[2].w[0]), st32(at + 12, 0);
+        st32(kFilesCount, n + 1);
+    } else std::fprintf(stderr, "[memory] no line for a file\n");
+    c.r[3].sd[0] = 0x7FFF;  // the game's own list is full: it goes on
+    return 0;
+}
+
+// 0x130490 (Empires 0x1308E0): the game's lines are linked, t0 (t2) is the first
+std::uint32_t files_linked(Cpu &c) {
+    const std::uint32_t n = ld32(kFilesCount), first = running() == Game::Xl ? 8 : 10;
+    if (!n || ld32(kFilesLinked)) return 0;
+    for (std::uint32_t i = 0; i < n; ++i) st32(kFiles + i * 16 + 12, i + 1 < n ? kFiles + (i + 1) * 16 : c.r[first].w[0]);
+    c.r[first].sd[0] = kFiles, st32(kFilesLinked, 1);
+    std::fprintf(stderr, "[memory] %u files more than the game's list holds\n", n);
+    return 0;
 }
 
 }  // namespace dw4ce::reserve

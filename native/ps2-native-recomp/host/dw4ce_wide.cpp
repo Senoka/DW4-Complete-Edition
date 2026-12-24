@@ -78,7 +78,7 @@ Place filled(float left, float right, float b = kMiddle) {                      
 bool grid(const Shape &s) { return s.z == 2 && s.prim == 6 && s.texture == kFrames && std::fabs(s.u0 - 880) < 1 && std::fabs(s.u1 - 1006) < 1 && s.x1 - s.x0 == 250; }
 
 // Where a piece will stand when its page has come to rest (dw4ce_wide_rests.hpp), below 0 where that is not known
-float rest_of(std::uint64_t screen, const Shape &s) {
+float rest_on(std::uint64_t screen, const Shape &s) {
     struct Less {
         static auto key(const Rest &r) { return std::tie(r.screen, r.z, r.prim, r.texture, r.u, r.v, r.y); }
         bool operator()(const Rest &a, const Rest &b) const { return key(a) < key(b); }
@@ -94,6 +94,20 @@ float rest_of(std::uint64_t screen, const Shape &s) {
     };
     const Rest *const best = r > std::begin(kRests) && off(r - 1) < off(r) ? r - 1 : r;
     return off(best) <= 5 ? static_cast<float>(best->to) : -1;
+}
+
+// Empires has most of its pages in the program itself, and then the number of the module in memory is the one of whatever was visited last: a page is looked for
+// under the other numbers too, and counts when all that know the piece agree.
+float rest_of(std::uint64_t screen, const Shape &s) {
+    float to = rest_on(screen, s);
+    if (to >= 0 || (screen & 0xFF) != kEmpires) return to;
+    for (std::uint64_t other = kEmpires; other <= (std::uint64_t{8} << 8 | kEmpires); other += 0x100) {
+        const float there = other == screen ? -1 : rest_on(other, s);
+        if (there < 0) continue;
+        if (to >= 0 && std::fabs(there - to) > 1) return -1;
+        to = there;
+    }
+    return to;
 }
 
 struct Screen {

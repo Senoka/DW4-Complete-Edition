@@ -141,7 +141,7 @@ std::uint32_t battle_starts(Cpu &) {
     far_models::forget();
     playlog::battle_made();
     officers::battle_begins();
-    std::memset(g_ram + kWidePages, 0, kWideCount - kWidePages + 4);
+    std::memset(g_ram + kWidePages, 0, kWideCount - kWidePages + 4); std::memset(g_ram + kWidePagesMore, 0, kWidePagesMoreSize);
     std::fprintf(stderr, "[battle] tables for %u drawn, %u people (frame %llu)\n", ld32(kSizes + 4), ld32(kSizes + offsetof(Sizes, people)), static_cast<unsigned long long>(frame_count()));
     if (second) std::memset(g_ram + kMemberBase + kSecondSizes.members_at, 0, kSecondSizes.nodes_at - kSecondSizes.members_at + kSecondSizes.people * 0x18);
     return 0;
@@ -801,6 +801,8 @@ constexpr Hook kHooks[] = {
     HOOK(0x12E668, reserve::given),
     HOOK(0x12E680, reserve::wanted_anywhere),
     HOOK(0x12E6E0, reserve::given),
+    HOOK(0x130184, reserve::file_queued),
+    HOOK(0x130490, reserve::files_linked),
     HOOK(0x12E4B0, reserve::freed),
     HOOK(0x1CB0C0, looks::parts_loaded),
     HOOK(0x1CABA0, looks::parts_placed),

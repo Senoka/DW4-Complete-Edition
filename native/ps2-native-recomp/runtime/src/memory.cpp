@@ -417,7 +417,7 @@ void slow_ld128(std::uint32_t a, Reg128 &out) {
 }
 
 void slow_st8_wide(std::uint32_t a, std::uint32_t v) {
-    std::uint8_t *entry = g_ram + kWidePages + (a >> 12) * 2;
+    std::uint8_t *entry = g_ram + wide_page(a);
     std::uint32_t page = load<std::uint16_t>(entry);
     if (!page) {
         page = load<std::uint32_t>(g_ram + kWideCount) + 1;

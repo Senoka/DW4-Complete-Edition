@@ -40,7 +40,7 @@ void weapon_of(std::uint32_t name, std::uint32_t from, std::uint32_t to) {
 void apply(bool on, bool records_too) {
     const Of &g = of();
     const std::uint32_t records = ld32(g.records);
-    if (!records || records >= 0x2000000) return;
+    if (!records || records >= kRamSize) return;
     for (std::uint32_t i = 0; i < g.count; ++i) {
         const Row &r = g.rows[i];
         const std::uint32_t at = records + r.record * g.size, moves = ld8(at + kMoves), weapon = ld8(at + g.weapon);

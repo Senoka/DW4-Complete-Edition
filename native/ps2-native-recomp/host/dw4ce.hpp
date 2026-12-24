@@ -95,6 +95,8 @@ std::uint32_t face_of(std::uint32_t record), face_of_player(std::uint32_t portra
 // More memory when the console's is full (dw4ce_memory.cpp)
 namespace reserve {
 std::uint32_t made(ps2::Cpu &), wanted(ps2::Cpu &), wanted_anywhere(ps2::Cpu &), given(ps2::Cpu &), freed(ps2::Cpu &);
+std::uint32_t take(std::uint32_t size, std::uint32_t align);  // the place, 0: no room
+std::uint32_t file_queued(ps2::Cpu &), files_linked(ps2::Cpu &);
 }
 
 // The better known of the officers with arms of their own (dw4ce_unique.cpp)
