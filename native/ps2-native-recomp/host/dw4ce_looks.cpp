@@ -139,6 +139,16 @@ void battle(Cpu &c, bool wanted) {
     if (n) std::fprintf(stderr, "[looks] %u officers of this battle are figures of the editor, %d kinds\n", n, __builtin_popcount(kinds_of));
 }
 
+// The look somebody has in battle, for the 3D figure of the select screen: the body (42 or 43), the figure, the colour, the four parts. False: he is as in the original
+bool shown_as(std::uint32_t record, Shown &s) {
+    if (empires() || !complete_edition() || chosen().original || !settings().unique || !figures::here()) return false;
+    const std::uint32_t look = look_of(record);
+    if (look == kNobody) return false;
+    const Look &l = looks()[look];
+    s = {kFirstBody + (l.figure >= 3), l.figure, l.colour, {l.parts[0], l.parts[1], l.parts[2], l.parts[3]}};
+    return true;
+}
+
 // For tests, DW4_VISIT=<frame>:<n>:<how near>: where the squad of the n-th of ours is, and what he is called in the log
 bool visit(const Cpu &c, std::uint32_t n, float &x, float &z) {
     if (empires() || (n < 1000 && n >= sets())) return false;

@@ -803,6 +803,7 @@ constexpr Hook kHooks[] = {
     HOOK(0x624314, officers::page_input),
     HOOK(0x6246F4, officers::choice_made),
     HOOK(0x624D8C, officers::stays_dark),
+    HOOK(0x22110C, officers::figure_made),
     HOOK(0x2211B0, officers::figure_parts),
     HOOK(0x2206A4, officers::figure_parts_gone),
     HOOK(0x1B068C, officers::help_line),

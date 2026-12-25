@@ -51,6 +51,7 @@ constexpr std::uint32_t kLeave = kPage + 36;     // triangle was pressed while t
 constexpr std::uint32_t kBattle = kPage + 40;    // the number of the battle that has been chosen, or none
 constexpr std::uint32_t kPlaceFor = kPage + 44;  // for the edited officers: which of the four places, and from bit 8 on the file that was in it
 constexpr std::uint32_t kEdited = 0x8000;        // in the list: a file of the shelf instead of a record
+constexpr std::uint32_t kDressed = kPage + 0xF0, kDressedParts = kPage + 0xF4;  // 1: the figure there is put together from these parts
 constexpr std::uint32_t kLast = kPage + 48;      // of each force, 0 to 8: the record chosen last
 constexpr std::uint32_t kList = kPage + 0x100;   // the records, two bytes each
 constexpr std::uint32_t kHere = kPage + 0x400;   // whether each of them fights in the coming battle, on the player's side; a byte each
@@ -84,6 +85,7 @@ std::uint32_t chosen() { return at_row(ld32(kRow)); }
 // Two officers with the same body, colours, moves and weapon are the same figure
 std::uint32_t look(std::uint32_t record) {
     if (record & kEdited) return 0x80000000u | record;
+    if (looks::Shown s; looks::shown_as(record, s)) return 0x40000000u | record;
     const std::uint32_t at = record_at(record);
     return ld8(at + 4) | ld8(at + 5) << 8 | ld8(at + 6) << 16 | ld8(at + 0x15) << 24;
 }
@@ -358,8 +360,25 @@ std::uint32_t stays_dark(Cpu &) {  // 0x624D8C
 // ---------------------------------------------------------------- the 3D figure
 
 // An edited man or woman is put together from parts here; an officer's body is one piece
-std::uint32_t figure_parts(Cpu &) { return ld32(kLoader) >= kEach && ld32(kLoader) < kEach + 0x400 ? ENTER(0x2211C8) : 0u; }       // 0x2211B0
-std::uint32_t figure_parts_gone(Cpu &) { return ld32(kLoader) >= kEach && ld32(kLoader) < kEach + 0x400 ? ENTER(0x2206B8) : 0u; }  // 0x2206A4
+// The famous ones wear a figure of the editor in battle (dw4ce_looks.cpp), and here they are put together like an edited officer
+bool officer_loads() { return ld32(kLoader) >= kEach && ld32(kLoader) < kEach + 0x400; }
+std::uint32_t figure_made(Cpu &c) {  // 0x22110C: s3 is the record of the one who is shown, with his body and colour
+    st32(kDressed, 0);
+    looks::Shown s;
+    if (!officer_loads() || !looks::shown_as(ld32(kLoader) - kEach, s)) return 0;
+    figures::show(s.body - 42, static_cast<int>(s.figure));
+    st8(c.r[19].w[0] + 4, static_cast<std::uint8_t>(s.body)), st8(c.r[19].w[0] + 5, static_cast<std::uint8_t>(s.colour));
+    for (std::uint32_t i = 0; i < 4; ++i) st8(kDressedParts + i, s.parts[i]);
+    st32(kDressed, 1);
+    return 0;
+}
+std::uint32_t figure_parts(Cpu &c) {  // 0x2211B0: the parts are the four bytes 0x30 behind s0
+    if (!officer_loads()) return 0;
+    if (!ld32(kDressed)) return ENTER(0x2211C8);
+    set(c.r[16], kDressedParts - 0x30);
+    return 0;
+}
+std::uint32_t figure_parts_gone(Cpu &) { return officer_loads() && !ld32(kDressed) ? ENTER(0x2206B8) : 0u; }  // 0x2206A4
 
 // ---------------------------------------------------------------- the help line
 

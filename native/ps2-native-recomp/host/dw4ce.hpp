@@ -84,6 +84,8 @@ std::uint32_t files_wanted(ps2::Cpu &), file_shown(ps2::Cpu &), file_chosen(ps2:
 
 // The most famous of the officers as figures of Empires' editor (dw4ce_looks.cpp)
 namespace looks {
+struct Shown { std::uint32_t body, figure, colour; std::uint8_t parts[4]; };
+bool shown_as(std::uint32_t record, Shown &);
 bool visit(const ps2::Cpu &, std::uint32_t n, float &x, float &z);
 void as_they_were();
 bool painted(std::uint32_t face, std::uint32_t file);  // the painting of the results that belongs to it
@@ -303,7 +305,7 @@ void draw_versus_name(std::uint32_t number, std::uint32_t pixels);
 void draw_eyes(std::uint32_t portrait, std::uint32_t strip, std::uint32_t palette);
 // the list of them on the character select screen (dw4ce_officer_list.cpp)
 std::uint32_t select_begins(ps2::Cpu &), lists_made(ps2::Cpu &), select_input(ps2::Cpu &), figure_wanted(ps2::Cpu &), figure_ordered(ps2::Cpu &), figure_waits(ps2::Cpu &),
-    page_input(ps2::Cpu &), choice_made(ps2::Cpu &), stays_dark(ps2::Cpu &), figure_parts(ps2::Cpu &), figure_parts_gone(ps2::Cpu &), help_line(ps2::Cpu &), figures_drawn(ps2::Cpu &);
+    page_input(ps2::Cpu &), choice_made(ps2::Cpu &), stays_dark(ps2::Cpu &), figure_made(ps2::Cpu &), figure_parts(ps2::Cpu &), figure_parts_gone(ps2::Cpu &), help_line(ps2::Cpu &), figures_drawn(ps2::Cpu &);
 }
 
 // Large squads (dw4ce_crowd.cpp)
