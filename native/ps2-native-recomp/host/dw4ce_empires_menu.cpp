@@ -107,7 +107,7 @@ struct Box {
 };
 constexpr int kNames = 50, kNameW = 160, kValues = 222, kValueW = 368, kBoxH = 20, kTop = 107, kLast = 335;
 constexpr Box kFrame{53, 115, 534, 266}, kSaid{kValues, 335, kValueW, 50}, kSaidBelow{232, 341, 358, 50};
-constexpr int kWordRow = 30;    // the row of the page's picture with LARGE and HUGE; the names of all rows are above it, and four more pairs of words below
+constexpr int kWordRow = 31;    // the row of the page's picture with LARGE and HUGE; the names of all rows are above it, and four more pairs of words below
 constexpr int row_y(int row) {  // the last one stands apart
     const int page = graphics::page_of(row), at = row - graphics::first_of(page);
     return graphics::resets(row) ? kLast : kTop - 3 + at * 23;
@@ -211,7 +211,7 @@ void show(const Cpu &c) {
         if (page == 2) {
             bar_of(resolution, scale(), 4), bar_of(texture_filter, s.filter + 1, kFilters + 1);
             pair(aspect, 1, wide()), pair(renderer, 2, s.vulkan), pair(upscaling, 3, s.upscaling != 0), pair(buttons, 4, s.xbox);
-            p.grey = false, on_or_off(p, 244, row_y(vsync), s.vsync);
+            p.grey = false, on_or_off(p, 244, row_y(vsync), s.vsync), on_or_off(p, 244, row_y(frame_skip), s.frame_skip);
         } else if (page == 1)
             for (int r = effects; r < fx_defaults; ++r) {
                 if (!fx_switch(r)) bar_of(r, fx_level(r), kLevels);

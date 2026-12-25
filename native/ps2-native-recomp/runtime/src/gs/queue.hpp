@@ -40,6 +40,13 @@ public:
 
     static constexpr std::uint64_t kBatchBytes = 16u << 10;
     static constexpr std::uint64_t kWakeBytes = 256u << 10;
+    // The emulation thread's packets for the vector-unit thread. A menu with a film behind it sends 2,000 small ones a picture; the consumer was done with
+    // each before the next came and slept, and waking it up every time took the producer 17 to 21 ms of a picture (DW4, Free Mode). So a sleeping consumer is woken for
+    // packets only when kLazyBytes wait for it or the first has waited kLazyTicks; every other message (a fence, a picture, a download: all that somebody may
+    // wait for) wakes it at once. nudge(): the producer has other things to do for a while; looks at the time.
+    void lazy(bool on) { lazy_ = on; }
+    void nudge();
+    static constexpr std::uint64_t kLazyBytes = 32u << 10;
     void set_wake_bytes(std::uint64_t bytes) { wake_bytes_ = bytes; }   // after start(); for tests
     // A message whose data is more than a quarter of the ring goes through the heap: the ring carries only its header and a pointer to a
     // copy, which pop() frees. So every message in the ring takes at most a quarter of it, and the
@@ -70,7 +77,8 @@ private:
     std::uint64_t capacity_ = 0, mask_ = 0, spill_above_ = 0, wake_bytes_ = kWakeBytes;
     // the producer's own line: where it writes next, what it last published, the tail it last read
     alignas(64) std::uint64_t write_ = 0, published_ = 0, tail_seen_ = 0;
-    bool holding_ = false, wake_owed_ = false;
+    bool holding_ = false, wake_owed_ = false, lazy_ = false, small_ = false;
+    std::uint64_t owed_since_ = 0;   // lazy(): when (time stamp counter) the first packet that woke nobody was published
     std::uint64_t owed_from_ = 0;   // the published position when a held batch first found the consumer asleep and did not wake it
     Ring *lender_ = nullptr;        // lending: the ring whose current message a post may point into (read by every post: on this line)
     // the consumer's own line: where it reads next, the head it last read

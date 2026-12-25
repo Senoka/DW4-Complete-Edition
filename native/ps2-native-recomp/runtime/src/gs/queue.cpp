@@ -139,6 +139,17 @@ void notify(std::atomic<std::uint32_t> &value) {
 #endif
 }
 
+namespace {
+constexpr std::uint64_t kLazyTicks = 400000;  // 0.1 to 0.2 ms, whatever the processor's clock
+std::uint64_t ticks() {
+#if defined(__x86_64__) || defined(_M_X64)
+    return __builtin_ia32_rdtsc();
+#else
+    return kLazyTicks;  // no cheap clock: only the amount counts
+#endif
+}
+}
+
 Ring &render() { return g_render; }
 Ring &vu() { return g_vu; }
 Role &role() { return g_role; }
@@ -165,6 +176,7 @@ void Ring::start(std::size_t capacity) {
 }
 
 void Ring::post(Type type, std::uint32_t arg0, std::uint32_t arg1, const void *data, std::uint32_t bytes) {
+    small_ = lazy_ && (type == kVif1 || type == kVif1Write || type == kGif || type == kPath3Idle);
     if (lender_ && bytes >= kLendMin && static_cast<const std::uint8_t *>(data) >= lender_->window_lo_ &&
         static_cast<const std::uint8_t *>(data) + bytes <= lender_->window_hi_) {
         post_lent(type, arg0, arg1, data, bytes);
@@ -292,6 +304,11 @@ void Ring::publish(bool force) {
             }
             if (write_ - owed_from_ < wake_bytes_) return;
         }
+        if (small_ && !force) {
+            const std::uint64_t t = ticks();
+            if (!wake_owed_) wake_owed_ = true, owed_from_ = before, owed_since_ = t;
+            if (write_ - owed_from_ < kLazyBytes && t - owed_since_ < kLazyTicks) return;
+        }
         wake_owed_ = false;
         if (consumer_waiting_.exchange(0)) {
             posted_.fetch_add(1);
@@ -301,6 +318,10 @@ void Ring::publish(bool force) {
     } else {
         wake_owed_ = false;
     }
+}
+
+void Ring::nudge() {
+    if (lazy_ && wake_owed_ && ticks() - owed_since_ >= kLazyTicks) publish(true);
 }
 
 // The ring is full: publish what is written (the consumer must see it to make room) and sleep until the tail reaches `until_tail`.

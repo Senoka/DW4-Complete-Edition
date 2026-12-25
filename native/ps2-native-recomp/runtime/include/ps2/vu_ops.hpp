@@ -946,6 +946,33 @@ PS2_VU_INLINE void flags(Vu0Regs &r, v4u v, unsigned dest) {
 }
 #endif
 
+// What a compiled VU0 program has written over in its memory, for the rare one that has to begin again (vurecomp, "bail"). It used to copy all 4 KB of it at every start, and the one that works out
+// the bones of a crowd starts ten thousand times a picture.
+struct VuUndo {
+    static constexpr unsigned kMost = 32;
+    unsigned count = 0;
+    std::uint16_t at[kMost];
+    std::uint8_t was[kMost][16];
+    static std::uint8_t *whole() {
+        static thread_local std::uint8_t copy[4096];
+        return copy;
+    }
+    PS2_VU_INLINE void note(const std::uint8_t *mem, const std::uint8_t *q) {
+        if (count < kMost) [[likely]] {
+            at[count] = static_cast<std::uint16_t>(q - mem);
+            std::memcpy(was[count++], q, 16);
+        } else if (count == kMost) {  // many: from here on the whole of it, as it was
+            std::memcpy(whole(), mem, 4096);
+            for (unsigned i = kMost; i-- > 0;) std::memcpy(whole() + at[i], was[i], 16);
+            count = kMost + 1;
+        }
+    }
+    void back(std::uint8_t *mem) const {
+        if (count > kMost) std::memcpy(mem, whole(), 4096);
+        else for (unsigned i = count; i-- > 0;) std::memcpy(mem + at[i], was[i], 16);
+    }
+};
+
 PS2_VU_INLINE std::uint32_t clip_value(const Vu0Regs &r, const Reg128 &s, std::uint32_t w) {
     const std::int32_t lim = fp::key(w & fp::kAbs);
     std::uint32_t f = 0;

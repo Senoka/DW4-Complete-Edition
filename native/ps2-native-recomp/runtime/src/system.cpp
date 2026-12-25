@@ -146,6 +146,7 @@ std::uint64_t next_event_time() {
 }
 
 void run_due_events() {
+    gs::queue::vu().nudge();
     sync_iop();
     for (;;) {
         const std::uint64_t t = now();
@@ -608,6 +609,12 @@ bool vsync() { return g_vsync; }
 static std::atomic<int> g_upscaling{0};
 void set_upscaling(int how) { g_upscaling = how; }
 int upscaling() { return g_upscaling; }
+static std::atomic<bool> g_frame_skip{false};
+void set_frame_skip(bool on) { g_frame_skip = on; }
+bool frame_skip() {
+    static const std::string forced = os::env("PS2_FRAME_SKIP");
+    return forced.empty() ? g_frame_skip.load(std::memory_order_relaxed) : forced != "0";
+}
 void want_graphics_api(int api) { g_wanted_api.store(api); }
 int wanted_graphics_api() { return g_wanted_api.load(); }
 void note_graphics_api(int api) { g_used_api.store(api); }
@@ -1585,6 +1592,7 @@ void start_render_thread() { gs::start_thread(); }
 void start_vu_thread() {
     const char *mb = std::getenv("PS2_VU_RING_MB");
     gs::queue::vu().start((mb && std::atoi(mb) > 0 ? static_cast<std::size_t>(std::atoi(mb)) : 32u) << 20);
+    gs::queue::vu().lazy(os::env("PS2_LAZY_WAKE") != "0");
 }
 
 void drain_vu_thread() {
@@ -1667,6 +1675,8 @@ void run_vu_thread() {
 }
 void post_present() { gs::post_present(); }
 std::uint32_t picture_frame() { return gs::present_frame(); }
+bool card_time_known() { return gs::card_time_known(); }
+std::uint64_t pictures_left_out() { return gs::left_out(); }
 
 Rendered render_pending(bool surface, const std::function<void(const std::uint32_t *, std::uint32_t, std::uint32_t)> &copy,
                         const std::function<void()> &before_present, double budget_ms) {

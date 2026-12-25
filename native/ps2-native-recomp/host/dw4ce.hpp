@@ -35,6 +35,7 @@ struct Settings {
     bool center_attack = false;  // L1 brings the camera behind the player while he attacks
     bool center = false;   // guarding brings the camera behind the player also while running
     bool xbox = false;     // the buttons of an Xbox controller in the games' texts and pictures
+    bool frame_skip = false;  // a computer that is too slow leaves pictures out and keeps the speed of the game, instead of going slower
     bool vsync = true;     // every picture waits for the screen's refresh. Off: it is shown at once, which may tear
     bool vulkan = false;   // which interface of the graphics card draws, from the next start on: Vulkan, or Direct3D 12
     bool original = false; // ORIGINAL GAME: none of the above counts
@@ -133,7 +134,7 @@ void every_frame();                        // at every vertical blank, on the em
 namespace graphics {
 enum Row { original_game, level_view, troop_view, soldiers, field_of_view, camera_height, turn_camera, center_camera, attack_centering, cpu_power, defaults,                   // the battle
            effects, fx_shadows, fx_shade, fx_light, fx_surfaces, fx_glow, fx_sunbeams, fx_colors, fx_edges, fx_defaults,                        // the effects
-           resolution, upscaling, texture_filter, aspect, vsync, renderer, buttons, screen_defaults,                                            // the screen
+           resolution, upscaling, texture_filter, aspect, vsync, frame_skip, renderer, buttons, screen_defaults,                                            // the screen
            squad_size, mass_battles, turn_lock, unique_officers, sounds_at_once };
 constexpr int kPages = 3, kAllRows = squad_size, kMostRows = effects > resolution - effects ? effects : resolution - effects;  // of all pages, and of the longest one
 constexpr int page_of(int row) { return row >= resolution ? 2 : row >= effects ? 1 : 0; }

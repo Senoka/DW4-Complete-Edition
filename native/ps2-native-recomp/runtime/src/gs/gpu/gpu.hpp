@@ -57,9 +57,15 @@ void resize_surface(std::uint32_t width, std::uint32_t height);
 bool has_surface();
 void set_field(bool odd);  // of the picture present() gets next
 bool present(const DisplaySource &src);
+// Leaving a picture out (ps2/video.hpp, frame_skip): what the game draws next on the buffers that are shown or drawn on with depth is not drawn, up to the next present. Everything else is, uploads,
+// palettes and pictures drawn for later among it.
+void leave_out(bool on);
+bool leaving_out();
+void end_left_out();
 std::uint32_t scale();
 void set_scale(std::uint32_t s);
 double busy_ms();
+std::uint32_t vendor();
 void stats();
 
 }

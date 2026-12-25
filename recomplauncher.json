@@ -309,6 +309,14 @@
       "defaults": {"vsync": "1"}
     },
     {
+      "id": "frame_skip",
+      "label": "Frame skip",
+      "group": "Picture",
+      "help": "For a slow computer. On: when it cannot draw 60 pictures a second some are left out, and the game keeps its speed. Off: the game slows down.",
+      "choices": [{"label": "Off", "set": {"frame_skip": "0"}}, {"label": "On", "set": {"frame_skip": "1"}}],
+      "defaults": {"frame_skip": "0"}
+    },
+    {
       "id": "xbox_buttons",
       "label": "Buttons",
       "group": "Picture",

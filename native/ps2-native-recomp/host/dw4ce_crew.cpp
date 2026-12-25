@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <bit>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -92,7 +93,11 @@ void helper(std::uint32_t worker) {
 
 std::uint32_t size() {
     static const std::uint32_t people = [] {
-        const std::uint32_t logical = std::thread::hardware_concurrency();
+        std::uint32_t logical = std::thread::hardware_concurrency();
+#ifdef _WIN32
+        // those it may really use: somebody may have held the game to a few
+        if (DWORD_PTR ours = 0, all = 0; GetProcessAffinityMask(GetCurrentProcess(), &ours, &all) && ours) logical = std::min(logical, static_cast<std::uint32_t>(std::popcount(static_cast<unsigned long long>(ours))));
+#endif
         // the game keeps three threads busy by itself: its own, the vector unit's and the one that draws
         std::uint32_t n = logical >= 16 ? 6 : logical >= 12 ? 4 : logical >= 8 ? 3 : logical >= 6 ? 2 : 1;
         if (const std::string v = ps2::os::env("DW4_CREW"); !v.empty()) n = static_cast<std::uint32_t>(std::clamp(std::atoi(v.c_str()), 0, static_cast<int>(kMost))), n = std::max(n, 1u);

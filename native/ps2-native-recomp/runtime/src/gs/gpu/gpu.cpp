@@ -50,6 +50,7 @@
 #include "mip_span.hpp"
 
 extern const char kGsShader[];
+extern const char kCardShader[], kCardStoreShader[], kCardUnpackShader[];
 extern const char kBlitShader[];
 
 namespace ps2::gs {
@@ -62,7 +63,7 @@ static const char *g_dx12_compiler = nullptr;  // "DXC" or "FXC" once Direct3D 1
 
 namespace {
 
-enum Pipeline { kUpload, kCopyRead, kCopyWrite, kLoadClut, kDisplay, kRaster, kResolve, kSnapshot, kDecode, kZMerge, kProbe, kPipelines, kEnhance };  // kEnhance: a step of enhance.cpp, which has programs of its own
+enum Pipeline { kUpload, kCopyRead, kCopyWrite, kLoadClut, kDisplay, kRaster, kResolve, kSnapshot, kDecode, kZMerge, kProbe, kPipelines, kEnhance, kCard, kUnpack };  // kEnhance: a step of enhance.cpp, which has programs of its own
 const char *const kEntryPoints[kPipelines] = {"upload", "copy_read", "copy_write", "load_clut", "display", "raster", "resolve", "snapshot", "decode", "zmerge", "probe"};
 
 constexpr std::uint32_t kParamStride = 256;
@@ -177,6 +178,7 @@ struct Command {
     bool strips = false;  // kRaster only: the batch's tile lists are kept per strip (g_raster_strips)
     bool marks = false;   // kRaster only: the draw program notes which shape every sample shows (g_marking)
     bool filter = false;  // kRaster only: the draw program with the texture filter (g_filtering)
+    std::uint32_t lo = 0, hi = 512;  // kUpload and kLoadClut: the pages of memory it writes or reads (card_plan); anything else: all of it
 };
 
 // The draw programs that also note which shape every sample shows (the lines "//G" of gs.wgsl), for the enhanced graphics: plain, with mipmap levels,
@@ -3394,6 +3396,7 @@ void note_raster(std::uint32_t prims, std::uint32_t tiles, std::uint32_t entries
 
 // The open batch's lists, started on the tile helper while the batch is still being drawn (tiles.hpp, kStreamStep); nullptr when there is none.
 tiles::Job *g_stream = nullptr;
+bool card_likely();  // the card draws batches by itself now (card.inl): their lists are not wanted
 
 // The open batch's records are dropped, or move at a submit: its started lists are given up (flush_batch then builds them another way).
 void drop_stream() {
@@ -3759,6 +3762,33 @@ std::uint32_t enhance_watch(std::uint32_t prim, const std::uint32_t *setup, cons
     return enhance::kInScene | (sc.stage == Scene::kPeople ? enhance::kPeople : 0u) | (flat ? 0u : enhance::kPerspective) | (prim == 4 && !(g_corners & 1u) ? enhance::kOdd : 0u);
 }
 
+#include "card.inl"
+
+// ---- Pictures left out (leave_out)
+bool g_leaving_out = false;
+struct ScreenBuffer {
+    std::uint32_t fbp = ~0u;
+    std::uint64_t used = 0;
+} g_screen_buffers[4];  // where the pictures for the screen are drawn: what is shown, and what a scene with depth is drawn on
+
+void note_screen_buffer(std::uint32_t fbp) {
+    ScreenBuffer *oldest = g_screen_buffers;
+    for (ScreenBuffer &s : g_screen_buffers) {
+        if (s.fbp == fbp) {
+            s.used = frame_count();
+            return;
+        }
+        if (s.used < oldest->used) oldest = &s;
+    }
+    *oldest = {fbp, frame_count()};
+}
+
+bool is_screen_buffer(std::uint32_t fbp) {
+    for (const ScreenBuffer &s : g_screen_buffers)
+        if (s.fbp == fbp && s.used + 120 > frame_count()) return true;
+    return false;
+}
+
 void flush_batch() {
     Batch &b = g_batch;
     if (b.prims.empty()) {
@@ -3789,6 +3819,8 @@ void flush_batch() {
         }
         hw::live_painter(lb);
     }
+    if (b.zwrite && prims > 32) note_screen_buffer(b.fbp);
+    if (card_batch(prims)) return;
     // Queue the painter command in order even when the helper builds its lists. The card path needs the command index now, while finish_tiles can
     // fill in the list offsets and dispatch size later, before submit encodes either kind of work.
     finish_tiles(false);
@@ -3940,6 +3972,11 @@ bool upload_in_squares(const std::uint32_t *q) {
 }
 
 void emit_pre() {
+    const auto touches = [](std::size_t from, std::size_t to) {
+        Range all;
+        for (std::size_t k = from; k < to; ++k) all.add(g_pre[k].range.lo, g_pre[k].range.hi);
+        if (all.hi <= kMemorySize) g_commands.back().lo = static_cast<std::uint32_t>(all.lo >> 13), g_commands.back().hi = static_cast<std::uint32_t>((all.hi + 8191) >> 13);
+    };
     std::size_t i = 0;
     while (i < g_pre.size()) {
         const bool clut = g_pre[i].clut;
@@ -3977,7 +4014,10 @@ void emit_pre() {
                     hw::live_position(static_cast<std::uint32_t>(g_commands.size()));
                     for (std::size_t k = i; k < j; ++k) hw::live_writer(g_pre[k].range.lo, g_pre[k].range.hi);
                 }
-                if (squares) g_commands.push_back({kUpload, std::min(squares, 1024u), (squares + 1023) / 1024, push_params({offset, count, squares, 1})});
+                if (squares) {
+                    g_commands.push_back({kUpload, std::min(squares, 1024u), (squares + 1023) / 1024, push_params({offset, count, squares, 1})});
+                    touches(i, j);
+                }
                 i = j;
                 continue;
             }
@@ -3999,6 +4039,7 @@ void emit_pre() {
         const std::size_t before = g_commands.size();
         if (clut) g_commands.push_back({kLoadClut, (count + 15) / 16, 1, push_params({offset, count})});  // one workgroup per 16 palette loads (CLUT_CHUNK in gs.wgsl)
         else dispatch_linear(kUpload, total, push_params({offset, count, total}));
+        if (g_commands.size() > before) touches(i, j);
         if (g_bench.capturing && hw::enabled() && g_commands.size() > before) {
             Range both;
             for (std::size_t k = i; k < j; ++k) both.add(g_pre[k].range.lo, g_pre[k].range.hi);
@@ -4157,6 +4198,7 @@ void flush_all() {
 
 void on_error(WGPUDevice const *, WGPUErrorType type, WGPUStringView message, void *, void *) {
     enhance::g_refused = true;
+    if (g_card_on) g_card_on = false, std::fprintf(stderr, "[card] switched off: the painter draws everything from here on\n");
     std::fprintf(stderr, "[gpu] error %d: %.*s\n", static_cast<int>(type), static_cast<int>(message.length == WGPU_STRLEN ? std::strlen(message.data) : message.length), message.data);
 }
 
@@ -4306,6 +4348,7 @@ WGPUBindGroup make_group(WGPUBuffer params, WGPUBuffer data) {
 void rebuild_group() {
     if (g_group) wgpuBindGroupRelease(g_group);
     g_group = make_group(g_params, g_data);
+    g_card_group_stale = true;
     if (g_marking_layout) rebuild_marking_group();
 }
 
@@ -4586,6 +4629,22 @@ void profile_submit(WGPUTextureView present_view, const std::vector<enhance::Job
             if (i < n) stamp(enc, g_profile_queries, i * 2 + 1, false);
             continue;
         }
+        if (c.pipeline == kUnpack) {
+            WGPUPassTimestampWrites w = WGPU_PASS_TIMESTAMP_WRITES_INIT;
+            w.querySet = g_profile_queries, w.beginningOfPassWriteIndex = i * 2, w.endOfPassWriteIndex = i * 2 + 1;
+            WGPUComputePassDescriptor ud = WGPU_COMPUTE_PASS_DESCRIPTOR_INIT;
+            if (i < n) ud.timestampWrites = &w;
+            WGPUComputePassEncoder up = wgpuCommandEncoderBeginComputePass(enc, &ud);
+            card_unpack(up, c);
+            wgpuComputePassEncoderEnd(up), wgpuComputePassEncoderRelease(up);
+            continue;
+        }
+        if (c.pipeline == kCard) {
+            ++g_dispatches[kRaster];
+            card_copy(enc);
+            card_encode(enc, g_card_jobs[c.x], i < n ? static_cast<int>(i * 2) : -1);
+            continue;
+        }
         ++g_dispatches[c.pipeline];  // as submit() counts them: present() skips an unchanged picture by these counts
         WGPUPassTimestampWrites writes = WGPU_PASS_TIMESTAMP_WRITES_INIT;
         writes.querySet = g_profile_queries;
@@ -4601,6 +4660,7 @@ void profile_submit(WGPUTextureView present_view, const std::vector<enhance::Job
         wgpuComputePassEncoderEnd(pass);
         wgpuComputePassEncoderRelease(pass);
     }
+    card_copy(enc);
     const std::uint32_t timed = n + (present_view && n < kMax ? 1u : 0u);
     if (timed > n) {
         WGPUPassTimestampWrites writes = WGPU_PASS_TIMESTAMP_WRITES_INIT;
@@ -4632,7 +4692,7 @@ void profile_submit(WGPUTextureView present_view, const std::vector<enhance::Job
         for (std::uint32_t i = 0; t && i < n; ++i) {
             while (info < g_command_info.size() && g_command_info[info].index < i) ++info;
             std::fprintf(g_profile_out, "%llu %u %s %llu %u %u", static_cast<unsigned long long>(frame_count()), i,
-                         g_commands[i].pipeline == kEnhance ? (g_commands[i].x < jobs.size() && jobs[g_commands[i].x].what == enhance::Job::kLight ? "light" : "finish") : kEntryPoints[g_commands[i].pipeline],
+                         g_commands[i].pipeline == kCard ? "raster" : g_commands[i].pipeline == kUnpack ? "unpack" : g_commands[i].pipeline == kEnhance ? (g_commands[i].x < jobs.size() && jobs[g_commands[i].x].what == enhance::Job::kLight ? "light" : "finish") : kEntryPoints[g_commands[i].pipeline],
                          static_cast<unsigned long long>(t[i * 2 + 1] > t[i * 2] ? t[i * 2 + 1] - t[i * 2] : 0), g_commands[i].x, g_commands[i].y);
             if (info < g_command_info.size() && g_command_info[info].index == i)
                 for (std::uint32_t v : g_command_info[info].values) std::fprintf(g_profile_out, " %u", v);
@@ -4648,6 +4708,7 @@ void profile_submit(WGPUTextureView present_view, const std::vector<enhance::Job
     g_commands.clear();
     g_command_info.clear();
     g_jobs.clear();
+    g_card_jobs.clear();
     g_scene_setups.clear();
     g_parted = false;
     if (g_scene.stage == Scene::kLand || g_scene.stage == Scene::kPeople) ++g_scenes_cut;  // the scene's shapes are gone: this picture stays as it is (enhance_light)
@@ -4779,6 +4840,7 @@ void submit(WGPUTextureView present_view, int line) {
     const std::vector<std::uint32_t> waiting = part ? g_shape_params : std::vector<std::uint32_t>{};
     const std::uint32_t placed_at = static_cast<std::uint32_t>(g_arena.size());
     place_shapes();
+    card_plan(!part);
     if (!jobs.empty()) enhance::prepare(jobs, g_scene_setups, static_cast<std::uint32_t>(g_serial));
     if (g_bench.capturing) bench_capture();
     if (g_profile_out && g_timestamps && frame_count() >= g_profile_from && frame_count() < g_profile_to) {
@@ -4792,7 +4854,7 @@ void submit(WGPUTextureView present_view, int line) {
     if (card_work) hw::live_prepare();
     if (ps2::hitch::on()) {
         for (const Command &c : g_commands) {
-            if (c.pipeline == kEnhance) continue;
+            if (c.pipeline >= kPipelines) continue;
             ++g_hitch_now.commands[c.pipeline];
             g_hitch_now.groups[c.pipeline] += static_cast<std::uint64_t>(c.x) * c.y;
         }
@@ -4869,6 +4931,21 @@ void submit(WGPUTextureView present_view, int line) {
             enhance::encode(enc, g_data, jobs, c.x);
             continue;
         }
+        if (c.pipeline == kUnpack) {
+            ++command_index;
+            if (!pass) pass = wgpuCommandEncoderBeginComputePass(enc, &cd);
+            card_unpack(pass, c);
+            current = kPipelines;
+            continue;
+        }
+        if (c.pipeline == kCard) {
+            ++command_index;
+            ++g_dispatches[kRaster];  // (present() skips an unchanged picture by these counts)
+            if (pass) wgpuComputePassEncoderEnd(pass), wgpuComputePassEncoderRelease(pass), pass = nullptr;
+            card_copy(enc);
+            if (!(skip & (1u << kRaster))) card_encode(enc, g_card_jobs[c.x]);
+            continue;
+        }
         if (card_work && hw::live_before(command_index)) {  // the card's work that goes before this command (the order of the command stream)
             pass = hw::live_encode(enc, command_index, pass);  // may go on in this compute pass or end it
             current = kPipelines;
@@ -4904,6 +4981,7 @@ void submit(WGPUTextureView present_view, int line) {
         wgpuComputePassEncoderEnd(pass);
         wgpuComputePassEncoderRelease(pass);
     }
+    card_copy(enc);
     if (!part) probes_copy(enc);  // (what the scene asked for has not been worked out yet)
     if (present_view) {
         wt::Scope s(wt::kRenderPass);
@@ -4962,6 +5040,8 @@ void submit(WGPUTextureView present_view, int line) {
     if (wt::g_on) --wt::g_calls[wt::kSubmit];
     probes_collect();
     if (g_live) hw::live_submitted();
+    // Without a window nothing holds the processor back: a card that is slower would get more and more work, and memory fill up with it (tests)
+    if (static std::uint32_t ahead = 0; !g_surface && ++ahead % 8 == 0) wgpuDevicePoll(g_device, true, nullptr);
     hw::memlog_tick(g_instance, g_queue, frame_count());  // PS2_GPU_HW_MEMLOG=<n>
     if (measure) {
         wt::Scope s(wt::kCopy);
@@ -4993,6 +5073,7 @@ void submit(WGPUTextureView present_view, int line) {
     g_commands.clear();
     g_command_info.clear();
     g_jobs.clear();
+    g_card_jobs.clear();
     g_scene_setups.clear();
     g_parted = false;
     if (g_scene.stage == Scene::kLand || g_scene.stage == Scene::kPeople) ++g_scenes_cut;  // the scene's shapes are gone: this picture stays as it is (enhance_light)
@@ -5997,10 +6078,10 @@ static bool open_backend([[maybe_unused]] std::uint32_t backends, const char *na
     limits.maxBufferSize = supported.maxBufferSize;
     WGPUDeviceDescriptor dd = WGPU_DEVICE_DESCRIPTOR_INIT;
     dd.requiredLimits = &limits;
-    WGPUFeatureName features[2];
+    WGPUFeatureName features[3];
     g_timestamps = wgpuAdapterHasFeature(adapter, WGPUFeatureName_TimestampQuery);
     if (g_timestamps) features[dd.requiredFeatureCount++] = WGPUFeatureName_TimestampQuery;
-    if (hw::enabled() && wgpuAdapterHasFeature(adapter, WGPUFeatureName_DualSourceBlending)) features[dd.requiredFeatureCount++] = WGPUFeatureName_DualSourceBlending;  // stored alpha in one draw; asked for only when the card path is on and the adapter offers it
+    if (wgpuAdapterHasFeature(adapter, WGPUFeatureName_DualSourceBlending)) features[dd.requiredFeatureCount++] = WGPUFeatureName_DualSourceBlending;  // stored alpha in one draw; asked for only when the card path is on and the adapter offers it
     dd.requiredFeatures = features;
     dd.uncapturedErrorCallbackInfo.callback = on_error;
     bool device_done = false;
@@ -6351,6 +6432,8 @@ static bool compile_pipelines() {
     std::fprintf(stderr, "[gpu] %d shaders ready in %.0f ms%s%s\n", kPipelines, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - compile_start).count(), shader_cache::report().empty() ? "" : ", ", shader_cache::report().c_str());
 #ifdef __EMSCRIPTEN__
     if (has_mip) build_mip();  // the browser build has no threads
+#else
+    if (shader_text.empty()) card_begin(explicit_fma, trusted);
 #endif
     release_module();
     return true;
@@ -6403,6 +6486,7 @@ void draw(const State &st, const Vertex *v, int count) {
         }
     }
     const std::uint32_t *setup = cache.setup;
+    if (g_leaving_out && is_screen_buffer(setup[1])) [[unlikely]] return;
     const std::uint32_t flags = cache.flags;
     const bool fst = flags & 16u, iip = flags & 1u;
     const int ofx = static_cast<int>(c.xyoffset & 0xFFFFu), ofy = static_cast<int>((c.xyoffset >> 32) & 0xFFFFu);
@@ -6789,7 +6873,7 @@ void draw(const State &st, const Vertex *v, int count) {
     static_assert((tiles::kStreamStep & (tiles::kStreamStep - 1)) == 0);
     if ((shapes & (tiles::kStreamStep - 1)) == 0) [[unlikely]] {
         if (g_stream) tiles::feed(g_stream, b.prims.data(), shapes);
-        else if (b.route != 1 && tiles_to_helper() && tiles::backlog() < tiles::kMaxBacklog) g_stream = tiles::open(b.prims.data(), shapes);
+        else if (b.route != 1 && !card_likely() && tiles_to_helper() && tiles::backlog() < tiles::kMaxBacklog) g_stream = tiles::open(b.prims.data(), shapes);
     }
     if (g_exact.pending_valid || g_exact.state == 1) [[unlikely]] exact_follow(rec, setup);  // it does nothing else (most shapes: a call saved)
     if (g_live && b.route == 1) [[unlikely]] hw::live_shape(cache.look, setup, rec, fresh_batch);  // the card's checks start now
@@ -6962,6 +7046,7 @@ void load_clut(std::uint64_t tex0, std::uint64_t texclut) {
 void texflush() { ++g_texflushes; }
 
 void depth_view(const State &s, std::uint64_t id) {
+    if (g_leaving_out) return;
     if (enhance::g_tracing) enhance::trace_note("the level is drawn, people begin; view", id & 3u);
     if (g_mode == Mode::off || g_live || !g_device) return;
     Probe *free = nullptr;
@@ -6996,6 +7081,7 @@ void depth_view(const State &s, std::uint64_t id) {
 }
 
 void enhance_view(const State &, std::uint64_t id) {
+    if (g_leaving_out) return;
     if (enhance::g_tracing) enhance::trace_note("the camera of the scene", id);
     if (g_mode == Mode::off || !g_enhancing || g_scene.stage != Scene::kLand) return;
     if (!ps2::enhance::view_of(id, g_scene.job.view)) return;
@@ -7811,8 +7897,18 @@ void picture_key(const DisplaySource &src, std::uint32_t (&key)[29]) {
 bool g_shown_odd = false;
 void set_field(bool odd) { g_shown_odd = odd; }
 
+void leave_out(bool on) { g_leaving_out = on; }
+bool leaving_out() { return g_leaving_out; }
+
+void end_left_out() {
+    flush_all();
+    submit();
+}
+
 bool present(const DisplaySource &from) {
     if (!g_surface) return false;
+    note_screen_buffer(from.fbp);
+    if (static const int slow = std::atoi(os::env("PS2_SLOW_CARD").c_str()); slow > 0) std::this_thread::sleep_for(std::chrono::milliseconds(slow));  // tests: as if a picture took the card this long
     static const bool blend_fields = os::env("PS2_DEINTERLACE") == "blend";
     DisplaySource src = from;
     const bool half = src.halved && !(src.height & 1u) && !src.overlay.active && !blend_fields;
@@ -8107,6 +8203,7 @@ bool present_again() {
     return true;
 }
 
+std::uint32_t vendor() { return g_vendor_id; }
 double busy_ms() {
     if (!g_measured) return 0.0;
     return static_cast<double>(g_measured_ns) / static_cast<double>(g_measured) * static_cast<double>(g_total_passes) / 1e6;

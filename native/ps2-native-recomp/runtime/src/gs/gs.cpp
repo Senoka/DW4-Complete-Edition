@@ -2192,7 +2192,8 @@ bool copy_frame(const DisplayRegs &r, std::vector<std::uint32_t> &rgba, std::uin
 }
 
 std::atomic<std::uint32_t> g_presented{0};
-std::uint32_t g_posted_presents = 0;
+std::atomic<std::uint32_t> g_posted_presents{0};
+std::atomic<std::uint64_t> g_left_out{0};
 
 std::atomic<std::uint32_t> g_idle_done{0};
 
@@ -2230,7 +2231,7 @@ void post_present() {
     ++g_posted_presents;
     queue::stats_vblank(static_cast<std::uint32_t>(frame_count()), g_posted_presents - g_presented.load(), kernel::pace_pictures(),
                         kernel::pace_refreshes(), kernel::pace_copies());   // PS2_WAIT_STATS only
-    for (std::uint32_t done = g_presented.load(); g_posted_presents - done > 2; done = g_presented.load()) queue::wait(g_presented, done, queue::Wait::Present);
+    for (std::uint32_t done = g_presented.load(); g_posted_presents - done > (ps2::frame_skip() ? 4u : 2u); done = g_presented.load()) queue::wait(g_presented, done, queue::Wait::Present);
 }
 
 Rendered render_pending(const std::function<void(const DisplayRegs &)> &on_present, double budget_ms) {
@@ -2275,7 +2276,12 @@ Rendered render_pending(const std::function<void(const DisplayRegs &)> &on_prese
             DisplayRegs regs;
             std::memcpy(&regs, payload, sizeof regs);
             g_present_frame = h.arg0;
+#ifdef PS2_GPU
+            if (gpu_on() && gpu::leaving_out()) gpu::end_left_out(), g_left_out.fetch_add(1);
+            else on_present(regs);
+#else
             on_present(regs);
+#endif
             presented = true;
             break;
         }
@@ -2352,7 +2358,15 @@ Rendered render_pending(const std::function<void(const DisplayRegs &)> &on_prese
         }
         queue::render().pop(h);
         if (presented) {
-            g_presented.fetch_add(1);
+            const std::uint32_t done = g_presented.fetch_add(1) + 1;
+#ifdef PS2_GPU
+            // Two pictures wait behind this one: the next is left out, at most four in a row (the game goes on at its speed with 12 pictures a second or more)
+            static int in_a_row = 0;
+            const bool behind = ps2::frame_skip() && gpu_on() && g_posted_presents.load(std::memory_order_relaxed) - done >= 2 && in_a_row < 4;
+            in_a_row = behind ? in_a_row + 1 : 0;
+            static const std::uint32_t every = static_cast<std::uint32_t>(std::atoi(os::env("PS2_LEAVE_OUT").c_str()));  // tests: so many out of one more
+            if (gpu_on()) gpu::leave_out(every ? (g_present_frame + 1) % (every + 1) != 0 : behind);
+#endif
             queue::notify(g_presented);
             return Rendered::presented;
         }
@@ -2361,6 +2375,14 @@ Rendered render_pending(const std::function<void(const DisplayRegs &)> &on_prese
 }
 
 std::uint64_t primitives_drawn() { return g_primitives; }
+std::uint64_t left_out() { return g_left_out.load(); }
+bool card_time_known() {
+#ifdef PS2_GPU
+    return gpu_on() && gpu::vendor() != 0x1002;
+#else
+    return false;
+#endif
+}
 
 void dump_region(const char *spec) {
 #ifdef PS2_GPU

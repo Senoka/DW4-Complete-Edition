@@ -179,6 +179,19 @@ struct Keeper final : Counted<Compiler> {
         return c ? c->QueryInterface(id, out) : (*out = nullptr, E_NOINTERFACE);
     }
     HRESULT STDMETHODCALLTYPE Compile(const Buffer *source, const wchar_t **options, UINT count, IUnknown *includes, REFIID id, void **out) override {
+        // The card's drawing program (card.wgsl) promises that a pixel lies no nearer than its corners say, so the card may leave out what is hidden before it is worked out. WGSL has no words for that.
+        std::string promised(static_cast<const char *>(source->data), source->size);
+        Buffer changed = *source;
+        if (const std::size_t at = promised.find("SV_Depth;"); at != std::string::npos && promised.find("card_hit") != std::string::npos) {
+            promised.replace(at, 8, "SV_DepthLessEqual");
+            // (such a program has to take the pixel's place in this way; without several samples a pixel it is the same place)
+            const std::size_t input = promised.find("struct FragmentInput_"), position = input == std::string::npos ? input : promised.find(" : SV_Position", input),
+                              place = position == std::string::npos ? position : promised.rfind("float4 ", position);
+            if (place != std::string::npos) promised.replace(place, 7, "linear noperspective centroid float4 ");
+            if (static const std::string path = ps2::os::env("PS2_CARD_HLSL"); !path.empty())
+                if (std::FILE *f = ps2::os::open(path.c_str(), "wb")) std::fwrite(promised.data(), 1, promised.size(), f), std::fclose(f);
+            changed.data = promised.data(), changed.size = promised.size(), source = &changed;
+        }
         Sum s;
         s.add(&g_stamp, sizeof g_stamp), s.add(&source->encoding, sizeof source->encoding), s.add(source->data, source->size);
         for (UINT i = 0; i < count; ++i) s.add(options[i], std::wcslen(options[i]) * sizeof(wchar_t));

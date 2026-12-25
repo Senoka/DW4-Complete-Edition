@@ -1258,7 +1258,21 @@ std::string generate(const Program &p0, std::string &name, const std::vector<Pro
     // the lanes each site flushes on its way out, done at the way out itself (`site`), so the loops hold only the count
     std::vector<std::string> give_up_flush;
     if (any_back && (lazy || any_kick)) o += "    unsigned site = 0;\n    (void)site;\n";
-    if (dyn) o += "    const Vu0Regs saved = r;\n    std::uint8_t saved_mem[4096];\n    std::memcpy(saved_mem, mem, sizeof saved_mem);\n";
+    if (dyn) o += "    const Vu0Regs saved = r;\n    VuUndo undo;\n";
+    // Where a VU0 program looks whether it runs forever: at the places it comes back to (a jump backwards, a call, a return), not at every instruction
+    std::set<std::uint32_t> looks;
+    if (p.unit == 0) {
+        looks.insert(p.entry & kMask);
+        for (std::uint32_t pc : pcs) {
+            const auto l = lowers.find(pc);
+            if (l != lowers.end() && l->second.branch && (l->second.target & kMask) <= ((pc + 8u) & kMask)) looks.insert(l->second.target & kMask);
+            if (((pc + 8u) & kMask) < pc) looks.insert((pc + 8u) & kMask);
+        }
+        if (dyn) {
+            for (std::uint32_t t : calls.returns) looks.insert(t & kMask);
+            for (const auto &[t, key] : calls.subs) looks.insert(t & kMask);
+        }
+    }
     if (!delay.empty()) o += "    std::uint16_t bk = 0, next_bk = 0;\n    unsigned bi = 0;\n    (void)bk;\n    (void)next_bk;\n    (void)bi;\n";
     // An instruction whose stall depends on the path that led to it reads the pipeline state index `st` the edges set.
     const auto list = [](const std::vector<std::uint8_t> &v) {
@@ -1327,6 +1341,8 @@ std::string generate(const Program &p0, std::string &name, const std::vector<Pro
                 if (kick_next.count(pc) && l.kick) body += "const bool k_now = pendk; const std::uint32_t k_a = kaddr; if (k_now) pendk = false; ";
                 body += lcode;
             }
+            if (dyn)  // what it writes over is noted (VuUndo, vu_ops.hpp), in case the rest has to be done from the start by the interpreter
+                for (std::size_t at = 0; (at = body.find("{ std::uint8_t *q = qword(mem", at)) != std::string::npos;) at = body.find(';', at) + 1, body.insert(at, " undo.note(mem, q);");
             if (keep_bk.count(pc)) body += "bk = next_bk; ";
             if (set_bi.count(pc)) body += std::format("bi = {}u; ", std::max(def[pc], 0));
             body += u.post;
@@ -1338,7 +1354,7 @@ std::string generate(const Program &p0, std::string &name, const std::vector<Pro
             }
         }
         std::string stop;
-        if (p.unit == 0) {
+        if (p.unit == 0 && looks.count(pc)) {
             stop = std::format("if (steps >= 1000000u) {{ std::fprintf(stderr, \"[vu0] program at 0x{:04X} did not end\\n\"); return; }} ", p.entry);
             stop += "if (!(steps & 255u) && vu::stopped()) return; ++steps; ";
         }
@@ -1441,7 +1457,7 @@ std::string generate(const Program &p0, std::string &name, const std::vector<Pro
         else if (next < pc) o += std::format("    {}{}{}goto {};\n", wrap_count, meet(pc, next), edge(next), label(next));
         else if (const std::string e = meet(pc, next) + edge(next); !e.empty()) o += "    " + e + "\n";
     }
-    if (dyn) o += std::format("bail:\n    r = saved;\n    std::memcpy(mem, saved_mem, sizeof saved_mem);\n    vu::vu0_restart({}u);\n    return;\n", p.entry & kMask);
+    if (dyn) o += std::format("bail:\n    r = saved;\n    undo.back(mem);\n    vu::vu0_restart({}u);\n    return;\n", p.entry & kMask);
     if (any_back) {
         o += "give_up:\n";
         if (!give_up_flush.empty()) {

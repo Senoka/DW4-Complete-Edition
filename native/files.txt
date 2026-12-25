@@ -192,6 +192,10 @@ native/ps2-native-recomp/runtime/src/ee_live.cpp
 native/ps2-native-recomp/runtime/src/gs/gif.cpp
 native/ps2-native-recomp/runtime/src/gs/gif.hpp
 native/ps2-native-recomp/runtime/src/gs/gpu/blit.wgsl
+native/ps2-native-recomp/runtime/src/gs/gpu/card.inl
+native/ps2-native-recomp/runtime/src/gs/gpu/card.wgsl
+native/ps2-native-recomp/runtime/src/gs/gpu/card_store.wgsl
+native/ps2-native-recomp/runtime/src/gs/gpu/card_unpack.wgsl
 native/ps2-native-recomp/runtime/src/gs/gpu/enhance.cpp
 native/ps2-native-recomp/runtime/src/gs/gpu/enhance.hpp
 native/ps2-native-recomp/runtime/src/gs/gpu/enhance.wgsl

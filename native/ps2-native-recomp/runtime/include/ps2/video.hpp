@@ -27,6 +27,11 @@ void set_vsync(bool on);
 void set_upscaling(int how);
 int upscaling();
 bool vsync();
+// A computer that cannot draw every picture in time: off, the game waits for each and goes slower; on, it keeps its speed and some pictures are left out
+void set_frame_skip(bool on);
+bool frame_skip();
+std::uint64_t pictures_left_out();
+bool card_time_known();  // whether gpu_busy_ms() can be believed: on AMD cards it said 1 % while the card was the limit (a player's RX 570, 2026-12-25)
 void set_fine_depth(bool on);
 // Pictures the game sends to graphics memory, changed on their way there: those of `watched` (where they go, how wide their memory is, their format and size)
 // come whole to `change`, on the thread that draws. A picture for the first of the list makes the ones kept so far forgotten. change_pictures_again():

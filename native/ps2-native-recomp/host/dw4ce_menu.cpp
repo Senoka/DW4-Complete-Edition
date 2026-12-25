@@ -147,9 +147,10 @@ void save() {
                     "# The second GRAPHICS page, 0 is as in the original: 0 to 3, sunbeams 0 or 1.\nshadows = %d\nambient_shade = %d\nlighting = %d\nsurfaces = %d\nglow = %d\ncolors = %d\nsunbeams = %d\nanti_aliasing = %d\n"
                     "# What draws, from the next start on: 0 Direct3D 12, 1 Vulkan. When it cannot start the other one does.\nvulkan = %d\n"
                     "# 1: every picture waits for the screen, even and without tearing. 0: it is shown at once.\nvsync = %d\n"
+                    "# 1: a computer that cannot draw every picture in time leaves some out, and the game keeps its speed. 0: the game goes slower.\nframe_skip = %d\n"
                     "# How a picture smaller than the screen is enlarged: 0 plainly, 1 with AMD FSR.\nupscaling = %d\n"
                     "# 1: the games show the buttons of an Xbox controller.\nxbox_buttons = %d\n",
-                 s.original ? 1 : 0, s.level_view, s.troop_view, s.troops, s.fov, s.height, s.turn ? 1 : 0, s.center ? 1 : 0, s.center_attack ? 1 : 0, s.power, filter_places(s.filter), s.squad, s.crowded ? 1 : 0, s.turn_lock ? 1 : 0, s.unique ? 1 : 0, s.sounds, s.shadows, s.shade, s.light, s.surfaces, s.glow, s.colors, s.sunbeams, s.edges, s.vulkan ? 1 : 0, s.vsync ? 1 : 0, s.upscaling, s.xbox ? 1 : 0);
+                 s.original ? 1 : 0, s.level_view, s.troop_view, s.troops, s.fov, s.height, s.turn ? 1 : 0, s.center ? 1 : 0, s.center_attack ? 1 : 0, s.power, filter_places(s.filter), s.squad, s.crowded ? 1 : 0, s.turn_lock ? 1 : 0, s.unique ? 1 : 0, s.sounds, s.shadows, s.shade, s.light, s.surfaces, s.glow, s.colors, s.sunbeams, s.edges, s.vulkan ? 1 : 0, s.vsync ? 1 : 0, s.frame_skip ? 1 : 0, s.upscaling, s.xbox ? 1 : 0);
     std::fclose(f);
 }
 
@@ -176,6 +177,7 @@ static std::string about(int row) {
     case fx_sunbeams: return std::string("Sunlight in the air.\n") + (s.sunbeams ? "On." : "Off, as in the original.");
     case fx_colors: return "The colors of the picture." + level("Natural.", "Vivid.", "Like a film.");
     case fx_edges: return "No more jagged edges." + level("Low.", "Medium: exact outlines too.", "High: finest.");
+    case frame_skip: return s.frame_skip ? "A slow PC skips pictures\nand keeps the full speed." : "On a slow PC\nthe game itself gets slower.";
     case vsync: return s.vsync ? "Pictures wait for your screen.\nEven and without tearing." : "Pictures are shown at once.\nFaster controls, but it may tear.";
     case renderer: {
         const auto called = [](bool vulkan) { return std::string(vulkan ? "Vulkan" : "Direct3D 12"); };
@@ -232,6 +234,7 @@ bool change(int row, int step) {
     case cpu_power: s.power = std::clamp(s.power + step, 1, 4); break;
     case renderer: s.vulkan = !s.vulkan; break;
     case vsync: s.vsync = !s.vsync, set_vsync(s.vsync); break;
+    case frame_skip: s.frame_skip = !s.frame_skip, set_frame_skip(s.frame_skip); break;
     case upscaling: s.upscaling = s.upscaling ? 0 : 1, set_upscaling(s.upscaling); break;
     case buttons: s.xbox = !s.xbox; break;
     case sounds_at_once: s.sounds = std::clamp(s.sounds + step, 1, kMostSounds); break;
@@ -258,8 +261,8 @@ bool set_defaults(int row) {
         break;
     case 1: put_set(s, 0); break;
     default:
-        s.filter = first.filter, s.upscaling = first.upscaling, s.vsync = first.vsync, s.xbox = first.xbox;  // what draws stays: it may be the only one that works
-        set_video_scale(1), set_vsync(s.vsync), set_upscaling(s.upscaling);
+        s.filter = first.filter, s.upscaling = first.upscaling, s.vsync = first.vsync, s.frame_skip = first.frame_skip, s.xbox = first.xbox;  // what draws stays: it may be the only one that works
+        set_video_scale(1), set_vsync(s.vsync), set_frame_skip(s.frame_skip), set_upscaling(s.upscaling);
         if (!settings_held()) set_widescreen(false);
     }
     return true;
@@ -431,6 +434,7 @@ void draw_page() {
         choice(upscaling, 0, no, !s.upscaling), choice(upscaling, 1, fsr, s.upscaling == 1);
         choice(aspect, 0, narrow_picture, !wide()), choice(aspect, 1, wide_picture, wide());
         on_or_off(a, letters, label_y(vsync), s.vsync, alpha, sheet);
+        on_or_off(a, letters, label_y(frame_skip), s.frame_skip, alpha, sheet);
         choice(buttons, 0, ps2_buttons, !s.xbox), choice(buttons, 1, xbox_buttons, s.xbox);
         for (const int vulkan : {0, 1})  // the last two words of that picture, in wider cells
             sprite(a, letters, {s.vulkan == (vulkan != 0) ? kWideCell : 0, kLabels[third_page] * kLabelRow + (directx - no + vulkan) * kCellRow, kWideCell, kCellRow - 4}, {kChoiceX[vulkan] - (vulkan ? -4 : 4), label_y(renderer), kCell, kCellRow - 4}, alpha);
@@ -804,6 +808,7 @@ void open_settings(const std::string &path) {
         else if (n == "anti_aliasing") s.edges = std::clamp(value, 0, graphics::kLevels), stepped = true;
         else if (n == "smooth_edges") smooth = value != 0;  // files of 1.2 and before: on or off
         else if (n == "vsync") s.vsync = value != 0;
+        else if (n == "frame_skip") s.frame_skip = value != 0;
         else if (n == "upscaling") s.upscaling = std::clamp(value, 0, 1);
         else if (n == "xbox_buttons") s.xbox = value != 0;
         else if (n == "vulkan") s.vulkan = value != 0;
@@ -815,6 +820,7 @@ void open_settings(const std::string &path) {
     hold_widescreen(s.original);
     want_graphics_api(s.vulkan);
     set_vsync(s.vsync);
+    set_frame_skip(s.frame_skip);
     set_upscaling(s.upscaling);
     settings_from_environment();
     icons::start();

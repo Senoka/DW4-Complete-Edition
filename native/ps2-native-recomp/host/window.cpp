@@ -1673,8 +1673,12 @@ void show_speed() {
     const double queued = queued_ms();
     char stretched[40] = "";  // "audio 62 ms" is the game's sound waiting; when it is played slower, by how much
     if (g_pipe && g_pipe->tempo() < 0.995) std::snprintf(stretched, sizeof stretched, ", stretched x%.1f", 1.0 / g_pipe->tempo());
-    std::snprintf(title, sizeof title, "%.1f fps%s  CPU %.0f%%  GPU %.0f%%  RAM %.0f MB  audio %.0f ms%s", static_cast<double>(frames) / seconds, dw4ce::speed_text().c_str(),
-                  (cpu - cpu_start) / seconds * 100.0, (gpu - gpu_start) / (seconds * 10.0), resident_mb(), queued, stretched);
+    // of the whole processor: of one core, as it was, 96 % was read as "the processor is full" while five of six cores slept
+    static const double cores = std::max(1u, std::thread::hardware_concurrency());
+    char card[24] = "";
+    if (ps2::card_time_known()) std::snprintf(card, sizeof card, "  GPU %.0f%%", (gpu - gpu_start) / (seconds * 10.0));
+    std::snprintf(title, sizeof title, "%.1f fps%s  CPU %.0f%%%s  RAM %.0f MB  audio %.0f ms%s", static_cast<double>(frames) / seconds, dw4ce::speed_text().c_str(),
+                  (cpu - cpu_start) / seconds * 100.0 / cores, card, resident_mb(), queued, stretched);
     g_speed_title = title;
     refresh_title();
     start = now;
@@ -1754,7 +1758,7 @@ struct FrameLog {
         last_cpu = cpu, last_gpu = gpu, last_own = own;
         last_prims = prims;
         last_interpreted = interpreted;
-        if (ps2::frames_run() % 60 == 0) std::fflush(file);
+        if (ps2::frames_run() % 20 == 0) std::fflush(file);
     }
 };
 FrameLog &frame_log() {  // made on first use, so switches.txt can set PS2_FRAME_LOG
