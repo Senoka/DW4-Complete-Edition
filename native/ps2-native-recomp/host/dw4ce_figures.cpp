@@ -9,6 +9,7 @@
 // The first byte behind the name in the 64 bytes of an edited officer says which figure he is (dw4ce_edited.cpp); without it he is the old man or woman.
 
 #include "dw4ce.hpp"
+#include "dw4ce_addresses.hpp"
 #include "dw4ce_figures.hpp"
 
 #include "ps2/disc.hpp"
@@ -31,7 +32,7 @@ namespace {
 
 constexpr std::uint32_t kFigures = 6, kRow = 25, kParts = 12, kSwingRow = 144, kSwingRows = 3, kFirst = 0x7400, kNothing = 0xAC9;
 constexpr std::uint32_t kSectors = 0xF00000;                                              // where our files are on the disc
-constexpr std::uint32_t kBodies = 0x319CE0, kPartModels = 0x31B8C0, kPartTextures = 0x31B8F0, kFirstBody = 42;
+constexpr std::uint32_t kBodies = kinds::kRows, kPartModels = 0x31B8C0, kPartTextures = 0x31B8F0, kFirstBody = 42;
 constexpr std::uint32_t kSwing = 0x36A2F0 - 0x77F8;                                       // pointer to how the hair and clothes of each body swing
 constexpr std::uint32_t kGameTable = 0x453320, kTable = 0x50F1000;                        // sector and size of each file: the game's, ours
 constexpr std::uint32_t kSwingKept = 0x50F2000, kKeptMark = kSwingKept - 16, kMark = 0x46344544;  // the two bodies' own values
@@ -164,6 +165,32 @@ void show(std::uint32_t body, int figure) {
     }
     for (std::uint32_t i = 0; i < rows && swing; ++i) st8(swing + (kFirstBody + body) * rows + i, own ? ld8(kSwingKept + sex * rows + i) : figures().swing[figure][i]);
 }
+
+void rows_here() {
+    for (std::uint32_t i = 0; i < kinds::kGameBodies * kinds::kRowSize; i += 2) st16(kinds::kRows + i, ld16(kinds::kRowsWere + i));
+}
+
+void dress(int figure) {
+    const Figures &f = figures();
+    for (std::uint32_t i = 0; i < f.files.size(); i += 2) st32(kTable + i * 4, kSectors + f.files[i]), st32(kTable + i * 4 + 4, f.files[i + 1]);
+    const std::uint32_t body = kinds::kFirstFigure + static_cast<std::uint32_t>(figure), swing = ld32(kSwing);
+    row(kBodies + body * kRow * 2, f.rows[figure], kRow);
+    if (!swing) return;
+    if (swing != kinds::kSwing) {
+        for (std::uint32_t i = 0; i < kinds::kGameSwings * kinds::kSwingSize; ++i) st8(kinds::kSwing + i, ld8(swing + i));
+        st32(kSwing, kinds::kSwing);
+    }
+    for (std::uint32_t i = 0; i < kSwingRow; ++i) st8(kinds::kSwing + (88 + body) * kSwingRow + i, f.swing[figure][i]);
+}
+
+Parts parts_become(std::uint32_t body, int figure) {
+    Parts was;
+    const std::uint32_t models = kPartModels + body * kParts * 2, textures = kPartTextures + body * kParts * 2;
+    for (std::uint32_t i = 0; i < kParts; ++i) was.models[i] = ld16(models + i * 2), was.textures[i] = ld16(textures + i * 2);
+    row(models, figures().models[figure], kParts), row(textures, figures().textures[figure], kParts);
+    return was;
+}
+void parts_back(std::uint32_t body, const Parts &was) { row(kPartModels + body * kParts * 2, was.models, kParts), row(kPartTextures + body * kParts * 2, was.textures, kParts); }
 
 void battle() {
     int shown[2] = {-1, -1};

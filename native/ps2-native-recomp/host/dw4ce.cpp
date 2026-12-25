@@ -10,6 +10,7 @@
 
 #include "dw4ce.hpp"
 #include "dw4ce_addresses.hpp"
+#include "dw4ce_figures.hpp"
 #include "dw4ce_empires.hpp"
 
 #include "ps2/disc.hpp"
@@ -139,7 +140,14 @@ std::uint32_t drawn_first(Cpu &c) {
 
 // A state from before the lists of moves and bodies had their new place (kinds in dw4ce_addresses.hpp): they come along
 void bring_kinds() {
-    if (!g_xl || !ld8(0x557280) || ld32(kinds::kBodies)) return;
+    if (g_xl && !ld16(kinds::kRows)) figures::rows_here();
+    // a list that was made has its end mark; its first body may be 0
+    const auto made = [](std::uint32_t list) {
+        for (std::uint32_t i = 0; i < 36; ++i)
+            if (ld8(list + i) == 0x47) return true;
+        return false;
+    };
+    if (!g_xl || !made(0x557280) || made(kinds::kBodies)) return;
     struct Part { std::uint32_t from, to, bytes; };
     for (const Part &p : {Part{0x557220, kinds::kShared2, 32}, {0x557240, kinds::kShared, 32}, {0x557260, kinds::kMoves, 32}, {0x557280, kinds::kBodies, 40},
                           {0x5572D0, kinds::kMoveTable, 31 * 32}, {0x5576B0, kinds::kFar, 35 * 128}, {0x558830, kinds::kNear, 35 * 128}})
@@ -832,6 +840,7 @@ constexpr Hook kHooks[] = {
     HOOK(0x1C99E0, looks::parts_freed),
     HOOK(0x20F240, looks::parts_drawn),
     HOOK(0x13E230, looks::body_asked),
+    HOOK(0x1C8AD0, looks::model_asked),
     HOOK(0x153160, looks::face_sent),
     HOOK(0x17E030, looks::face_speaks),
     HOOK(0x20F670, figures::parts_placed),
@@ -1037,6 +1046,15 @@ void give_bonus() {
 
 // DW4_STAND=<frame>:<x>:<y>:<z>:<direction in degrees>: at that frame the player is put there and looks that way, to see a certain place
 void stand_there() {
+    static const char *visit = std::getenv("DW4_VISIT");
+    unsigned long long when = 0;
+    unsigned who = 0, how_long = 0;
+    float near = 300, vx = 0, vz = 0;
+    if (visit && std::sscanf(visit, "%llu:%u:%f:%u", &when, &who, &near, &how_long) >= 2 && frame_count() >= when && frame_count() <= when + (how_long ? how_long : who < 1000 ? 340 : 3000) && (frame_count() < when + 200 ? frame_count() % 40 == when % 40 : frame_count() % (who < 1000 ? 4 : 120) == when % (who < 1000 ? 4 : 120)) && looks::visit(g_cpu, who, vx, vz)) {
+        const std::uint32_t man = character(0);
+        place(man, vx, ldf(man + 4), vz + near);
+        for (const std::uint32_t o : {0x7Cu, 0x84u}) stf(man + o, 3.14159265f);
+    }
     static const char *spec = std::getenv("DW4_STAND");
     unsigned long long at = 0;
     float x, y, z, way = 0;

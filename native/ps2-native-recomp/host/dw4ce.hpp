@@ -84,10 +84,11 @@ std::uint32_t files_wanted(ps2::Cpu &), file_shown(ps2::Cpu &), file_chosen(ps2:
 
 // The most famous of the officers as figures of Empires' editor (dw4ce_looks.cpp)
 namespace looks {
+bool visit(const ps2::Cpu &, std::uint32_t n, float &x, float &z);
 void as_they_were();
 bool painted(std::uint32_t face, std::uint32_t file);  // the painting of the results that belongs to it
 void battle(ps2::Cpu &, bool wanted);  // a battle is about to put together which bodies it needs
-std::uint32_t parts_loaded(ps2::Cpu &), parts_placed(ps2::Cpu &), parts_freed(ps2::Cpu &), parts_drawn(ps2::Cpu &), body_asked(ps2::Cpu &), face_sent(ps2::Cpu &), face_speaks(ps2::Cpu &);
+std::uint32_t parts_loaded(ps2::Cpu &), parts_placed(ps2::Cpu &), parts_freed(ps2::Cpu &), parts_drawn(ps2::Cpu &), model_asked(ps2::Cpu &), body_asked(ps2::Cpu &), face_sent(ps2::Cpu &), face_speaks(ps2::Cpu &);
 std::uint32_t face_sent_of(ps2::Cpu &), face_asked(ps2::Cpu &), bar_wanted(ps2::Cpu &), bar_loaded(ps2::Cpu &), scene(ps2::Cpu &), talker_loaded(ps2::Cpu &), talker_edited(ps2::Cpu &), painting_edited(ps2::Cpu &), body_asked_empires(ps2::Cpu &);  // Empires
 std::uint32_t face_of(std::uint32_t record), face_of_player(std::uint32_t portrait), face_block(std::uint32_t face);  // portraits of their own; 0: none
 }

@@ -7,6 +7,7 @@
 // So whatever the game's memory has no room for gets a place in a reserve behind it. As long as everything fits nothing is different. The list of what is in
 // use is in the game's memory too, so that saved states have it.
 #include "dw4ce.hpp"
+#include "dw4ce_figures.hpp"
 
 #include "ps2/memory.hpp"
 #include "ps2/system.hpp"
@@ -55,6 +56,7 @@ std::uint32_t take(std::uint32_t size, std::uint32_t align) { return place(size,
 // The game makes its list of free memory (s0 bytes): at the start of either program. DW4_LESS_MEMORY=<bytes>, for tests: so much less of it
 std::uint32_t made(Cpu &c) {
     if (const char *less = std::getenv("DW4_LESS_MEMORY")) c.r[16].sd[0] -= std::atoi(less) & ~15;
+    if (running() == Game::Xl) figures::rows_here();
     return st32(kBegin, kMark), st32(kCount, 0), 0;
 }
 

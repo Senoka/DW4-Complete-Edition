@@ -94,6 +94,10 @@ inline std::uint32_t character(std::uint32_t number) { return ps2::ld32(here().c
 namespace kinds {
 constexpr std::uint32_t kPlace = 0xFF00000, kShared2 = kPlace + 0x100, kShared = kPlace + 0x180, kMoves = kPlace + 0x200, kBodies = kPlace + 0x280;
 constexpr std::uint32_t kMoveTable = kPlace + 0x1000, kFar = kPlace + 0x2000, kNear = kPlace + 0x5000, kMostMoves = 127, kMostBodies = 95;
+// Which files each body is made of, 25 numbers, and how his hair and clothes swing. Behind the 71 of the game are the figures of the officer editor (72 to 77), so
+// that all six can be in one battle (dw4ce_looks.cpp)
+constexpr std::uint32_t kRowsWere = 0x319CE0, kRowSize = 50, kGameBodies = 71, kRows = kPlace + 0x10000, kFirstFigure = 72;
+constexpr std::uint32_t kSwing = kPlace + 0x12000, kSwingSize = 144, kGameSwings = 160;  // a body from 44 on has the row 88 + its number
 }
 inline std::uint32_t member_record(std::uint32_t number) { return members() + number * here().member_size; }
 inline std::uint32_t drawing_records() { return here().models ? here().models : ps2::ld32(here().models_at); }

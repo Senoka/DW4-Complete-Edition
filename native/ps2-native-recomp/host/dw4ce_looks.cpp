@@ -3,9 +3,13 @@
 //
 // An edited officer is a body (42 or 43 here) with four parts, and the game has a set of parts for each of the two players only. It loads the sets when a battle
 // begins, finds places for their pictures, draws them with the body, and gives them back at the end. For the officers there are sets of our own, and at each of
-// those four places ours go the same way. The two bodies are whatever figures dw4ce_figures.cpp makes of them, so a battle shows two kinds of figures, less
-// those the players' own officers need; whoever comes too late for one stays as he was. The colour is the one of his record, as for everybody.
+// those four places ours go the same way. The colour is the one of his record, as for everybody.
+//
+// The game compares a body with 42 and 43 in more than 200 places, so that is what an officer of ours is, by his sex. Only those routines that load the models of
+// a battle and give one to somebody hear a number of its own for each of the six figures (kinds::kFirstFigure on; body_asked and model_asked): until 1.5 the two
+// bodies were made into two figures, and a battle could not show a third kind.
 #include "dw4ce.hpp"
+#include "dw4ce_addresses.hpp"
 #include "dw4ce_figures.hpp"
 #include "dw4ce_guest.hpp"
 
@@ -15,6 +19,7 @@
 #include "ps2/system.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -41,7 +46,8 @@ std::span<const Look> looks() { return empires() ? std::span<const Look>(kEmpire
 constexpr std::uint32_t kPlayers = 0x46E4D0, kPlayerSize = 482, kPlayerInBattle = 0x198, kPlayersHere = 0x3626CC;
 // ours: which officers have a set in this battle (their place in kLooks, 0xFF ends the list) and their records, and the sets, as large as
 // the game's
-constexpr std::uint32_t kMarkAt = 0x5130000, kMark = 0x4B4F4F4C, kWho = kMarkAt + 8, kWhose = kMarkAt + 0x20, kSets = 0x5130100, kMostSets = 12;
+constexpr std::uint32_t kMarkAt = 0x5130000, kMark = 0x4B4F4F4C, kWho = kMarkAt + 8, kWhose = kMarkAt + 0x20, kSets = 0x5130100, kMostSets = 23;
+constexpr std::uint32_t kOwnBodies = kMarkAt + 4;  // 1: the figures of this battle have bodies of their own (not in a state of 1.5 or before)
 
 std::uint32_t record_at(std::uint32_t record) { return ld32(of().records) + record * of().record; }
 std::uint32_t sets() {
@@ -112,21 +118,16 @@ void battle(Cpu &c, bool wanted) {
     as_they_were();
     st32(kMarkAt, kMark), st8(kWho, 0xFF);
     if (!wanted || (!empires() && !figures::here())) return;
-    bool taken[2] = {};
-    int figure[2] = {-1, -1};
-    for (std::uint32_t player = 0; player < 2 && !empires(); ++player) {
-        const std::uint32_t body = ld8(record_at(played_by(player)) + kBody) - kFirstBody;
-        if (ld32(kPlayersHere) >> player & 1 && body < 2) taken[body] = true;
-    }
-    std::uint32_t n = 0, plain = 0;
+    std::uint32_t n = 0, kinds_of = 0;
+    st32(kOwnBodies, !empires());
     const auto dress = [&](std::uint32_t look, std::uint32_t record) {
         const Look &l = looks()[look];
-        // the girls' body has a woman's way of moving
-        const std::uint32_t body = empires() ? l.figure : figure[0] == l.figure ? 0 : figure[1] == l.figure ? 1 : !taken[0] ? 0 : !taken[1] ? 1 : 2;
-        if ((body > 1 && !empires()) || n >= kMostSets) return void(++plain);
+        const std::uint32_t body = empires() ? l.figure : l.figure >= 3;
+        if (n >= kMostSets) return;
         for (std::uint32_t k = 0; k < n; ++k)
             if (whose(k) == record) return;
-        if (!empires()) taken[body] = true, figure[body] = l.figure;
+        if (!empires() && !(kinds_of >> l.figure & 1)) figures::dress(l.figure);
+        kinds_of |= 1u << l.figure;
         st8(record_at(record) + kBody, static_cast<std::uint8_t>(kFirstBody + body));
         if (!empires()) st8(record_at(record) + kColour, l.colour);  // there everybody has the colour of the one he serves
         st8(kWho + n, static_cast<std::uint8_t>(look)), st16(kWhose + n * 2, static_cast<std::uint16_t>(record)), st8(kWho + n + 1, 0xFF), ++n;
@@ -135,9 +136,39 @@ void battle(Cpu &c, bool wanted) {
         if (const std::uint32_t look = look_of(played_by(player)); (empires() || ld32(kPlayersHere) >> player & 1) && look != kNobody) dress(look, played_by(player));
     for (std::uint32_t i = 0; i < looks().size(); ++i)
         if (n < kMostSets && fights(c, looks()[i].record)) dress(i, looks()[i].record);
-    for (std::uint32_t body = 0; body < 2; ++body)
-        if (figure[body] >= 0) figures::show(body, figure[body]);
-    if (n) std::fprintf(stderr, "[looks] %u officers of this battle are figures of the editor, %u would be another kind and stay as they are\n", n, plain);
+    if (n) std::fprintf(stderr, "[looks] %u officers of this battle are figures of the editor, %d kinds\n", n, __builtin_popcount(kinds_of));
+}
+
+// For tests, DW4_VISIT=<frame>:<n>:<how near>: where the squad of the n-th of ours is, and what he is called in the log
+bool visit(const Cpu &c, std::uint32_t n, float &x, float &z) {
+    if (empires() || (n < 1000 && n >= sets())) return false;
+    const std::uint32_t wanted = n < 1000 ? whose(n) : n - 1000, figure = n < 1000 ? looks()[ld8(kWho + n)].figure : 0;  // from 1000 on: any record
+    for (std::uint32_t i = 1; i < 500; ++i) {  // he is on the field
+        const std::uint32_t man = character(i);
+        if (ld32(man + 0x19C) != wanted || ld8(man + 0x192) > 48) continue;
+        x = std::bit_cast<float>(ld32(man)), z = std::bit_cast<float>(ld32(man + 8));
+        std::uint32_t near = 0;
+        for (std::uint32_t view = 0; view < 2; ++view)  // the officers' models, 48 for each of the two pictures the game draws in turn
+            for (std::uint32_t k = 0, at = ld32(0x36A2F0 - 0x7810 + view * 4); at && k < 48; ++k, at += 0x3A0)
+                if (ld8(at + 0x39A) && ld16(at + 0x398) == i) near = ld32(at + 8);
+        std::fprintf(stderr, "[looks] visit %u: person %u, his model is the one of body %u, his figure's %u\n", n, i, near >= kinds::kNear ? ld8(kinds::kBodies + (near - kinds::kNear) / 128) : 0, kinds::kFirstFigure + figure);
+        return true;
+    }
+    Guest g(c);
+    for (std::uint32_t side = 0; side < 2; ++side) {
+        g.arg(0, side);
+        const std::uint32_t count = std::min(g.call(0x1433A0), 255u);
+        for (std::uint32_t i = 0; i < count; ++i) {
+            g.arg(0, side), g.arg(1, i);
+            const std::uint32_t squad = g.call(0x142990) ? here().squads + (side * 255 + i) * kSquadSize : 0;
+            g.arg(0, side), g.arg(1, i);
+            if (!squad || g.call(0x1431A0) != wanted) continue;
+            x = std::bit_cast<float>(ld32(squad + 0x10)), z = std::bit_cast<float>(ld32(squad + 0x14));
+            std::fprintf(stderr, "[looks] visit %u: record %u, figure %u, side %u, squad %X at %.0f %.0f\n", n, wanted, figure, side, squad, static_cast<double>(x), static_cast<double>(z));
+            return true;
+        }
+    }
+    return false;
 }
 
 // 0x2DE6E0 in Empires: a scene of the story knows who is in it, and is about to ask for their bodies
@@ -156,8 +187,12 @@ std::uint32_t parts_loaded(Cpu &c) {
         for (std::uint32_t k = 0; k < of().set; k += 8) st64(set + k, 0);
         Guest g(c);
         for (std::uint32_t k = 0; k < 4; ++k) st8(g.scratch + k, l.parts[k]);
-        g.arg(0, set), g.arg(1, ld8(record_at(whose(i)) + kBody) - kFirstBody), g.arg(2, g.scratch), g.call(of().begin);
+        const std::uint32_t body = ld8(record_at(whose(i)) + kBody) - kFirstBody;
+        const bool own = !empires() && ld32(kOwnBodies);  // the numbers of the files are in a table with two rows, for the man and the woman
+        const figures::Parts was = own ? figures::parts_become(body, l.figure) : figures::Parts{};
+        g.arg(0, set), g.arg(1, body), g.arg(2, g.scratch), g.call(of().begin);
         g.arg(0, set), g.call(of().load);
+        if (own) figures::parts_back(body, was);
     }
     return 0;
 }
@@ -350,7 +385,30 @@ std::uint32_t face_speaks(Cpu &c) {
 
 // 0x13E230 says which body a record (a0) has. Life bars and messages take a silhouette for the edited officers' two; ours have a portrait of their own, or the
 // face they had
+// The body whose model he has, 0 if he is not one of ours
+std::uint32_t model_of(std::uint32_t record) {
+    if (!ld32(kOwnBodies)) return 0;
+    for (std::uint32_t i = 0; i < sets(); ++i)
+        if (whose(i) == record) return kinds::kFirstFigure + looks()[ld8(kWho + i)].figure;
+    return 0;
+}
+// 0x1C8AD0 says which body somebody on the field (a0) has. For his model, how tall he is and how his clothes swing it is the one of his figure
+std::uint32_t model_asked(Cpu &c) {
+    constexpr std::uint32_t kForModels[] = {0x1CB8D8, 0x1CEAFC, 0x1D76D8, 0x1D7764, 0x1D82F0, 0x1E1DC0}, kPeople = 0x36A2F0 - 0x7F30;
+    if (std::find(std::begin(kForModels), std::end(kForModels), c.r[31].w[0]) == std::end(kForModels)) return 0;
+    const std::uint32_t body = model_of(ld32(ld32(kPeople) + c.r[4].w[0] * 0x230 + 0x19C));
+    if (!body) return 0;
+    c.r[2].sd[0] = static_cast<std::int32_t>(body);
+    return c.r[31].w[0] | 1u;
+}
 std::uint32_t body_asked(Cpu &c) {
+    constexpr std::uint32_t kForLoading[] = {0x1C9C9C, 0x1CBDD0, 0x1CBE90, 0x1CBF90, 0x1CC0D4};  // the bodies a battle needs are listed
+    if (std::find(std::begin(kForLoading), std::end(kForLoading), c.r[31].w[0]) != std::end(kForLoading)) {
+        const std::uint32_t body = model_of(c.r[4].w[0]);
+        if (!body) return 0;
+        c.r[2].sd[0] = static_cast<std::int32_t>(body);
+        return c.r[31].w[0] | 1u;
+    }
     constexpr std::uint32_t kForFaces[] = {0x17F680, 0x181198, 0x181334, 0x182C20, 0x1874F4, 0x188938, 0x23932C}, kBySquad = 0x142A68;
     if (const std::uint32_t body = ld8(record_at(c.r[4].w[0]) + kBody) - kFirstBody; c.r[31].w[0] == kBySquad && body < 2) g_asked[body] = c.r[4].w[0];
     if (std::find(std::begin(kForFaces), std::end(kForFaces), c.r[31].w[0]) == std::end(kForFaces)) return 0;
