@@ -289,13 +289,17 @@ bool painted(std::uint32_t face, std::uint32_t file) {
     return false;
 }
 
+std::uint32_t face_of_slot(std::uint32_t at) {  // by figure, colour, head and chest of the 64 bytes there
+    const std::uint32_t number = (ld8(at + 0x3D) & 0x7F) * 54 + ld8(at + 0x1D) * 9 + ld8(at + 0x30) * 3 + ld8(at + 0x31);
+    return ld8(at + 0x3D) & 0x80 && number < kFaces ? kOwnFaces + number : 0;
+}
+
 // An officer made in the editor of dw4ce_editor.cpp has one as well, when a player plays him; those of the original's editor keep its silhouette
 std::uint32_t face_of_edited(std::uint32_t record) {
     for (std::uint32_t player = 0; player < 2 && !empires(); ++player) {
         const std::uint32_t slot = ld8(kPlayers + player * kPlayerSize + kPlayerNumber) - kFirstBody, at = kSlots + slot * kSlot;
         if (played_by(player) != record || slot > 3 || ld8(record_at(record) + kBody) - kFirstBody > 1 || !(ld8(at + 0x3D) & 0x80) || chosen().original || faces().empty()) continue;
-        const std::uint32_t number = (ld8(at + 0x3D) & 0x7F) * 54 + ld8(at + 0x1D) * 9 + ld8(at + 0x30) * 3 + ld8(at + 0x31);
-        if (number < kFaces) return kOwnFaces + number;
+        if (const std::uint32_t face = face_of_slot(at)) return face;
     }
     return 0;
 }
@@ -319,10 +323,21 @@ std::uint32_t face_of_player(std::uint32_t portrait) {
     return 0;
 }
 
+// "Continue" on the main menu: player s3 of the battle that was saved in the middle, by the number at 0x3728 behind s1 (dw4ce_officers.cpp, continue_who). No
+// battle is there yet, only what was saved
+std::uint32_t face_continued(const Cpu &c) {
+    constexpr std::uint32_t kSavedPlayers = 0x466568, kRecord = 0x196, kFirstOfficer = 47;
+    const std::uint32_t player = c.r[19].w[0], number = ld32(c.r[17].w[0] + 0x3728);
+    if (player > 1 || faces().empty() || chosen().original) return 0;
+    if (number == kFirstOfficer + player) return face_of(ld16(kSavedPlayers + player * kPlayerSize + kRecord));
+    return number - kFirstBody < 4 ? face_of_slot(kSlots + (number - kFirstBody) * kSlot) : 0;
+}
+
 // 0x153160 sends the portrait with the number a0
 std::uint32_t face_sent(Cpu &c) {
     // where only a number was kept, the outline of an edited officer stands for the player who is one
-    const std::uint32_t number = c.r[4].w[0], block = face_block(!empires() && number - kFirstBody < 2 ? face_of_player(number) : number);
+    const std::uint32_t continued = !empires() && c.r[31].w[0] == 0x1F6AB4 ? face_continued(c) : 0;
+    const std::uint32_t number = c.r[4].w[0], block = face_block(continued ? continued : !empires() && number - kFirstBody < 2 ? face_of_player(number) : number);
     if (!block) return 0;
     const std::uint32_t list = of().lists + ld32(0x70003FF0) * 0x20;
     Guest g(c);
