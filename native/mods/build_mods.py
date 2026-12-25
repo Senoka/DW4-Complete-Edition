@@ -233,6 +233,10 @@ def main():
     for address, word in section('lines').items():
         switch(address, word, FLAG_HEADS if address in (0x15FC74, 0x15FCA4, 0x17CFF0, 0x17D018) else FLAG_LINES)
 
+    # The kinds of moves and of bodies a battle has loaded: lists with room for every one the game has
+    for address, word in section('kinds').items():
+        program.put(address, word)
+
     # The lettering of the Graphics page (build_menu.py), next to the code of the page in host/dw4ce_menu.cpp
     menu = os.path.join(game, 'menu.bin')
     if os.path.exists(menu):

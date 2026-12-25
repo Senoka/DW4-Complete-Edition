@@ -97,10 +97,12 @@ constexpr std::uint32_t kTableBase = 0x7660000, kMemberBase = 0x76C0000, kModelB
 constexpr std::uint32_t kModels = 0x7619DC0;  // the records of the drawn models, 0x40 bytes each
 constexpr Sizes sizes(std::uint32_t number, std::uint32_t drawn, std::uint32_t most, std::uint32_t list, std::uint32_t table, std::uint32_t first_member, std::uint32_t nodes) {
     const std::uint32_t models = drawn + 22, flags = (models + 15) & ~15u;  // officers, horses and the like have the last 22
+    // The bars over the heads (the buffer of 0x769018C, two parts) are for all of these: with room for the soldiers alone the last 22 were written over the list of the
+    // raised limits' own memory behind it, and in the next battle nothing was free there any more (until 1.4.3, with more than 192 soldiers).
     const std::uint32_t frame_1 = 0xA0 + flags, frame_2 = frame_1 + flags, frame = (frame_2 + models * 4 + 63) & ~63u;
     return {number, drawn, drawn + 10, drawn + 16, models, models - 1, most, most + kHorses, list, list * 8, list * 8 + 4, list == 256 ? 9u : 10u, list, 0u - frame, frame,
             frame_1, frame_2, table - kTableBase, first_member - kMemberBase, nodes - kMemberBase, models * kModelSize, (models - 1) * kModelSize,
-            drawn * (kBarSize + kBarSize2), drawn * kBarSize, kModels + (models - 1) * 0x40 - kModelBase, kModels + (drawn + 16) * 0x40 - kModelBase};
+            models * (kBarSize + kBarSize2), models * kBarSize, kModels + (models - 1) * 0x40 - kModelBase, kModels + (drawn + 16) * 0x40 - kModelBase};
 }
 constexpr Sizes kFirstSizes = [] {
     Sizes s = sizes(1, 192, 208, 256, kTableBase, kMemberBase, kMemberBase + 0x4000);
@@ -123,6 +125,25 @@ void set_sizes(const Sizes &s) {
     std::uint32_t words[sizeof(Sizes) / 4];
     std::memcpy(words, &s, sizeof s);
     for (std::uint32_t i = 0; i < std::size(words); ++i) st32(kSizes + i * 4, words[i]);
+}
+
+// 0x1DDAA8: before the officers are drawn they are sorted by the address of what they are made of (v1 and a1, with a small number added). For that the table of
+// the bodies is still where it was, before everything it is compared with.
+std::uint32_t drawn_first(Cpu &c) {
+    constexpr std::uint32_t kWas = 0x5576B0;
+    const auto body = [](std::uint32_t at) { return at >= kinds::kFar && at < kinds::kNear + (kinds::kMostBodies + 1) * 0x80; };
+    std::uint32_t &one = c.r[3].w[0], &other = c.r[5].w[0];
+    if (body(one) != body(other)) (body(one) ? one : other) = kWas;
+    return 0;
+}
+
+// A state from before the lists of moves and bodies had their new place (kinds in dw4ce_addresses.hpp): they come along
+void bring_kinds() {
+    if (!g_xl || !ld8(0x557280) || ld32(kinds::kBodies)) return;
+    struct Part { std::uint32_t from, to, bytes; };
+    for (const Part &p : {Part{0x557220, kinds::kShared2, 32}, {0x557240, kinds::kShared, 32}, {0x557260, kinds::kMoves, 32}, {0x557280, kinds::kBodies, 40},
+                          {0x5572D0, kinds::kMoveTable, 31 * 32}, {0x5576B0, kinds::kFar, 35 * 128}, {0x558830, kinds::kNear, 35 * 128}})
+        std::memcpy(g_ram + p.to, g_ram + p.from, p.bytes);
 }
 
 // A state from before there were two sizes, or the program just started
@@ -797,6 +818,8 @@ constexpr Hook kHooks[] = {
     HOOK(0x1ABF30, figures::lines_listed),
     HOOK(0x20F3B0, figures::part_placed),
     HOOK(0x12E458, reserve::made),
+    HOOK(0x5E000F4, reserve::patch_full),
+    HOOK(0x1DDAA8, drawn_first),
     HOOK(0x12E5D0, reserve::wanted),
     HOOK(0x12E668, reserve::given),
     HOOK(0x12E680, reserve::wanted_anywhere),
@@ -943,7 +966,7 @@ void start_xl() { request_program("", 0, true); }
 
 void install(const std::string &program) {
     g_options.on_input = every_frame;
-    g_options.on_loaded = [] { check_sizes(), far_people::forget(), hidden::forget(), far_models::forget(), playlog::forget(), squads::forget(), edited::forget(); };
+    g_options.on_loaded = [] { check_sizes(), bring_kinds(), far_people::forget(), hidden::forget(), far_models::forget(), playlog::forget(), squads::forget(), edited::forget(); };
     g_options.on_report = playlog::marked;
     g_options.on_program = on_program;
     playlog::start("");

@@ -4,14 +4,16 @@
 //
 // In both games an officer's record says which moves he has and which kind of weapon, and a battle loads what the records of those who fight in it ask for,
 // so nothing else is needed than other numbers there. They are changed between battles only: what a running one has loaded stays right. A battle has room for
-// 31 kinds of moves; one that would come close to that gets the plain ones.
+// every kind of moves there is in Xtreme Legends, and for 47 in Empires; one that would come close to that gets the plain ones.
 #include "dw4ce.hpp"
+#include "dw4ce_addresses.hpp"
 #include "dw4ce_guest.hpp"
 
 #include "ps2/memory.hpp"
 #include "ps2/system.hpp"
 
 #include <cstdio>
+#include <cstdlib>
 #include <iterator>
 
 namespace dw4ce::unique {
@@ -25,10 +27,10 @@ struct Row { std::uint16_t record; std::uint8_t was_moves, was_weapon, moves; };
 struct Of {
     const Row *rows;
     std::uint32_t count, records, size, weapon;  // pointer to the records, how large one is, where the kind of weapon is in it (the moves are at 6)
-    std::uint32_t routine, styles;               // what puts together the moves a battle needs, and its list of them, which 0x44 ends
+    std::uint32_t routine, styles, most;         // what puts together the moves a battle needs, its list of them, which 0x44 ends, and how many we let it have
 };
-constexpr Of kGames[2] = {{kXl, std::size(kXl), 0x362678, 24, 0x15, 0x1CBC80, 0x557260}, {kEmpires, std::size(kEmpires), 0x3C80F4, 26, 0x16, 0x1CA3A0, 0x5DFD40}};
-constexpr std::uint32_t kMoves = 6, kMostStyles = 29;
+constexpr Of kGames[2] = {{kXl, std::size(kXl), 0x362678, 24, 0x15, 0x1CBC80, kinds::kMoves, kinds::kMostMoves - 2}, {kEmpires, std::size(kEmpires), 0x3C80F4, 26, 0x16, 0x1CA3A0, 0x5DFD40, 45}};
+constexpr std::uint32_t kMoves = 6;
 const Of &of() { return kGames[running() == Game::Empires]; }
 
 // What a played officer has gained says which kind of weapon he has (dw4ce_officers.cpp): twice, for the Xtreme mode too
@@ -71,13 +73,16 @@ std::uint32_t battle(Cpu &c) {
         looks::battle(c, false);
         return 0;
     }
+    static const bool many = std::getenv("DW4_MANY_KINDS") != nullptr;  // for tests: everybody without a face of his own has the moves of another character
+    for (std::uint32_t i = 0, n = ld32(of().records + 4); many && running() == Game::Xl && i < n; ++i)
+        if (const std::uint32_t at = ld32(of().records) + i * of().size; ld8(at + kMoves) >= 44) st8(at + kMoves, static_cast<std::uint8_t>(i % 42)), st8(at + of().weapon, static_cast<std::uint8_t>(i % 42));
     asks = true;
     Guest(c).call(of().routine);
     asks = false;
     std::uint32_t n = 0;
-    while (n < 32 && ld8(of().styles + n) != 0x44) ++n;
-    if (n > kMostStyles) apply(false, true);
-    std::fprintf(stderr, "[unique] this battle needs %u kinds of moves%s\n", n, n > kMostStyles ? ": too many, everybody has the plain ones" : "");
+    while (n <= of().most && ld8(of().styles + n) != 0x44) ++n;
+    if (n > of().most) apply(false, true);
+    std::fprintf(stderr, "[unique] this battle needs %u kinds of moves%s\n", n, n > of().most ? ": too many, everybody has the plain ones" : "");
     looks::battle(c, true);  // last: asking the game has made the figures of the players' own officers anew
     return 0;
 }

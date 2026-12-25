@@ -90,6 +90,11 @@ constexpr std::uint32_t kGarrisons = 355;  // in Empires: from here on the guard
 constexpr std::uint32_t kDrawingSize = 0x40;  // of a record of what is drawn
 
 inline std::uint32_t character(std::uint32_t number) { return ps2::ld32(here().characters) + number * here().character_size; }
+// Xtreme Legends: which moves and bodies a battle has loaded, and their tables, where mods/limits.txt ([kinds]) has moved them: room for every kind there is
+namespace kinds {
+constexpr std::uint32_t kPlace = 0xFF00000, kShared2 = kPlace + 0x100, kShared = kPlace + 0x180, kMoves = kPlace + 0x200, kBodies = kPlace + 0x280;
+constexpr std::uint32_t kMoveTable = kPlace + 0x1000, kFar = kPlace + 0x2000, kNear = kPlace + 0x5000, kMostMoves = 127, kMostBodies = 95;
+}
 inline std::uint32_t member_record(std::uint32_t number) { return members() + number * here().member_size; }
 inline std::uint32_t drawing_records() { return here().models ? here().models : ps2::ld32(here().models_at); }
 inline bool two_players() { return ps2::ld32(here().flags) & kTwoPlayers; }

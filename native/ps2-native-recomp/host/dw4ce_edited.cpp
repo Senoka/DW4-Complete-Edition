@@ -183,11 +183,15 @@ std::uint8_t weapon_for(std::uint32_t moves) {
 // The voice: Empires has three bits for its six. The officers' six (6 to 11 here) are in a byte of its form that the game leaves alone, with the nearest of
 // its own in those bits for its editor.
 constexpr int kMoreVoice = 0x17;
+// In the same byte: he is the man or the woman of Xtreme Legends' own editor (6 and 7 there). For Empires he is the hero or the princess, the nearest it has.
+constexpr std::uint8_t kOwnFigure = 0x40;
+std::uint32_t near_figure(std::uint32_t figure) { return figure < 6 ? figure : figure == 6 ? 0 : 3; }
 std::uint32_t voice_of(const Emp &e) { return e[kMoreVoice] & 0x80 ? e[kMoreVoice] & 15u : half(e, 0x0E) >> 3 & 7u; }
 
 void mark(Xl &x, const Emp &e) {
     const std::uint16_t h = half(e, 0x0E);
-    x[0x3D] = static_cast<std::uint8_t>(0x80 | (h & 7)), x[0x3E] = static_cast<std::uint8_t>(0x80 | voice_of(e)), x[0x3F] = static_cast<std::uint8_t>(0x80 | (h >> 6 & 7) | (e[0x13] >> 4) << 3);
+    const int figure = h & 7;
+    x[0x3D] = static_cast<std::uint8_t>(0x80 | (e[kMoreVoice] & kOwnFigure && figure % 3 == 0 ? 6 + figure / 3 : figure)), x[0x3E] = static_cast<std::uint8_t>(0x80 | voice_of(e)), x[0x3F] = static_cast<std::uint8_t>(0x80 | (h >> 6 & 7) | (e[0x13] >> 4) << 3);
 }
 
 std::uint32_t near_voice(std::uint32_t voice, std::uint32_t figure) { return voice <= 5 ? voice : figure < 3 ? 0 : 3; }
@@ -224,12 +228,13 @@ Emp from_xl(const Xl &x) {
     std::memcpy(e.data() + 9, x.data() + 0x30, 4);
     e[0x0D] = static_cast<std::uint8_t>((x[0x1D] & 15) | (x[0x1F] & 15) << 4);
     const auto known = [&x](int at, std::uint32_t otherwise, std::uint32_t bits = 7) { return x[static_cast<std::size_t>(at)] & 0x80 ? x[static_cast<std::size_t>(at)] & bits : otherwise; };
-    const std::uint32_t figure = known(0x3D, x[0x1C] == 0x2A ? 0 : 3), voice = known(0x3E, figure, 15);
+    const std::uint32_t shown = known(0x3D, x[0x1C] == 0x2A ? 6 : 7), figure = near_figure(shown), voice = known(0x3E, figure, 15);
     const std::uint32_t h = figure | near_voice(voice, figure) << 3 | known(0x3F, 0) << 6 | 1u << 9 | (x[0x1E] & 63u) << 10;
     e[0x0E] = static_cast<std::uint8_t>(h), e[0x0F] = static_cast<std::uint8_t>(h >> 8);
     e[0x10] = 0x41, e[0x11] = 0xB1, e[0x12] = 0x54, e[0x13] = static_cast<std::uint8_t>((x[0x2A] & 15) | (x[0x3F] & 0x80 ? (x[0x3F] >> 3 & 15) << 4 : 0));
     e[0x14] = x[0x1A] & 3, e[0x15] = x[0x2F] & 15;
     if (voice > 5) e[kMoreVoice] = static_cast<std::uint8_t>(0x80 | voice);
+    if (shown > 5) e[kMoreVoice] |= kOwnFigure;
     return e;
 }
 
@@ -239,9 +244,10 @@ void write_made(std::uint32_t at, std::uint32_t slot, const Made &m) {
     Emp e{};
     for (std::uint32_t i = 0; i < 8 && ld8(at + 0x34 + i); ++i) e[i] = ld8(at + 0x34 + i);
     for (std::uint32_t i = 0; i < 4; ++i) e[9 + i] = static_cast<std::uint8_t>(m.parts[i]);
-    const std::uint32_t h = m.figure | near_voice(m.voice, m.figure) << 3 | m.type << 6 | 1u << 9 | m.moves << 10;
+    const std::uint32_t figure = near_figure(m.figure), h = figure | near_voice(m.voice, figure) << 3 | m.type << 6 | 1u << 9 | m.moves << 10;
     e[0x0D] = static_cast<std::uint8_t>(m.colour), e[0x0E] = static_cast<std::uint8_t>(h), e[0x0F] = static_cast<std::uint8_t>(h >> 8), e[0x13] = static_cast<std::uint8_t>(m.skill << 4);
     if (m.voice > 5) e[kMoreVoice] = static_cast<std::uint8_t>(0x80 | m.voice);
+    if (m.figure > 5) e[kMoreVoice] |= kOwnFigure;
     put(at, to_xl(e, slot));
 }
 
@@ -250,7 +256,7 @@ namespace {
 // The same person: name, parts, colours, figure, voice, type and moves. The rest says how far he has come
 bool same(const Emp &a, const Emp &b) {
     return used(a) == used(b) && !std::strncmp(reinterpret_cast<const char *>(a.data()), reinterpret_cast<const char *>(b.data()), 9) && !std::memcmp(a.data() + 9, b.data() + 9, 4) &&
-           (a[0x0D] & 15) == (b[0x0D] & 15) && half(a, 0x0E) == half(b, 0x0E) && voice_of(a) == voice_of(b) && a[0x13] >> 4 == b[0x13] >> 4;
+           (a[0x0D] & 15) == (b[0x0D] & 15) && half(a, 0x0E) == half(b, 0x0E) && voice_of(a) == voice_of(b) && a[0x13] >> 4 == b[0x13] >> 4 && (a[kMoreVoice] & kOwnFigure) == (b[kMoreVoice] & kOwnFigure);
 }
 
 std::uint32_t file_in(const Places &places, std::uint32_t i) { return ld32(places.mark) == kPlacesMark ? ld8(places.at + i) % kShelf : i; }

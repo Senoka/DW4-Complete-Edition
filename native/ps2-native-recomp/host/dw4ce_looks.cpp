@@ -118,12 +118,12 @@ void battle(Cpu &c, bool wanted) {
         const std::uint32_t body = ld8(record_at(played_by(player)) + kBody) - kFirstBody;
         if (ld32(kPlayersHere) >> player & 1 && body < 2) taken[body] = true;
     }
-    std::uint32_t n = 0;
+    std::uint32_t n = 0, plain = 0;
     const auto dress = [&](std::uint32_t look, std::uint32_t record) {
         const Look &l = looks()[look];
         // the girls' body has a woman's way of moving
         const std::uint32_t body = empires() ? l.figure : figure[0] == l.figure ? 0 : figure[1] == l.figure ? 1 : !taken[0] ? 0 : !taken[1] ? 1 : 2;
-        if ((body > 1 && !empires()) || n >= kMostSets) return;
+        if ((body > 1 && !empires()) || n >= kMostSets) return void(++plain);
         for (std::uint32_t k = 0; k < n; ++k)
             if (whose(k) == record) return;
         if (!empires()) taken[body] = true, figure[body] = l.figure;
@@ -137,7 +137,7 @@ void battle(Cpu &c, bool wanted) {
         if (n < kMostSets && fights(c, looks()[i].record)) dress(i, looks()[i].record);
     for (std::uint32_t body = 0; body < 2; ++body)
         if (figure[body] >= 0) figures::show(body, figure[body]);
-    if (n) std::fprintf(stderr, "[looks] %u officers of this battle are figures of the editor\n", n);
+    if (n) std::fprintf(stderr, "[looks] %u officers of this battle are figures of the editor, %u would be another kind and stay as they are\n", n, plain);
 }
 
 // 0x2DE6E0 in Empires: a scene of the story knows who is in it, and is about to ask for their bodies

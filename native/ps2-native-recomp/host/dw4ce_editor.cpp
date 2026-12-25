@@ -1,7 +1,8 @@
 // Everything of Empires' officer editor in Xtreme Legends' own.
 //
 // OFFICER EDIT of Xtreme Legends (overlay OVL_EDT.BIN) goes through SELECT FILE, ENTER NAME, SELECT GENDER, CREATE MODEL, SELECT MOTION and CONFIRM. In
-// place of SELECT GENDER comes one page with all of it, and CREATE MODEL, SELECT MOTION and CHANGE are left out: the six figures, six colours, four
+// place of SELECT GENDER comes one page with all of it, and CREATE MODEL, SELECT MOTION and CHANGE are left out: the six figures, the man and the woman the
+// game had itself, six colours, four
 // parts, six voices, the moves of all 42 characters and of Fu Xi and Nu Wa, the types and the skills of Empires. The background, the title, the 3D figure, turning it, the
 // question before it is saved and the saving are the game's. An officer who is there already opens that page too; the game itself could only delete him.
 //
@@ -12,6 +13,7 @@
 // Everything the page knows is in the game's memory, so it is part of a saved state. In dw4ce_edited.cpp is what becomes of an officer when he is saved.
 
 #include "dw4ce.hpp"
+#include "dw4ce_addresses.hpp"
 #include "dw4ce_draw.hpp"
 #include "dw4ce_figures.hpp"
 #include "dw4ce_guest.hpp"
@@ -45,8 +47,8 @@ constexpr std::uint32_t kFilePage = kGp - 0x7138, kGenderPage = kGp - 0x7140, kN
 constexpr std::uint32_t kPeopleShown = kGp - 0x7F30, kShapes = 0x5D5B90, kPersonSize = 0x230, kFirstPerson = 5;
 constexpr std::uint32_t kPartsLoaded = kGp - 0x7410, kSwing = kGp - 0x77F8, kWeaponRows = kGp - 0x7838, kWeapons = 0x54F2A0;
 constexpr std::uint32_t kShapeData = 0x7619DC0;  // where mods/limits.txt has moved it to
-constexpr std::uint32_t kBodyList = 0x557280, kBodies = 0x558830, kBodiesFar = 0x5576B0, kModels = 0x31B8C0, kTextures = 0x31B8F0;
-constexpr std::uint32_t kStyleList = 0x557260, kStyles = 0x5572D0, kStyle = 32, kGroups = 0x557240, kGroups2 = 0x557220, kNoStyle = 0x44, kNoBody = 0x47;
+constexpr std::uint32_t kBodyList = kinds::kBodies, kBodies = kinds::kNear, kBodiesFar = kinds::kFar, kModels = 0x31B8C0, kTextures = 0x31B8F0;
+constexpr std::uint32_t kStyleList = kinds::kMoves, kStyles = kinds::kMoveTable, kStyle = 32, kGroups = kinds::kShared, kGroups2 = kinds::kShared2, kNoStyle = 0x44, kNoBody = 0x47;
 constexpr std::uint32_t kStyleRows = 0x31CE50, kNames = 0x3345B0, kSlots = 0x464578, kSlot = 64, kFiles = 0x453320;
 constexpr std::uint32_t kUp = 0x10, kRight = 0x20, kDown = 0x40, kLeft = 0x80, kTriangle = 0x1000, kCross = 0x4000, kSquare = 0x8000;
 // pages of the editor
@@ -63,7 +65,10 @@ void put(std::uint32_t v, std::uint32_t to) { st32(value_at(v), to); }
 
 enum Row : std::uint32_t { row_name, row_model, row_colour, row_head, row_chest, row_limbs, row_hip, row_voice, row_motion, row_type, row_skill, row_finished, kRows };
 
-const char *const kFigures[] = {"Hero", "Warrior", "Strategist", "Princess", "Amazon", "Girl"};
+const char *const kFigures[] = {"Hero", "Warrior", "Strategist", "Princess", "Amazon", "Girl", "Male", "Female"};
+constexpr std::uint32_t kFigureCount = 8;
+std::uint32_t body_of(std::uint32_t figure) { return figure < 6 ? figure >= 3 : figure - 6; }
+std::uint32_t voice_with(std::uint32_t figure) { return figure < 6 ? figure : figure == 6 ? 0 : 3; }
 // the six of Empires' editor, and the six of all the officers without a face of their own (44 to 49)
 const char *const kVoices[] = {"Fiery", "Savage", "Calm", "Active", "Mild", "Innocent", "Officer 1", "Officer 2", "Officer 3", "Officer 4", "Officer 5", "Officer 6"};
 constexpr std::uint32_t kVoiceCount = 12;
@@ -117,7 +122,7 @@ void free_model(const Cpu &c, std::uint32_t at) {
 void load_figure(const Cpu &c, std::uint32_t body, std::uint32_t figure) {
     if (ld32(kShown + body * 4) == figure + 1) return;
     std::uint32_t i = 0;
-    while (i < 0x20 && ld8(kBodyList + i) != 42 + body && ld8(kBodyList + i) != kNoBody) ++i;
+    while (i < kinds::kMostBodies && ld8(kBodyList + i) != 42 + body && ld8(kBodyList + i) != kNoBody) ++i;
     const std::uint32_t parts = ld32(kPartsLoaded);
     if (ld8(kBodyList + i) != 42 + body || !parts) return;
     // he goes, with everything he is made of
@@ -161,10 +166,10 @@ void load_figure(const Cpu &c, std::uint32_t body, std::uint32_t figure) {
 void load_style(const Cpu &c, std::uint32_t style) {
     const std::uint32_t place = ld32(kPlace);
     std::uint32_t n = 0;
-    for (; n < 0x1F && ld8(kStyleList + n) != kNoStyle; ++n)
+    for (; n < kinds::kMostMoves && ld8(kStyleList + n) != kNoStyle; ++n)
         if (ld8(kStyleList + n) == style && n + 1 != place) return;
     if (place && ld32(kLoadedStyle) == style + 1) return;
-    if (!place && n >= 0x1E) return;
+    if (!place && n >= kinds::kMostMoves - 1) return;
     const std::uint32_t at = place ? place - 1 : n, record = kStyles + at * kStyle;
     if (place) guest(c, 0x1CAA40, {record});
     for (std::uint32_t i = 0; i < 32; ++i)  // the lists of what is loaded for several of them
@@ -217,8 +222,8 @@ void begin_new() {
 void take_from(std::uint32_t slot) {
     const std::uint32_t at = kSlots + slot * kSlot;
     const auto marked = [at](std::uint32_t k, std::uint32_t otherwise) { return ld8(at + k) & 0x80 ? ld8(at + k) & 0x7Fu : otherwise; };
-    const std::uint32_t figure = std::min(marked(0x3D, ld8(at + 0x1C) == 0x2B ? 3 : 0), 5u), rest = marked(0x3F, 0);
-    put(kFigure, figure), put(kVoice, std::min(marked(0x3E, figure), kVoiceCount - 1)), put(kType, std::min(rest & 7, 6u)), put(kSkill, std::min(rest >> 3, 8u));
+    const std::uint32_t figure = std::min(marked(0x3D, ld8(at + 0x1C) == 0x2B ? 7 : 6), kFigureCount - 1), rest = marked(0x3F, 0);
+    put(kFigure, figure), put(kVoice, std::min(marked(0x3E, voice_with(figure)), kVoiceCount - 1)), put(kType, std::min(rest & 7, 6u)), put(kSkill, std::min(rest >> 3, 8u));
     put(kColour, std::min<std::uint32_t>(ld8(at + 0x1D), 5));
     for (std::uint32_t i = 0; i < 4; ++i) put(kPart + i, std::min<std::uint32_t>(ld8(at + 0x30 + i), 2));
     put(kMoves, ld8(at + 0x1E));
@@ -241,7 +246,7 @@ std::string shown_value(std::uint32_t row) {
         for (std::uint32_t p = ld32(kNamePage) + 0x2EE0, i = 0; i < 8 && ld8(p + i); ++i) s += static_cast<char>(ld8(p + i));
         return s;
     }
-    case row_model: return kFigures[std::min(value(kFigure), 5u)];
+    case row_model: return kFigures[std::min(value(kFigure), kFigureCount - 1)];
     case row_colour: return kColours[std::min(value(kColour), 5u)];
     case row_head: case row_chest: case row_limbs: case row_hip: return "Style " + std::to_string(value(kPart + row - row_head) + 1);
     case row_voice: return kVoices[std::min(value(kVoice), kVoiceCount - 1)];
@@ -438,7 +443,7 @@ std::uint32_t page_wanted(Cpu &c) {
 // 0x61EA20: the page begins
 std::uint32_t page_begins(Cpu &c) {
     if (!ours_now()) return 0;
-    const std::uint32_t body = value(kFigure) >= 3;
+    const std::uint32_t body = body_of(value(kFigure));
     st32(ld32(kGenderPage) + 0x284, body), st32(ld32(kGenderPage) + 0x280, 0);
     if (ld32(kOld) == 1) {  // just opened; the game has emptied the place of the name in between
         const std::uint32_t slot = ld8(ld32(kFilePage) + 0x4930) & 3, name = ld32(kNamePage) + 0x2EE0;
@@ -506,9 +511,9 @@ std::uint32_t page_input(Cpu &c) {
     if (!(sides & (kLeft | kRight)) || row == row_name || row == row_finished) return guest(c, 0x62CD40, {body}), back;
     const auto step = [&](std::uint32_t v, std::uint32_t n) { put(v, (std::min(value(v), n - 1) + (sides & kLeft ? n - 1 : 1)) % n); };
     if (row == row_model) {
-        const bool voice_too = value(kVoice) == value(kFigure);
-        step(kFigure, 6);
-        if (voice_too) put(kVoice, value(kFigure));
+        const bool voice_too = value(kVoice) == voice_with(value(kFigure));
+        step(kFigure, kFigureCount);
+        if (voice_too) put(kVoice, voice_with(value(kFigure)));
         show_person(c, body ^ 1);
         st32(page + 0x280, 0);
         return 0;  // and the game's own page lets the two change places

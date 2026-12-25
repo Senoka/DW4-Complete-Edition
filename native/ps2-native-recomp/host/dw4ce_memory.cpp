@@ -11,6 +11,7 @@
 #include "ps2/memory.hpp"
 #include "ps2/system.hpp"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 
@@ -20,7 +21,7 @@ using namespace ps2;
 
 namespace {
 
-constexpr std::uint32_t kBegin = kWidePagesMore + kWidePagesMoreSize, kEnd = kRamSize;  // the second 128 MB
+constexpr std::uint32_t kBegin = kWidePagesMore + kWidePagesMoreSize, kEnd = kRamSize - 0x100000;  // the second 128 MB, but for the last one (kinds in dw4ce_addresses.hpp)
 constexpr std::uint32_t kMark = 0x45565352, kCount = kBegin + 4, kBlocks = kBegin + 16, kMostBlocks = 60000;  // each block: where, how large; by address
 constexpr std::uint32_t kFiles = kBegin + 0x80000, kMostFiles = 4096, kFilesCount = kBegin + 8, kFilesLinked = kBegin + 12, kFirst = kFiles + kMostFiles * 16;
 static_assert(kBlocks + kMostBlocks * 8 <= kFiles);
@@ -78,15 +79,31 @@ std::uint32_t given(Cpu &c) {
     const std::uint32_t at = place(g_size, g_align);
     std::uint32_t used = 0;
     for (std::uint32_t i = 0; i < count(); ++i) used += ld32(kBlocks + i * 8 + 4);
+    static std::uint32_t told = 0;  // once for every megabyte
+    if (at && used < told) told = used >> 20 << 20;
+    if (at && told && used < told + (1u << 20)) return c.r[2].sd[0] = static_cast<std::int32_t>(at), 0;
+    told = std::max(used, 1u);
     std::fprintf(stderr, at ? "[memory] the console's is full: %u bytes from the reserve, %u in use there (frame %llu)\n" : "[memory] no room for %u bytes, %u in use in the reserve (frame %llu)\n", g_size, used,
                  static_cast<unsigned long long>(frame_count()));
     c.r[2].sd[0] = static_cast<std::int32_t>(at);
     return 0;
 }
 
+// 0x5E000F4: the raised limits' own 18 MB (a1 bytes, from 0x2000000 on) are full; the game would take address 0
+std::uint32_t patch_full(Cpu &c) {
+    const std::uint32_t at = c.r[5].w[0] ? place(c.r[5].w[0], 16) : 0;
+    if (!at) return 0;
+    static bool told = false;
+    if (!told) told = true, std::fprintf(stderr, "[memory] the room of the raised limits is full: from the reserve (frame %llu)\n", static_cast<unsigned long long>(frame_count()));
+    c.r[2].sd[0] = static_cast<std::int32_t>(at);
+    return c.r[31].w[0] | 1u;
+}
+
 std::uint32_t freed(Cpu &c) {
     const std::uint32_t at = c.r[4].w[0];
-    if (at < kConsoleRam || at >= kEnd) return 0;  // (what is not in the list came with a state of an older version)
+    // Only what came from here. Between the console's 32 MB and this there is another one who hands out memory, the raised limits' own at 0x5E00000, and it
+    // hangs on the same routine: 1.4.3 answered for its pieces too, so they were never free again. The list of officers lost its figures after 13 of them.
+    if (at < kBegin || at >= kEnd) return 0;
     const std::uint32_t n = count();
     for (std::uint32_t i = 0; i < n; ++i) {
         if (ld32(kBlocks + i * 8) != at) continue;
