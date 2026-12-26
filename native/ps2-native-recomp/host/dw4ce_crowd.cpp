@@ -846,10 +846,25 @@ std::uint32_t noise(Cpu &c) {
     return 0;
 }
 
+// The same in Empires, where a battle has its scene when two meet (0x182440)
+void scenes_empires(const Cpu &c, const char *spec) {
+    unsigned long long at = 0;
+    unsigned scene = 0, side = 0, squad = 0;
+    if (!spec || std::sscanf(spec, "%llu:%u:%u:%u", &at, &scene, &side, &squad) != 4 || at != frame_count()) return;
+    Guest g(c);
+    const auto ask = [&](std::uint32_t function, std::uint32_t a, std::uint32_t b = 0) { return g.arg(0, a), g.arg(1, b), g.call(function); };
+    const std::uint32_t mine = ask(0x145040, 0), my_side = ask(0x145060, 0), me = ask(0x1799B0, my_side, mine), other = ask(0x1799B0, side, squad), body = ld32(0x3C7E48) + other * 0x240;
+    const std::uint32_t to = g.scratch, said[12] = {scene, mine, me, side, squad, other, static_cast<std::uint32_t>(static_cast<std::int32_t>(std::bit_cast<float>(ld32(body)))), static_cast<std::uint32_t>(static_cast<std::int32_t>(std::bit_cast<float>(ld32(body + 8)))), 0, 0, 0, 0};
+    for (std::uint32_t i = 0; i < 12; ++i) st32(to + i * 4, said[i]);
+    std::fprintf(stderr, "[scene] asked for: player's squad %u, person %u; side %u squad %u, person %u, record %u\n", mine, me, side, squad, other, ld32(body + 0x19C));
+    g.arg(0, to), g.arg(1, 1), g.arg(2, 1), g.call(0x2087B0);
+}
+
 // For tests: DW4_SCENE=<frame>:<scene>:<side>:<officer>[,...] asks for a scene of the stage at that frame, as its script does (Xtreme Legends' command 5). The log
 // of the sounds says which scene runs: its record is the number and 3, whose it is, and the two people in it.
 void scenes(const Cpu &c) {
     static const char *spec = std::getenv("DW4_SCENE");
+    if (running() == Game::Empires) return scenes_empires(c, spec);
     if (running() != Game::Xl) return;
     static bool was = false;
     const bool is = scene_runs();
@@ -866,7 +881,20 @@ void scenes(const Cpu &c) {
         Guest g(c);
         st16(g.scratch, static_cast<std::uint16_t>(scene)), st16(g.scratch + 2, static_cast<std::uint16_t>(side)), st16(g.scratch + 4, static_cast<std::uint16_t>(officer));
         g.arg(0, g.scratch);
-        g.call(0x187290);
+        if (scene == 97) {  // he offers the player a duel (command 7), and may
+            g.arg(0, side), g.arg(1, officer);
+            const std::uint32_t may = g.call(0x15A920) + 0x5C;
+            st32(may, ld32(may) | 1), g.arg(0, g.scratch);
+        }
+        if (scene == 97) st16(g.scratch, static_cast<std::uint16_t>(side)), st16(g.scratch + 2, static_cast<std::uint16_t>(officer));
+        if (scene != 98 && scene != 99) {
+            g.call(scene == 97 ? 0x186F40 : 0x187290);
+            continue;
+        }
+        // 98, 99: the two scenes every battle has, 1 and 2, with the first player and him
+        const std::uint8_t asked[4] = {0, static_cast<std::uint8_t>(scene - 97), static_cast<std::uint8_t>(side), static_cast<std::uint8_t>(officer)};
+        for (std::uint32_t i = 0; i < 4; ++i) st8(g.scratch + i, asked[i]);
+        g.arg(0, g.scratch), g.call(0x1A23C0);
     }
 }
 

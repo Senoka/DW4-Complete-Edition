@@ -54,6 +54,10 @@ bool lens_depths(const Job &j, float (&to)[3]);
 // before the submit that holds them, when nothing is under way any more; setups: of each batch of a scene, where its set-ups start in the data buffer
 void prepare(const std::vector<Job> &jobs, const std::vector<std::uint32_t> &setups, std::uint32_t serial);
 void encode(WGPUCommandEncoder enc, WGPUBuffer data, const std::vector<Job> &jobs, std::size_t which, WGPUTextureView veil);  // between two compute passes; veil: g_card_veil, or null
+// PS2_GPU_PROFILE: every step encoded between the two is timed. times_end gives the buffer to read (two numbers of 8 bytes for each) and how many there are
+void times_begin(WGPUCommandEncoder enc);
+WGPUBuffer times_end(std::uint32_t &count);
+const char *times_name(std::uint32_t i);
 
 // PS2_ENHANCE_TRACE=<picture>[,<pictures>]: what is drawn from that picture on, in order, one line for each run of shapes with the same settings
 extern bool g_tracing;

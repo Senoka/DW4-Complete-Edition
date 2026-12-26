@@ -111,7 +111,7 @@
       "group": "Game",
       "help": "Well known officers without a face of their own fight with weapons and moves that suit them. Off: plain ones, as in the original.",
       "choices": [{"label": "On", "set": {"unique_officers": "1"}}, {"label": "Off", "set": {"unique_officers": "0"}}],
-      "defaults": {"unique_officers": "1"},
+      "defaults": {"unique_officers": "0"},
       "when": {"original_game": "0"}
     },
     {

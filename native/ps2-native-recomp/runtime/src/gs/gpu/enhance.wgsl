@@ -29,7 +29,7 @@ struct EnhanceView {
     tone: vec4<f32>,         // contrast; saturation; warmth; how much of it
     finish: vec4<f32>,       // sharpness; smooth edges
     sun_at: vec4<f32>,       // where the sun is in the picture, in parts of it; w: how far it is in front of the camera
-    light_more: vec4<f32>,   // the balance: what shadows and dark corners take away, everything gets back a little of
+    light_more: vec4<f32>,   // the balance: what shadows and dark corners take away, everything gets back a little of; w: rows this picture lies lower (e_row)
     maps: array<mat4x4<f32>, 3>,
     // The maps are kept from picture to picture (e_map_moves): across, down and toward the sun in the world, w of the first: how deep a map is
     map_side: vec4<f32>,
@@ -50,6 +50,8 @@ struct EnhanceView {
 @group(1) @binding(1) var e_surface_out: texture_storage_2d<rgba16float, write>;  // xyz the way a surface faces, w: 1 no fog .. 0, and 2 more for people
 @group(1) @binding(2) var e_distance_out: texture_storage_2d<r32float, write>;    // 0: nothing of the scene
 @group(1) @binding(3) var e_colour_out: texture_storage_2d<rgba16float, write>;
+@group(1) @binding(22) var e_blocks_out: texture_storage_2d<r32float, write>;   // the distance again, but 0 where grass stands: what can stand in the light of a place
+@group(1) @binding(23) var e_blocks: texture_2d<f32>;
 @group(1) @binding(4) var e_surface: texture_2d<f32>;
 @group(1) @binding(5) var e_distance: texture_2d<f32>;
 @group(1) @binding(6) var e_colour: texture_2d<f32>;
@@ -63,7 +65,7 @@ const E_IN_SCENE: u32 = 0x200u;
 const E_PEOPLE: u32 = 0x400u;
 const E_PERSPECTIVE: u32 = 0x800u;
 const E_ODD: u32 = 0x1000u;
-const E_WELDS: u32 = 1048576u;  // places, four words each: whose it is, and the sum of the directions
+const E_WELDS: u32 = 1048576u;  // places, four words each: whose it is, and the sum of the directions; behind all else a fifth: how much meets there (E_WELD_ALL)
 
 fn e_place(px: f32, py: f32, distance: f32) -> vec3<f32> {
     return e.eye.xyz + distance * (e.ray_x.xyz * px + e.ray_y.xyz * py + e.ray_0.xyz);
@@ -157,6 +159,7 @@ fn e_weld_add(@builtin(global_invocation_id) gid: vec3<u32>) {
                 atomicAdd(&e_weld[at * 4u + 1u], bitcast<u32>(v.x));
                 atomicAdd(&e_weld[at * 4u + 2u], bitcast<u32>(v.y));
                 atomicAdd(&e_weld[at * 4u + 3u], bitcast<u32>(v.z));
+                atomicAdd(&e_weld[E_WELD_ALL + at], u32(round(angles[k] * 4096.0)));
                 break;
             }
             if (was.old_value != 0u) {  // (a weak exchange may fail for no reason: the same place again)
@@ -179,7 +182,13 @@ fn e_smooth_at(p: u32, k: u32, own: vec3<f32>) -> vec3<f32> {
                 return own;
             }
             let n = v / l;
-            return normalize(mix(own, n, smoothstep(0.35, 0.65, dot(n, own))));
+            var round_ = smoothstep(0.35, 0.65, dot(n, own));
+            if ((data[p + 1u] & E_PEOPLE) == 0u) {
+                // Land and buildings: where the directions that meet point apart there is an edge, and a flat wall stays flat up to it. It used to be bent toward the top of the
+                // wall and the next tower, and got darker or lighter for single pictures when one of those was not drawn (at the edges of the picture)
+                round_ = min(round_, smoothstep(0.86, 0.93, l / max(f32(atomicLoad(&e_weld[E_WELD_ALL + at])), 1.0)));
+            }
+            return normalize(mix(own, n, round_));
         }
         if (who == 0u) {
             return own;
@@ -200,6 +209,7 @@ fn e_smooth_at(p: u32, k: u32, own: vec3<f32>) -> vec3<f32> {
 const E_GRASS_BITS: u32 = E_WELDS * 4u;
 const E_GRASS_SHAPES: u32 = 262144u;
 const E_FIELD: u32 = E_GRASS_BITS + E_GRASS_SHAPES / 32u;
+const E_WELD_ALL: u32 = E_FIELD + E_FIELD_SIZE * E_FIELD_SIZE * 3u;
 const E_FIELD_SIZE: u32 = 512u;
 
 @group(0) @binding(11) var<storage, read> e_grass_bits: array<u32>;   // e_weld again, for the steps that only look
@@ -419,6 +429,7 @@ fn e_surfaces(@builtin(global_invocation_id) gid: vec3<u32>) {
     let mark = e_marks[word];
     if (mark == 0u || (mark >> 24u) != e.more.y) {
         textureStore(e_distance_out, at, vec4<f32>(0.0));
+        textureStore(e_blocks_out, at, vec4<f32>(0.0));
         textureStore(e_surface_out, at, vec4<f32>(0.0));
         return;
     }
@@ -463,9 +474,11 @@ fn e_surfaces(@builtin(global_invocation_id) gid: vec3<u32>) {
         let v = vec3<f32>(fat(p + 16u), fat(p + 19u), fat(p + 22u)) / vec3<f32>(fat(p + 17u), fat(p + 20u), fat(p + 23u));
         let top = min(v.x, min(v.y, v.z));
         let deep = max(v.x, max(v.y, v.z)) - top;
+        textureStore(e_blocks_out, at, vec4<f32>(0.0));
         textureStore(e_surface_out, at, vec4<f32>(clamp(1.0 - (dot(v, true_w) - top) / max(deep, 1.0e-3), 0.0, 1.0), 0.0, 0.0, fog + 4.0));
         return;
     }
+    textureStore(e_blocks_out, at, vec4<f32>(1.0 / one));
     textureStore(e_surface_out, at, vec4<f32>(n, info));
 }
 
@@ -608,6 +621,18 @@ fn e_point(at: vec2<f32>, distance: f32) -> vec3<f32> {
     return e_place(p.x, p.y, distance);
 }
 
+// The game shows every second line in turn: one picture in two is taken half a line lower, and the window puts it back. A pattern that stays where it
+// is on the screen lies differently on the world then, 30 times a second, and what decides by small differences (e_smooth_edges) makes it large: specks
+// on the castle walls (until 1.10). So every pattern goes by the row counted in the world, not in the picture
+fn e_row(y: u32) -> u32 {
+    return y + u32(e.light_more.w);
+}
+
+// A number between 0 and 1 for every dot, without a pattern the eye finds
+fn e_grain(at: vec2<u32>, more: f32) -> f32 {
+    return fract(52.9829189 * fract(dot(vec2<f32>(f32(at.x), f32(e_row(at.y))) + more, vec2<f32>(0.06711056, 0.00583715))));
+}
+
 // A number between 0 and 1 for each place of a 4 by 4 square, all different: the blur over 4 by 4 dots takes the pattern out again
 fn e_pattern(at: vec2<u32>) -> f32 {
     let x = at.x & 3u;
@@ -621,7 +646,7 @@ fn e_pattern(at: vec2<u32>) -> f32 {
 // stands there is as bright as it is: that comes back as light.
 @compute @workgroup_size(8, 8)
 fn e_occlusion(@builtin(global_invocation_id) gid: vec3<u32>) {
-    let half = vec2<u32>(gid.x * 2u + (gid.y & 1u), gid.y);  // half as fine across: the console's picture has only half as many lines
+    let half = vec2<u32>(gid.x * 2u + (e_row(gid.y + e.area.y) & 1u), gid.y);  // half as fine across: the console's picture has only half as many lines
     let at = half + e.area.xy;
     if (at.x >= e.area.z || at.y >= e.area.w) {
         return;
@@ -647,7 +672,7 @@ fn e_occlusion(@builtin(global_invocation_id) gid: vec3<u32>) {
     let r = min(wide, most);
     let slices = u32(e.ambient.z);
     let steps = u32(e.ambient.w);
-    let noise = e_pattern(gid.xy);
+    let noise = e_pattern(vec2<u32>(gid.x, e_row(gid.y)));
     let noise2 = fract(noise * 7.0 + 0.37);
     let thick = person * 0.35;
     var open = 0.0;
@@ -671,12 +696,8 @@ fn e_occlusion(@builtin(global_invocation_id) gid: vec3<u32>) {
                 if (q.x < i32(e.area.x) || q.y < i32(e.area.y) || q.x >= i32(e.area.z) || q.y >= i32(e.area.w)) {
                     break;
                 }
-                let d = textureLoad(e_distance, q, 0).x;
+                let d = textureLoad(e_blocks, q, 0).x;  // one picture is read here and no more: this line runs up to 56 times for every place
                 if (d <= 0.0) {
-                    continue;
-                }
-                let there_is = textureLoad(e_surface, q, 0);
-                if (e_grass_marked(there_is)) {
                     continue;
                 }
                 let delta = e_point(vec2<f32>(q), d) - p;
@@ -699,10 +720,14 @@ fn e_occlusion(@builtin(global_invocation_id) gid: vec3<u32>) {
                 }
                 let fresh = bits & ~taken;
                 if (fresh != 0u && e.light.z > 0.0) {
-                    let other = there_is.xyz;
-                    let c = textureLoad(e_colour, q, 0).xyz;
-                    let fall = max(dot(n, delta / l), 0.0) * clamp(0.3 - dot(other, delta / l), 0.0, 1.0);
-                    back = back + c * c * fall * f32(countOneBits(fresh)) / 32.0;
+                    let toward = dot(n, delta / l);
+                    if (toward > 0.0) {
+                        let fall = toward * clamp(0.3 - dot(textureLoad(e_surface, q, 0).xyz, delta / l), 0.0, 1.0);
+                        if (fall > 0.0) {
+                            let c = textureLoad(e_colour, q, 0).xyz;
+                            back = back + c * c * fall * f32(countOneBits(fresh)) / 32.0;
+                        }
+                    }
                 }
                 taken = taken | bits;
             }
@@ -723,7 +748,7 @@ fn e_occlusion_blur(@builtin(global_invocation_id) gid: vec3<u32>) {
     if (to.x >= e.area.z / 2u || to.y >= e.area.w) {
         return;
     }
-    let mine = vec2<u32>(min(to.x * 2u + (to.y & 1u), e.area.z - 1u), to.y);
+    let mine = vec2<u32>(min(to.x * 2u + (e_row(to.y) & 1u), e.area.z - 1u), to.y);
     let distance = textureLoad(e_distance, mine, 0).x;
     if (distance <= 0.0 || e_grass_marked(textureLoad(e_surface, mine, 0))) {
         textureStore(e_ambient_out, to, vec4<f32>(0.0, 0.0, 0.0, 1.0));
@@ -739,7 +764,7 @@ fn e_occlusion_blur(@builtin(global_invocation_id) gid: vec3<u32>) {
             if (q.x < i32(low.x) || q.y < i32(low.y) || q.x >= i32(e.area.z / 2u) || q.y >= i32(e.area.w)) {
                 continue;
             }
-            let there = vec2<i32>(min(q.x * 2 + (q.y & 1), i32(e.area.z) - 1), q.y);
+            let there = vec2<i32>(min(q.x * 2 + i32(e_row(u32(q.y)) & 1u), i32(e.area.z) - 1), q.y);
             let d = textureLoad(e_distance, there, 0).x;
             if (d <= 0.0) {
                 continue;
@@ -772,7 +797,7 @@ fn e_ambient_at(at: vec2<u32>, distance: f32, n: vec3<f32>) -> vec4<f32> {
     for (var y = -1; y <= 1; y = y + 1) {
         for (var x = 0; x <= 1; x = x + 1) {
             let q = vec2<i32>(clamp(first.x + x, i32(e.area.x / 2u), i32(e.area.z / 2u) - 1), clamp(first.y + y, i32(e.area.y), i32(e.area.w) - 1));
-            let there = vec2<i32>(min(q.x * 2 + (q.y & 1), i32(e.area.z) - 1), q.y);
+            let there = vec2<i32>(min(q.x * 2 + i32(e_row(u32(q.y)) & 1u), i32(e.area.z) - 1), q.y);
             let d = textureLoad(e_distance, there, 0).x;
             if (d <= 0.0) {
                 continue;
@@ -807,7 +832,7 @@ fn e_sunlit(p: vec3<f32>, n: vec3<f32>, at: vec2<u32>) -> f32 {
     }
     var map = e_map_of(distance);
     // where two maps meet, neighbouring dots take the one or the other, so no line shows
-    let noise = fract(52.9829189 * fract(dot(vec2<f32>(at), vec2<f32>(0.06711056, 0.00583715))));
+    let noise = e_grain(at, 0.0);
     if (map < 2u) {
         let end = select(e.reach.y, e.reach.x, map == 0u);
         if (distance > end * (0.9 + 0.1 * noise)) {
@@ -841,7 +866,7 @@ fn e_sunlit(p: vec3<f32>, n: vec3<f32>, at: vec2<u32>) -> f32 {
 fn e_sunlit_near(p: vec3<f32>, n: vec3<f32>, distance: f32, at: vec2<u32>) -> f32 {
     let reach = e.sun.w * e.shadow.w;
     let steps = 12u;
-    let noise = fract(52.9829189 * fract(dot(vec2<f32>(at) + 5.588238, vec2<f32>(0.06711056, 0.00583715))));
+    let noise = e_grain(at, 5.588238);
     let from_ = p + n * distance * 0.001;
     let thick = e.sun.w * 0.12;
     for (var i = 0u; i < steps; i = i + 1u) {
@@ -881,7 +906,7 @@ fn e_write(at: vec2<u32>, colour: vec3<f32>) {
     let k = (at.y % SCALE) * SCALE + at.x % SCALE;
     let word = addr(e_frame_fmt(), at.x / SCALE, at.y / SCALE).word * SCALE * SCALE + k;
     // half a step of noise, so that soft gradients do not show the steps of eight bits
-    let noise = fract(52.9829189 * fract(dot(vec2<f32>(at), vec2<f32>(0.06711056, 0.00583715)))) - 0.5;
+    let noise = e_grain(at, 0.0) - 0.5;
     let c = vec3<u32>(clamp(colour * 255.0 + 0.5 + noise * 0.9, vec3<f32>(0.0), vec3<f32>(255.0)));
     let old = atomicLoad(&vram[word]);
     atomicStore(&vram[word], (old & 0xFF000000u) | c.x | (c.y << 8u) | (c.z << 16u));
@@ -1061,7 +1086,7 @@ fn e_air_light(@builtin(global_invocation_id) gid: vec3<u32>) {
     let pixel = e_pixel(vec2<f32>(at));
     let along = e.ray_x.xyz * pixel.x + e.ray_y.xyz * pixel.y + e.ray_0.xyz;
     let steps = 24u;
-    let noise = e_pattern(gid.xy);
+    let noise = e_pattern(vec2<u32>(gid.x, gid.y + u32(e.light_more.w) / 2u));  // its rows are two high
     let person = e.sun.w;
     var sum = 0.0;
     var before = 0.0;

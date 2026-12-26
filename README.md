@@ -40,7 +40,7 @@ takes 4 GB more for each.
 
 ## What is new
 
-At first the game plays as it did on the PlayStation 2, apart from Unique Officers (below), which SETTINGS switches off. The rest is up to you, in the game's own option menus:
+At first the game plays as it did on the PlayStation 2. The rest is up to you, in the game's own option menus:
 
 - **One game:** all modes of the three games from one main menu, with one memory card. It starts right in the menu. No disc swapping, no "load original".
 - **Bigger battles:** up to 384 soldiers on screen, squads of up to 20, and whole armies that join the fight at once.
@@ -49,9 +49,9 @@ At first the game plays as it did on the PlayStation 2, apart from Unique Office
 - **ReShade:** effects that need depth (ambient occlusion, depth of field, outlines) find a depth buffer in battles, with ReShade's own settings for it.
   To keep the life bars, the map and the messages in front of the effects: copy `DW4CE_HUD.fx` from the folder `reshade` of the download into ReShade's `reshade-shaders\Shaders`,
   switch on **DW4CE HUD 1: remember** and **DW4CE HUD 2: put back** in the game, and drag the first to the top of the list and the second to the bottom. No add-on is needed.
-- **Officer Edit:** the whole editor of Empires in Xtreme Legends' own: six models with portraits and the game's own two, twelve voices, the motions of all 42 characters and the two of Fu Xi and Nu Wa,
+- **Officer Edit:** the models, voices and motions of Empires' editor in Xtreme Legends' own: six models with portraits and the game's own two, twelve voices, the motions of all 42 characters and the two of Fu Xi and Nu Wa,
   room for 52 officers, and the same ones in every mode.
-- **Unique Officers:** over a hundred of the better known generic officers have weapons that suit them, and the most famous a look and portrait of their own.
+- **Unique Officers:** over a hundred of the better known generic officers get weapons that suit them, and the most famous a look and portrait of their own. In story cutscenes they keep the weapons they always had.
 - **Additional Officers:** the generic officers of every kingdom are playable, with the moves Empires has for them.
 - **Sound:** many more sounds at once, so big fights do not cut each other off.
 - **Turn lock:** off lets you turn your attacks the way Empires does.

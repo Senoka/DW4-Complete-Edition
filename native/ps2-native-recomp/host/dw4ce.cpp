@@ -829,6 +829,9 @@ constexpr Hook kHooks[] = {
     HOOK(0x171B80, officers::voice_head),
     HOOK(0x1719A0, officers::voice_sound),
     HOOK(0x1CBC80, officers::moves_wanted),
+    HOOK(0x13DED0, unique::weapon_asked),
+    HOOK(0x1C89F0, unique::weapon_held),
+    HOOK(0x1C9318, unique::plain_weapons),
     HOOK(0x1C8B00, officers::rank_of),
     HOOK(0x130140, officers::file_wanted),
     HOOK(0x130800, officers::file_wanted),
@@ -1132,8 +1135,8 @@ void trace_turn() {
     const auto degrees = [](std::uint32_t at) { return std::bit_cast<float>(ld32(at)) * 57.29578f; };
     const std::uint32_t man = character(0), view = here().views;
     const float camera = degrees(view + 0x24), faces = degrees(man + 0x7C);
-    std::fprintf(stderr, "[look] frame %llu: camera %.0f, player %.0f (%.0f %.0f %.0f), apart %.0f, pitch %.0f, at %.0f %.0f\n", static_cast<unsigned long long>(frame_count()), camera, faces, degrees(man + 0x74), degrees(man + 0x84), degrees(man + 0x64),
-                 std::remainder(faces - camera, 360.0f), degrees(view + 0x20), std::bit_cast<float>(ld32(man + 0x30)), std::bit_cast<float>(ld32(man + 0x38)));
+    std::fprintf(stderr, "[look] frame %llu: camera %.0f, player %.0f (%.0f %.0f %.0f), apart %.0f, pitch %.0f, at %.0f %.0f, stands %.2f %.2f, moves %u, motion %u, %.1f of %.1f, pace %.3f %.3f\n", static_cast<unsigned long long>(frame_count()), camera, faces, degrees(man + 0x74), degrees(man + 0x84), degrees(man + 0x64),
+                 std::remainder(faces - camera, 360.0f), degrees(view + 0x20), std::bit_cast<float>(ld32(man + 0x30)), std::bit_cast<float>(ld32(man + 0x38)), ldf(man), ldf(man + 8), ld8(man + 0x191), ld16(man + 0x40), ldf(man + 0x44), ldf(man + 0x48), ldf(man + 0x4C), ldf(man + 0x50));
     for (std::uint32_t v = 1; v < 3; ++v) {  // the halves of two players: whom they look at
         const float x = std::bit_cast<float>(ld32(view + v * 0x100 + 0x70)), z = std::bit_cast<float>(ld32(view + v * 0x100 + 0x78));
         std::fprintf(stderr, "[look] view %u: %.0f from the first character, %.0f from the second\n", v, std::hypot(x - ldf(character(0)), z - ldf(character(0) + 8)), std::hypot(x - ldf(character(1)), z - ldf(character(1) + 8)));

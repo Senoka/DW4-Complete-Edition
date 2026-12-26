@@ -31,7 +31,7 @@ struct Settings {
     int shadows = 0, shade = 0, light = 0, surfaces = 0, glow = 0, colors = 0, sunbeams = 0, lens = 0, edges = 0;
     bool turn_lock = true; // an attack turns to the one it hits, whatever the stick says. Off: as in Empires, where the stick comes first (Xtreme Legends only)
     int upscaling = 0;     // how a picture smaller than the screen is enlarged: 0 plainly, 1 with AMD's FSR 1 (ps2/video.hpp)
-    bool unique = true;    // the better known officers have the weapons and moves of characters that suit them (dw4ce_unique.cpp)
+    bool unique = false;   // the better known officers have the weapons and moves of characters that suit them (dw4ce_unique.cpp)
     bool turn = false;     // the right stick turns the camera
     bool center_attack = false;  // L1 brings the camera behind the player while he attacks
     bool center = false;   // guarding brings the camera behind the player also while running
@@ -110,6 +110,7 @@ namespace unique {
 void now();                        // no battle is running: everybody as the setting says
 void gained();                     // the values of the played officers were read: their weapons
 std::uint32_t battle(ps2::Cpu &);  // a battle is about to put together which moves it needs
+std::uint32_t weapon_asked(ps2::Cpu &), weapon_held(ps2::Cpu &), weapon_equipped(ps2::Cpu &), plain_weapons(ps2::Cpu &);  // for the scenes of the story
 }
 
 namespace edited {

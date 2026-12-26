@@ -81,6 +81,7 @@ bool used(const Emp &e) { return e[0x0F] >> 1 & 1; }
 
 Emp from_xl(const Xl &x);
 Xl to_xl(const Emp &e, std::uint32_t number);
+void remake_shelf();
 
 struct Person {
     std::uint8_t known = 0;                // somebody, or that there is nobody, is known at all
@@ -126,6 +127,7 @@ std::uint32_t nobody_there() {
 void read_file() {
     if (g_read) return;
     g_read = true;
+    struct Then { ~Then() { remake_shelf(); } } then;
     std::FILE *f = path().empty() ? nullptr : os::open(path(), "rb");
     if (!f) return;
     std::vector<std::uint8_t> all(sizeof(File) + 1);
@@ -175,14 +177,17 @@ std::uint16_t half(const Emp &e, int at) { return static_cast<std::uint16_t>(e[a
 
 // ---------------------------------------------------------------- the two forms
 
-struct Type { std::uint8_t life, musou, attack, defence, rest[7]; };
-// Normal, Berserker, Defender, Advisor, Warrior, Crusader, Average: Empires' table at 0x37EF90. Every one of the 42 characters has the same life and
-// Musou in both games and in Xtreme Legends four fifths of the attack and the defence, so these are too
-constexpr Type kTypeValues[8] = {
-    {150, 150, 51, 49, {0x4B, 0x4B, 0x4B, 0x4B, 0x78, 0x50, 0x91}}, {135, 165, 58, 42, {0x52, 0x44, 0x52, 0x44, 0x64, 0x46, 0x82}},
-    {165, 135, 45, 55, {0x4B, 0x50, 0x41, 0x50, 0x6E, 0x4B, 0x82}}, {150, 180, 47, 52, {0x36, 0x60, 0x38, 0x5E, 0x82, 0x50, 0x8C}},
-    {140, 140, 43, 44, {0x3C, 0x5A, 0x46, 0x50, 0xB4, 0x82, 0x50}}, {180, 160, 60, 52, {0x5A, 0x5F, 0x50, 0x23, 0x50, 0x5A, 0x50}},
-    {120, 150, 42, 44, {0x32, 0x41, 0x5A, 0x50, 0x82, 0x50, 0x82}}, {150, 150, 51, 49, {0x4B, 0x4B, 0x4B, 0x4B, 0x78, 0x50, 0x91}}};
+// What he begins with and how fast he is goes by his weapon in Xtreme Legends: its editor has a table for that and knows no types. The moves of a character bring
+// what that character has. (Until 1.10 Empires' types were used here too: a Crusader ran at 80, the slowest of all, also with the Rapier, the fastest weapon with
+// 135. In Empires he still has his type and his skill, 0x3F keeps them.)
+struct Begins { std::uint8_t life, musou, attack, defence, items, run, guard, jump; };
+#include "dw4ce_begins.inc"
+const Begins &by_weapon(std::uint32_t moves, bool woman) {
+    if (moves < 42) return kOfCharacters[moves];
+    for (const OfEditor &e : kOfEditor)
+        if (e.moves == moves) return e.begins[woman];
+    return kOfEditor[2].begins[woman];  // the plain sword
+}
 
 // Whose weapon belongs to these moves: a character's own, or one of the plain ones, as Xtreme Legends' own editor gives them
 std::uint8_t weapon_for(std::uint32_t moves) {
@@ -212,22 +217,32 @@ Xl to_xl(const Emp &e, std::uint32_t number) {
     const std::uint16_t h = half(e, 0x0E);
     const bool woman = (h & 7) >= 3;
     const std::uint8_t moves = static_cast<std::uint8_t>(h >> 10), weapon = weapon_for(moves);
-    const Type &t = kTypeValues[used(e) ? h >> 6 & 7 : 0];
-    const std::uint8_t gain[kGain] = {static_cast<std::uint8_t>(used(e)), t.life, t.musou, t.attack, t.defence, weapon, 4, 0x2E, 0x29, 0x29, 0x29, 0x29, 0x29, 0x29, 0x29, 0x29, 0, 0, 0, 0, 0, 0, 1, 0};
+    const Begins &t = by_weapon(used(e) ? moves : 0x2F, woman);
+    const std::uint8_t gain[kGain] = {static_cast<std::uint8_t>(used(e)), t.life, t.musou, t.attack, t.defence, weapon, t.items, 0x2E, 0x29, 0x29, 0x29, 0x29, 0x29, 0x29, 0x29, 0x29, 0, 0, 0, 0, 0, 0, 1, 0};
     std::memcpy(x.data(), gain, sizeof gain);
     std::uint8_t *r = x.data() + 0x18;
     r[0] = static_cast<std::uint8_t>(0x60 + number), r[1] = 1;  // his name is number 0x160 and following
     r[3] = (h >> 3 & 7) >= 3 ? 0x2B : 0x2A;
     r[4] = woman ? 0x2B : 0x2A;
     r[5] = e[0x0D] & 15, r[6] = used(e) ? moves : 0x2F;
-    r[8] = t.attack, r[9] = t.defence;
-    std::memcpy(r + 0x0A, t.rest, sizeof t.rest);
+    r[8] = t.attack, r[9] = t.defence, r[0x0A] = r[0x0B] = r[0x0C] = r[0x0D] = 0x4B;
+    r[0x0E] = t.run, r[0x0F] = t.guard, r[0x10] = t.jump;
     r[0x11] = 0x10, r[0x14] = 0x40, r[0x15] = weapon, r[0x16] = 0xCE;
     if (used(e)) {
         std::memcpy(x.data() + 0x30, e.data() + 9, 4);
         for (int i = 0; i < 8 && e[i]; ++i) x[0x34 + i] = e[i];
         mark(x, e);
     }
+    return x;
+}
+
+// Somebody made up to 1.10 has the values of a type: the same man with those of his weapon
+Xl remade(Xl x) {
+    if (!used(x)) return x;
+    std::uint8_t *r = x.data() + 0x18;
+    const Begins &t = by_weapon(r[6], r[4] == 0x2B);
+    x[1] = t.life, x[2] = t.musou, x[3] = t.attack, x[4] = t.defence, x[6] = t.items;
+    r[8] = t.attack, r[9] = t.defence, r[0x0A] = r[0x0B] = r[0x0C] = r[0x0D] = 0x4B, r[0x0E] = t.run, r[0x0F] = t.guard, r[0x10] = t.jump;
     return x;
 }
 
@@ -301,18 +316,34 @@ template <typename Form, typename Is> Files found(const Files &last, const std::
     return out;
 }
 
-// He was opened in an editor again and is `is` now: he keeps what he has gained. In 24 bytes stand life, Musou, attack and defence at 1 to 4 (another type
-// begins with others: what he has added to them stays, up to the most the game allows, 0x13CEE0 to 0x13D000), what he carries at 7 to 15, and at 5, 6 and from
-// 16 on his weapon and what he knows of it. Other moves have another weapon, which he takes up new.
+// He was opened in an editor again and is `is` now: he keeps what he has gained. In 24 bytes stand life, Musou, attack and defence at 1 to 4 (another weapon
+// begins with others: what he has added to them stays, up to the most the game allows, 0x13CEE0 to 0x13D000, and who has reached that keeps it), at 5 and from
+// 16 on his weapon and what he knows of it, at 6 how many items he can carry (his rank adds to that), at 7 his orb and at 8 to 15 the items. Other moves have another
+// weapon, which he takes up new and with it the number of items; what is beyond that he puts down. With the same weapon nobody loses a place for one.
 Gained carried(const Xl &was, const Xl &is, const Gained &had) {
     static constexpr int kMost[5] = {0, 0xF0, 0xF0, 0x96, 0xD2};
     Gained out;
     std::copy_n(is.begin(), out.size(), out.begin());
     if (!used(was) || !used(is) || !had[0]) return out;
-    for (std::size_t i = 1; i < 5; ++i) out[i] = was[i] == is[i] ? had[i] : static_cast<std::uint8_t>(std::clamp(had[i] - was[i] + is[i], 1, kMost[i]));
-    for (std::size_t i = 5; i < out.size(); ++i)
-        if ((i >= 7 && i < 16) || was[0x1E] == is[0x1E]) out[i] = had[i];
+    for (std::size_t i = 1; i < 5; ++i) out[i] = was[i] == is[i] || had[i] >= kMost[i] ? had[i] : static_cast<std::uint8_t>(std::clamp(had[i] - was[i] + is[i], 1, kMost[i]));
+    if (was[0x1E] == is[0x1E]) {
+        std::copy(had.begin() + 5, had.end(), out.begin() + 5);
+        out[6] = std::max(had[6], is[6]);
+        return out;
+    }
+    constexpr std::uint8_t kNoItem = 0x29;
+    out[7] = had[7];
+    for (std::size_t i = 8; i < 16; ++i) out[i] = i < 8u + is[6] ? had[i] : kNoItem;
     return out;
+}
+
+// The same for everybody on the shelf, once it is read
+void remake_shelf() {
+    for (Kept &p : g.people) {
+        const Xl is = remade(p.xl);
+        if (!p.known || is == p.xl) continue;
+        p.gained = carried(p.xl, is, p.gained), p.xtreme = carried(p.xl, is, p.xtreme), p.xl = is;
+    }
 }
 
 void made_in_xl(Person &p, const Xl &x) { p.known = 1, p.apart = 0, p.xl = x, p.emp = from_xl(x); }
@@ -345,6 +376,25 @@ void look_again_xl() {
     set_files(kInXl, found(files_in(kInXl), now, is_in_xl));
 }
 
+void put_record(std::uint32_t i, const Xl &x) {  // the table of all officers has the four too
+    if (const std::uint32_t records = ld32(kRecords), count = ld32(kRecordCount); records && count > 8 && count < 0x400)
+        for (std::uint32_t k = 0; k < kRecord; ++k) st8(records + (count - 8 + i) * kRecord + k, x[0x18 + k]);
+}
+
+// The four from a save of 1.10 or before
+void remake_places() {
+    for (std::uint32_t i = 0; i < kPlaces; ++i) {
+        const Xl was = from<Xl>(kSlots + i * kSlot), is = remade(was);
+        if (is == was) continue;
+        for (const std::uint32_t table : {kGained, kXtremeGained}) {
+            const std::uint32_t at = table + (kFirstNumber + i) * kGain;
+            put(at, carried(was, is, from<Gained>(at)));
+        }
+        put(kSlots + i * kSlot, is), put_record(i, is);
+        std::fprintf(stderr, "[edited] officer %u has the values of his weapon now: %.8s\n", i + 1, reinterpret_cast<const char *>(is.data() + 0x34));
+    }
+}
+
 // He takes his place there. Like the game when its editor saves (0x2001F0) and when it takes a save (0x13AB70). `other`: somebody else was there
 void enter_xl(Cpu &c, std::uint32_t i, bool other) {
     const Kept &p = g.people[file_in(kInXl, i)];
@@ -358,8 +408,7 @@ void enter_xl(Cpu &c, std::uint32_t i, bool other) {
         const Gained &his = table == kGained ? p.gained : p.xtreme;
         put(at, other && used(p.xl) && his[0] ? his : carried(again ? was : Xl{}, x, from<Gained>(at)));
     }
-    if (const std::uint32_t records = ld32(kRecords), count = ld32(kRecordCount); records && count > 8 && count < 0x400)
-        for (std::uint32_t k = 0; k < kRecord; ++k) st8(records + (count - 8 + i) * kRecord + k, x[0x18 + k]);
+    put_record(i, x);
     Guest w(c);
     w.arg(0, 0x160 + i), w.call(kPaintName);  // the picture of the name
 }
@@ -486,7 +535,9 @@ void forget() { g_seen_any = false, g_state_loaded = true; }  // (also when a pr
 
 // 0x1F5140: the main menu begins
 void main_menu(Cpu &c) {
-    if (complete_edition() && has_empires()) xl_now(c);
+    if (!complete_edition()) return;
+    remake_places();
+    if (has_empires()) xl_now(c);
 }
 
 // 0x629EF4 in the editor's overlay: an entry of the first menu was chosen and has glowed, the page would be left now. For OFFICER EDIT it stays as it is,

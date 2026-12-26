@@ -108,7 +108,7 @@ static_assert(sizeof(Uniform) % 16 == 0);
 constexpr int kMaps = 3;
 constexpr std::uint32_t kWelds = 1048576;  // E_WELDS
 constexpr std::uint32_t kField = 512;       // E_FIELD_SIZE, the map of the grass
-constexpr std::uint32_t kWeldWords = kWelds * 4 + 262144 / 32 + kField * kField * 3;  // behind the places: E_GRASS_BITS, E_FIELD
+constexpr std::uint32_t kWeldWords = kWelds * 4 + 262144 / 32 + kField * kField * 3 + kWelds;  // behind the places: E_GRASS_BITS, E_FIELD, E_WELD_ALL
 constexpr std::size_t kMostJobs = 8;      // in one submit
 constexpr std::uint32_t kMostBatches = 65536;
 
@@ -151,8 +151,8 @@ struct Texture {
     }
 };
 constexpr int kGlows = 6;
-Texture g_surface, g_distance, g_colour, g_field, g_ambient[2], g_air[2], g_glow[kGlows], g_raised[kGlows], g_maps, g_land[2], g_lens[2], g_seen[2], g_before;
-WGPUTextureView g_map_views[kMaps] = {};
+Texture g_surface, g_distance, g_blocks, g_colour, g_field, g_ambient[2], g_air[2], g_glow[kGlows], g_raised[kGlows], g_maps, g_land[2], g_lens[2], g_seen[2], g_before;
+WGPUTextureView g_map_views[kMaps] = {}, g_land_views[2][kMaps] = {};
 
 // What the land's maps hold: where they lay in the last picture. Two of them, for the halves of two players
 struct Kept {
@@ -161,7 +161,11 @@ struct Kept {
     double person = 0;
     std::uint32_t size = 0;
     std::uint64_t frame = 0;
+    unsigned turn = 0;
+    enum Does : std::uint8_t { kRests, kGetsLand, kMoves } does[kMaps] = {};  // in this picture
+    V3 look[kMaps];                                                           // where the camera looked when the land was drawn into it last
 } g_kept[2];
+Kept::Does g_does[kMostJobs][kMaps] = {};  // the same for the jobs of a submit
 int half_of(const Job &j) { return j.y0 > 0 ? 1 : 0; }
 
 WGPUStringView text(const char *s) { return {s, std::strlen(s)}; }
@@ -315,9 +319,25 @@ void fill(Uniform &u, const Job &j, std::uint32_t serial) {
     const std::uint64_t now = frame_count();
     const V3 turned = kept.sun - sun;
     const bool anew = kept.size != size || kept.person != person || dot(turned, turned) > 1e-8 || now > kept.frame + 90 || now < kept.frame;
+    // To move a map every dot of it is read and written, nine million at the largest size, and that was most of what the shadows cost. But only the camera moves, and they are a little wider than they
+    // are used: one of them moves in every picture, the near one in every second. The others stay where they are, and have
+    // the land already, unless the camera turned and new land came into the picture. The people are drawn into all of them.
+    static const bool all_move = os::env("PS2_MAPS_MOVE") == "1";  // tests: as up to 1.10
+    const bool light = j.what == Job::kLight;
+    if (light) ++kept.turn;
     for (int i = 0; i < kMaps; ++i) {
         const double r = reach[i] * person * 1.03, texel = 2 * r / size;  // a little wider than it is used, for the soft looks at its edge
-        const auto x = static_cast<long long>(std::floor(dot(e.at, side) / texel)), y = static_cast<long long>(std::floor(dot(e.at, over) / texel)), z = static_cast<long long>(std::floor(dot(e.at, sun) / person));
+        auto x = static_cast<long long>(std::floor(dot(e.at, side) / texel)), y = static_cast<long long>(std::floor(dot(e.at, over) / texel)), z = static_cast<long long>(std::floor(dot(e.at, sun) / person));
+        const long long room = size / 90;  // of the 3 in 100 they are wider, half on each side
+        const bool due = i ? (kept.turn & 3u) == (i == 1 ? 1u : 3u) : !(kept.turn & 1u);
+        const bool moves = light && (all_move || due || anew || std::llabs(x - kept.x[i]) > room || std::llabs(y - kept.y[i]) > room || std::llabs(z - kept.top[i]) > 3);
+        if (light) {
+            const V3 look = unit({m[0][3], m[1][3], m[2][3]});
+            const bool land = moves || dot(look, kept.look[i]) < 0.9976;  // 4 degrees
+            kept.does[i] = moves ? Kept::kMoves : land ? Kept::kGetsLand : Kept::kRests;
+            if (land) kept.look[i] = look;
+        }
+        if (!moves && !anew) x = kept.x[i], y = kept.y[i], z = kept.top[i];
         const double cx = static_cast<double>(x) * texel, cy = static_cast<double>(y) * texel, top = (static_cast<double>(z) + reach[kMaps - 1] + 120) * person;
         const bool far_off = std::llabs(x - kept.x[i]) >= size || std::llabs(y - kept.y[i]) >= size || std::llabs(z - kept.top[i]) > 100;
         put(u.map_area[i], cx, cy, r, top);
@@ -344,7 +364,10 @@ void fill(Uniform &u, const Job &j, std::uint32_t serial) {
     u.light[2] = s.bounce ? 1.0f : 0.0f;
     static constexpr double kRelief[4][3] = {{0, 0, 0}, {0.0012, 0.006, 0.8}, {0.0022, 0.012, 1.4}, {0.0036, 0.020, 2.0}};  // heights, in parts of a person: of people, of land; and the small shades
     for (int i = 0; i < 3; ++i) u.relief[i] = static_cast<float>(kRelief[std::clamp(s.relief, 0, 3)][i]);
-    put(u.light_more, 1.0 + (s.shadows ? 0.07 : 0.0) + 0.035 * std::clamp(s.ambient, 0, 3), 0, 0, 0);
+    // every second picture is taken half a line lower: by so many rows the patterns go up with it (e_row)
+    static const bool stay = os::env("PS2_PATTERN_STAY") == "1";  // tests: patterns that stay on the screen, as up to 1.10
+    const double lower = stay ? 0 : std::floor((j.offset_y - std::floor(j.offset_y)) * scale + 0.5);
+    put(u.light_more, 1.0 + (s.shadows ? 0.07 : 0.0) + 0.035 * std::clamp(s.ambient, 0, 3), 0, 0, lower);
     static constexpr double kGlow[4][3] = {{0, 0.7, 0}, {0.35, 0.70, 0.85}, {0.65, 0.66, 1.0}, {1.0, 0.62, 1.1}};
     for (int i = 0; i < 3; ++i) u.glow[i] = static_cast<float>(kGlow[std::clamp(s.glow, 0, 3)][i]);
     u.glow[3] = s.rays ? 0.30f : 0.0f;
@@ -382,7 +405,35 @@ WGPUBindGroup group(WGPUBindGroupLayout layout, std::initializer_list<Bind> list
     return g;
 }
 
-void run(WGPUComputePassEncoder pass, Step step, std::initializer_list<Bind> zero, std::initializer_list<Bind> one, std::uint32_t x, std::uint32_t y) {
+// PS2_GPU_PROFILE: the card's time of every step. Each gets a pass of its own then; without it this does nothing
+struct Times {
+    static constexpr std::uint32_t kMost = 96;
+    WGPUQuerySet set = nullptr;
+    WGPUBuffer resolve = nullptr, read = nullptr;
+    WGPUCommandEncoder enc = nullptr;  // null: nobody measures
+    std::uint32_t n = 0;
+    const char *what[kMost] = {};
+    WGPUPassTimestampWrites writes = WGPU_PASS_TIMESTAMP_WRITES_INIT;
+    const WGPUPassTimestampWrites *next(const char *name) {
+        if (!enc || n >= kMost) return nullptr;
+        writes.querySet = set, writes.beginningOfPassWriteIndex = n * 2, writes.endOfPassWriteIndex = n * 2 + 1;
+        what[n++] = name;
+        return &writes;
+    }
+} g_times;
+constexpr const char *kStepNames[kSteps] = {"weld_clear", "weld_add", "grass", "field_blur", "surfaces", "occlusion", "occlusion_blur", "air", "air_blur", "lighting", "read", "glow_first", "glow_down", "glow_up",
+                                            "finishing", "distances", "keep", "lens_first", "lens_blur", "lens_fill", "lens_mix", "veil_first", "veil_blur", "veil_fill", "veil_mix"};
+
+void run(WGPUComputePassEncoder &pass, Step step, std::initializer_list<Bind> zero, std::initializer_list<Bind> one, std::uint32_t x, std::uint32_t y) {
+    const auto renew = [&](const WGPUPassTimestampWrites *w) {
+        wgpuComputePassEncoderEnd(pass);
+        wgpuComputePassEncoderRelease(pass);
+        WGPUComputePassDescriptor cd = WGPU_COMPUTE_PASS_DESCRIPTOR_INIT;
+        cd.timestampWrites = w;
+        pass = wgpuCommandEncoderBeginComputePass(g_times.enc, &cd);
+    };
+    const WGPUPassTimestampWrites *timed = g_times.next(kStepNames[step]);
+    if (timed) renew(timed);
     wgpuComputePassEncoderSetPipeline(pass, g_steps[step]);
     if (zero.size()) {
         WGPUBindGroup g = group(wgpuComputePipelineGetBindGroupLayout(g_steps[step], 0), zero);
@@ -395,6 +446,7 @@ void run(WGPUComputePassEncoder pass, Step step, std::initializer_list<Bind> zer
         wgpuBindGroupRelease(g);
     }
     wgpuComputePassEncoderDispatchWorkgroups(pass, x, y, 1);
+    if (timed) renew(nullptr);
 }
 
 void linear(std::uint32_t items, std::uint32_t &x, std::uint32_t &y) {
@@ -403,7 +455,7 @@ void linear(std::uint32_t items, std::uint32_t &x, std::uint32_t &y) {
 }
 
 // What lies far behind the fight gets soft: the picture as it is now, with its light, before anything is drawn over it
-void encode_lens(WGPUComputePassEncoder pass, const Job &j, WGPUBuffer uniform, std::uint32_t aw, std::uint32_t ah) {
+void encode_lens(WGPUComputePassEncoder &pass, const Job &j, WGPUBuffer uniform, std::uint32_t aw, std::uint32_t ah) {
     constexpr WGPUTextureUsage both = WGPUTextureUsage_StorageBinding | WGPUTextureUsage_TextureBinding;
     for (Texture &t : g_lens) t.need((g_colour.w + 1) / 2, g_colour.h, WGPUTextureFormat_RGBA16Float, both);
     const std::uint32_t x = (aw / 2 + 8) / 8, y = (ah + 7) / 8;
@@ -417,13 +469,22 @@ void encode_lens(WGPUComputePassEncoder pass, const Job &j, WGPUBuffer uniform, 
 }
 
 // And what the game drew over it since then, each by its own distance (veil: from card_encode)
-void encode_veil(WGPUComputePassEncoder pass, WGPUTextureView veil, WGPUBuffer uniform, std::uint32_t aw, std::uint32_t ah) {
+void encode_veil(WGPUComputePassEncoder &pass, WGPUTextureView veil, WGPUBuffer uniform, std::uint32_t aw, std::uint32_t ah) {
     const std::uint32_t x = (aw / 2 + 8) / 8, y = (ah + 7) / 8;
     run(pass, kRead, {{0, g_c.vram}, {1, g_c.tables}}, {{0, uniform}, {3, nullptr, g_colour.view}}, (aw + 7) / 8, y);
     run(pass, kVeilFirst, {}, {{0, uniform}, {5, nullptr, g_distance.view}, {6, nullptr, g_colour.view}, {14, nullptr, g_lens[0].view}, {20, nullptr, g_before.view}, {21, nullptr, veil}}, x, y);
     run(pass, kVeilBlur, {}, {{0, uniform}, {14, nullptr, g_lens[1].view}, {15, nullptr, g_lens[0].view}}, x, y);
     run(pass, kVeilFill, {}, {{0, uniform}, {14, nullptr, g_lens[0].view}, {15, nullptr, g_lens[1].view}}, x, y);
     run(pass, kVeilMix, {{0, g_c.vram}, {1, g_c.tables}}, {{0, uniform}, {5, nullptr, g_distance.view}, {6, nullptr, g_colour.view}, {10, nullptr, nullptr, g_smooth}, {15, nullptr, g_lens[0].view}, {20, nullptr, g_before.view}, {21, nullptr, veil}}, (aw + 7) / 8, y);
+}
+
+constexpr WGPUTextureUsage kMapUsage = WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopySrc | WGPUTextureUsage_CopyDst;
+void layers_of(const Texture &t, WGPUTextureView (&views)[kMaps]) {
+    for (std::uint32_t i = 0; i < kMaps; ++i) {
+        WGPUTextureViewDescriptor v = WGPU_TEXTURE_VIEW_DESCRIPTOR_INIT;
+        v.format = WGPUTextureFormat_Depth32Float, v.dimension = WGPUTextureViewDimension_2D, v.baseArrayLayer = i, v.arrayLayerCount = 1, v.mipLevelCount = 1;
+        views[i] = wgpuTextureCreateView(t.texture, &v);
+    }
 }
 
 void encode_light(WGPUCommandEncoder enc, WGPUBuffer data, const Job &j, std::size_t which) {
@@ -444,6 +505,7 @@ void encode_light(WGPUCommandEncoder enc, WGPUBuffer data, const Job &j, std::si
         return;
     }
     g_surface.need(full_w, full_h, WGPUTextureFormat_RGBA16Float, both);
+    g_blocks.need(full_w, full_h, WGPUTextureFormat_R32Float, both);
     g_field.need(kField, kField, WGPUTextureFormat_RGBA16Float, both);
     for (Texture &t : g_ambient) t.need((full_w + 1) / 2, full_h, WGPUTextureFormat_RGBA16Float, both);
     for (Texture &t : g_air) t.need((full_w + 3) / 4, (full_h + 1) / 2, WGPUTextureFormat_RGBA16Float, both);
@@ -451,12 +513,8 @@ void encode_light(WGPUCommandEncoder enc, WGPUBuffer data, const Job &j, std::si
     if (!g_maps.texture || g_maps.w != maps) {
         for (WGPUTextureView &v : g_map_views)
             if (v) wgpuTextureViewRelease(v), v = nullptr;
-        g_maps.need(maps, maps, WGPUTextureFormat_Depth32Float, WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopySrc, kMaps);
-        for (std::uint32_t i = 0; i < kMaps; ++i) {
-            WGPUTextureViewDescriptor v = WGPU_TEXTURE_VIEW_DESCRIPTOR_INIT;
-            v.format = WGPUTextureFormat_Depth32Float, v.dimension = WGPUTextureViewDimension_2D, v.baseArrayLayer = i, v.arrayLayerCount = 1, v.mipLevelCount = 1;
-            g_map_views[i] = wgpuTextureCreateView(g_maps.texture, &v);
-        }
+        g_maps.need(maps, maps, WGPUTextureFormat_Depth32Float, kMapUsage, kMaps);
+        layers_of(g_maps, g_map_views);
     }
     std::uint32_t gx = 0, gy = 0;
     WGPUComputePassEncoder pass = wgpuCommandEncoderBeginComputePass(enc, &cd);
@@ -467,26 +525,35 @@ void encode_light(WGPUCommandEncoder enc, WGPUBuffer data, const Job &j, std::si
     run(pass, kGrass, {{3, data}, {7, g_c.decoded}, {9, g_weld}, {10, g_setups}}, {{0, uniform}}, gx, gy);
     run(pass, kFieldBlur, {{9, g_weld}}, {{19, nullptr, g_field.view}}, kField / 8, kField / 8);
     run(pass, kSurfaces, {{0, g_c.vram}, {1, g_c.tables}, {3, data}, {8, g_marks}, {9, g_weld}},
-        {{0, uniform}, {1, nullptr, g_surface.view}, {2, nullptr, g_distance.view}, {3, nullptr, g_colour.view}}, (aw + 7) / 8, (ah + 7) / 8);
+        {{0, uniform}, {1, nullptr, g_surface.view}, {2, nullptr, g_distance.view}, {3, nullptr, g_colour.view}, {22, nullptr, g_blocks.view}}, (aw + 7) / 8, (ah + 7) / 8);
     wgpuComputePassEncoderEnd(pass);
     wgpuComputePassEncoderRelease(pass);
 
     if (j.settings.shadows || j.settings.rays) {
         Texture &land = g_land[half_of(j)];
-        land.need(maps, maps, WGPUTextureFormat_Depth32Float, WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopyDst, kMaps);
+        if (!land.texture || land.w != maps) {
+            WGPUTextureView(&views)[kMaps] = g_land_views[half_of(j)];
+            for (WGPUTextureView &v : views)
+                if (v) wgpuTextureViewRelease(v), v = nullptr;
+            land.need(maps, maps, WGPUTextureFormat_Depth32Float, kMapUsage, kMaps);
+            layers_of(land, views);
+        }
         WGPUBindGroup zero = group(wgpuRenderPipelineGetBindGroupLayout(g_shadow, 0), {{3, data}, {7, g_c.decoded}, {10, g_setups}, {11, g_weld}});
         WGPUBindGroup one = group(wgpuRenderPipelineGetBindGroupLayout(g_shadow, 1), {{0, uniform}});
         WGPUBindGroup moving = group(wgpuRenderPipelineGetBindGroupLayout(g_moving, 1), {{0, uniform}, {5, nullptr, g_distance.view}, {17, nullptr, land.view}});
         const std::uint32_t land_shapes = std::min(j.land, j.shapes);
         for (std::uint32_t i = 0; i < kMaps; ++i) {
+            const Kept::Does does = g_does[which][i];
+            const bool moves = does == Kept::kMoves;
             const auto draw = [&](bool people) {
                 WGPURenderPassDepthStencilAttachment depth = WGPU_RENDER_PASS_DEPTH_STENCIL_ATTACHMENT_INIT;
-                depth.view = g_map_views[i];
-                depth.depthLoadOp = people ? WGPULoadOp_Load : WGPULoadOp_Clear, depth.depthStoreOp = WGPUStoreOp_Store, depth.depthClearValue = 1.0f;
+                depth.view = people || moves ? g_map_views[i] : g_land_views[half_of(j)][i];  // a map that stays gets the land where it is kept, and the picture's own is a copy of it
+                depth.depthLoadOp = people || !moves ? WGPULoadOp_Load : WGPULoadOp_Clear, depth.depthStoreOp = WGPUStoreOp_Store, depth.depthClearValue = 1.0f;
                 WGPURenderPassDescriptor rd = WGPU_RENDER_PASS_DESCRIPTOR_INIT;
                 rd.depthStencilAttachment = &depth;
+                rd.timestampWrites = g_times.next(people ? (i == 0 ? "map_near_people" : i == 1 ? "map_middle_people" : "map_far_people") : moves ? (i == 0 ? "map_near_moves" : i == 1 ? "map_middle_moves" : "map_far_moves") : i == 0 ? "map_near_stays" : i == 1 ? "map_middle_stays" : "map_far_stays");
                 WGPURenderPassEncoder rp = wgpuCommandEncoderBeginRenderPass(enc, &rd);
-                if (!people) {
+                if (!people && moves) {
                     wgpuRenderPassEncoderSetPipeline(rp, g_moving);
                     wgpuRenderPassEncoderSetBindGroup(rp, 1, moving, 0, nullptr);
                     wgpuRenderPassEncoderDraw(rp, 3, 1, 0, i);
@@ -499,10 +566,10 @@ void encode_light(WGPUCommandEncoder enc, WGPUBuffer data, const Job &j, std::si
                 wgpuRenderPassEncoderEnd(rp);
                 wgpuRenderPassEncoderRelease(rp);
             };
-            draw(false);
+            if (does != Kept::kRests) draw(false);
             WGPUTexelCopyTextureInfo from = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT, to = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
-            from.texture = g_maps.texture, from.origin.z = i, from.aspect = WGPUTextureAspect_All;
-            to.texture = land.texture, to.origin.z = i, to.aspect = WGPUTextureAspect_All;
+            from.texture = moves ? g_maps.texture : land.texture, from.origin.z = i, from.aspect = WGPUTextureAspect_All;
+            to.texture = moves ? land.texture : g_maps.texture, to.origin.z = i, to.aspect = WGPUTextureAspect_All;
             const WGPUExtent3D all{maps, maps, 1};
             wgpuCommandEncoderCopyTextureToTexture(enc, &from, &to, &all);
             draw(true);
@@ -514,7 +581,7 @@ void encode_light(WGPUCommandEncoder enc, WGPUBuffer data, const Job &j, std::si
 
     pass = wgpuCommandEncoderBeginComputePass(enc, &cd);
     if (j.settings.ambient || j.settings.bounce) {
-        run(pass, kOcclusion, {}, {{0, uniform}, {4, nullptr, g_surface.view}, {5, nullptr, g_distance.view}, {6, nullptr, g_colour.view}, {12, nullptr, g_ambient[0].view}}, (aw / 2 + 7) / 8, (ah + 7) / 8);
+        run(pass, kOcclusion, {}, {{0, uniform}, {4, nullptr, g_surface.view}, {5, nullptr, g_distance.view}, {6, nullptr, g_colour.view}, {12, nullptr, g_ambient[0].view}, {23, nullptr, g_blocks.view}}, (aw / 2 + 7) / 8, (ah + 7) / 8);
         run(pass, kOcclusionBlur, {}, {{0, uniform}, {4, nullptr, g_surface.view}, {5, nullptr, g_distance.view}, {7, nullptr, g_ambient[0].view}, {12, nullptr, g_ambient[1].view}}, (aw / 2 + 7) / 8, (ah + 7) / 8);
     }
     if (j.settings.rays) {
@@ -617,7 +684,7 @@ void stop() {
         if (u) wgpuBufferRelease(u), u = nullptr;
     if (g_compare) wgpuSamplerRelease(g_compare), g_compare = nullptr;
     if (g_smooth) wgpuSamplerRelease(g_smooth), g_smooth = nullptr;
-    for (Texture *t : {&g_surface, &g_distance, &g_colour, &g_ambient[0], &g_ambient[1], &g_air[0], &g_air[1], &g_lens[0], &g_lens[1], &g_seen[0], &g_seen[1], &g_before}) t->w = 0;  // made anew when they are needed
+    for (Texture *t : {&g_surface, &g_distance, &g_blocks, &g_colour, &g_ambient[0], &g_ambient[1], &g_air[0], &g_air[1], &g_lens[0], &g_lens[1], &g_seen[0], &g_seen[1], &g_before}) t->w = 0;  // made anew when they are needed
     ps2::enhance::g_working.store(false);
     g_state.store(0);
 }
@@ -638,10 +705,36 @@ void prepare(const std::vector<Job> &jobs, const std::vector<std::uint32_t> &set
         if (jobs[i].what == Job::kClear) continue;  // done already, or not yet
         Uniform u;
         fill(u, jobs[i], serial);
+        std::copy_n(g_kept[half_of(jobs[i])].does, kMaps, g_does[i]);
         wgpuQueueWriteBuffer(g_c.queue, g_uniforms[i], 0, &u, sizeof u);
     }
     if (!setups.empty()) wgpuQueueWriteBuffer(g_c.queue, g_setups, 0, setups.data(), std::min<std::size_t>(setups.size(), kMostBatches) * 4);
 }
+
+void times_begin(WGPUCommandEncoder enc) {
+    Times &t = g_times;
+    if (!t.set && g_state.load() == 2) {
+        WGPUQuerySetDescriptor qd = WGPU_QUERY_SET_DESCRIPTOR_INIT;
+        qd.type = WGPUQueryType_Timestamp, qd.count = Times::kMost * 2;
+        t.set = wgpuDeviceCreateQuerySet(g_c.device, &qd);
+        t.resolve = buffer(Times::kMost * 16, WGPUBufferUsage_QueryResolve | WGPUBufferUsage_CopySrc);
+        t.read = buffer(Times::kMost * 16, WGPUBufferUsage_MapRead | WGPUBufferUsage_CopyDst);
+    }
+    t.n = 0, t.enc = t.set ? enc : nullptr;
+}
+
+WGPUBuffer times_end(std::uint32_t &count) {
+    Times &t = g_times;
+    count = t.enc ? t.n : 0;
+    if (count) {
+        wgpuCommandEncoderResolveQuerySet(t.enc, t.set, 0, count * 2, t.resolve, 0);
+        wgpuCommandEncoderCopyBufferToBuffer(t.enc, t.resolve, 0, t.read, 0, count * 16);
+    }
+    t.enc = nullptr;
+    return t.read;
+}
+
+const char *times_name(std::uint32_t i) { return g_times.what[i]; }
 
 void encode(WGPUCommandEncoder enc, WGPUBuffer data, const std::vector<Job> &jobs, std::size_t which, WGPUTextureView veil) {
     if (which >= jobs.size() || which >= kMostJobs || g_state.load() != 2) return;

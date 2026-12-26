@@ -3,7 +3,8 @@
 // OFFICER EDIT of Xtreme Legends (overlay OVL_EDT.BIN) goes through SELECT FILE, ENTER NAME, SELECT GENDER, CREATE MODEL, SELECT MOTION and CONFIRM. In
 // place of SELECT GENDER comes one page with all of it, and CREATE MODEL, SELECT MOTION and CHANGE are left out: the six figures, the man and the woman the
 // game had itself, six colours, four
-// parts, six voices, the moves of all 42 characters and of Fu Xi and Nu Wa, the types and the skills of Empires. The background, the title, the 3D figure, turning it, the
+// parts, the voices, the moves of all 42 characters and of Fu Xi and Nu Wa. Not the types and skills of Empires: here the weapon says what somebody begins with and
+// how fast he is, and swords and shields make him better (up to 1.10 they were here too). The background, the title, the 3D figure, turning it, the
 // question before it is saved and the saving are the game's. An officer who is there already opens that page too; the game itself could only delete him.
 //
 // The editor has its two figures, and the moves and weapons of some characters, in memory from the beginning. Another figure, other moves or another
@@ -63,7 +64,8 @@ constexpr std::uint32_t value_at(std::uint32_t v) { return kPage + 8 + v * 4; }
 std::uint32_t value(std::uint32_t v) { return ld32(value_at(v)); }
 void put(std::uint32_t v, std::uint32_t to) { st32(value_at(v), to); }
 
-enum Row : std::uint32_t { row_name, row_model, row_colour, row_head, row_chest, row_limbs, row_hip, row_voice, row_motion, row_type, row_skill, row_finished, kRows };
+enum Row : std::uint32_t { row_name, row_model, row_colour, row_head, row_chest, row_limbs, row_hip, row_voice, row_motion, row_finished, kRows };
+constexpr std::uint32_t kFinishedLabel = 11;  // in editor.bin the words TYPE and SKILL stand between MOTION and FINISHED
 
 const char *const kFigures[] = {"Hero", "Warrior", "Strategist", "Princess", "Amazon", "Girl", "Male", "Female"};
 constexpr std::uint32_t kFigureCount = 8;
@@ -72,8 +74,6 @@ std::uint32_t voice_with(std::uint32_t figure) { return figure < 6 ? figure : fi
 // the six of Empires' editor, and the six of all the officers without a face of their own (44 to 49)
 const char *const kVoices[] = {"Fiery", "Savage", "Calm", "Active", "Mild", "Innocent", "Officer 1", "Officer 2", "Officer 3", "Officer 4", "Officer 5", "Officer 6"};
 constexpr std::uint32_t kVoiceCount = 12;
-const char *const kTypes[] = {"Normal", "Berserker", "Defender", "Advisor", "Warrior", "Crusader", "Average"};
-const char *const kSkills[] = {"Charge", "Shield", "Taunt", "Ambush", "Negotiate", "Support", "Rally", "Encourage", "Hawkeye"};
 const char *const kColours[] = {"Blue", "Red", "Green", "Purple", "White", "Yellow"};
 // The characters in the order of Empires' list: Wei, Wu, Shu, the others
 // Whose moves can be chosen: the 42 characters as they stand in the character select, and two only edited officers have, the weapons of
@@ -263,8 +263,6 @@ std::string shown_value(std::uint32_t row) {
     case row_head: case row_chest: case row_limbs: case row_hip: return "Style " + std::to_string(value(kPart + row - row_head) + 1);
     case row_voice: return kVoices[std::min(value(kVoice), kVoiceCount - 1)];
     case row_motion: return name_of(value(kMoves));
-    case row_type: return kTypes[std::min(value(kType), 6u)];
-    case row_skill: return kSkills[std::min(value(kSkill), 8u)];
     default: return "";
     }
 }
@@ -311,13 +309,6 @@ void arrow(Packet &p, int x, int y, int way, std::uint32_t alpha) {
     for (int i = 0; i < 5; ++i) field(p, {x + way * i * 2, y - (4 - i), 2, 2 * (4 - i) + 1}, 0x20C8E8, alpha, kFront);
 }
 
-constexpr int kBar = 86;
-void bar(Packet &p, const char *name, int x, int y, std::uint32_t amount, std::uint32_t most, std::uint32_t colour, std::uint32_t alpha) {
-    text(p, name, x, y - 9, 200, alpha, kFront, 0x707070);
-    field(p, {x + kBar, y, 56, 5}, 0x202020, alpha * 3 / 4, kFront - 1);
-    field(p, {x + kBar, y, static_cast<int>(std::min(amount, most) * 56 / most), 5}, colour, alpha, kFront);
-}
-
 void draw_page(const Cpu &c, std::uint32_t title, std::uint32_t alpha, bool choosing) {
     labels_ready(c);
     guest(c, 0x61D290, {0xD, 0x80});
@@ -329,9 +320,9 @@ void draw_page(const Cpu &c, std::uint32_t title, std::uint32_t alpha, bool choo
     Packet p(kPackets + (ld32(kBuffer) & 1) * kPacketSize);
     const std::uint64_t letters = ld64(kBlock + 0x110);
     const std::uint32_t chosen = choosing ? ld32(kRow) : kRows;
-    constexpr int kLeftEdge = 26, kMiddle = 218, kTop = 58, kStep = 24, kGap = 8;
+    constexpr int kLeftEdge = 26, kMiddle = 218, kTop = 58, kStep = 29, kGap = 8, kAbove = static_cast<int>(row_finished);
     if (choosing) sprite(p, ld64(kTitle + 0x110), {0, 0, 256, 48}, {0, 16, 256, 48}, alpha, kFront - 2);
-    for (int i = 0; i < 8; ++i) field(p, {0, kTop - 2, 292 + i * 5, 11 * kStep + 4}, 0, alpha / 14, kFront - 4);  // a shade, so that one can read on the fire
+    for (int i = 0; i < 8; ++i) field(p, {0, kTop - 2, 292 + i * 5, kAbove * kStep + 4}, 0, alpha / 14, kFront - 4);  // a shade, so that one can read on the fire
     for (std::uint32_t row = 0; row < kRows; ++row) {
         if (row == row_finished && !choosing) continue;
         const int y = kTop + static_cast<int>(row) * kStep + (row == row_finished ? kGap : 0);
@@ -340,19 +331,13 @@ void draw_page(const Cpu &c, std::uint32_t title, std::uint32_t alpha, bool choo
             for (int i = 0; i < 6; ++i)
                 field(p, row == row_finished ? Box{kLeftEdge - 6 + i * 4, y + 4 + i, 140 - i * 8, 20 - i * 2} : Box{kMiddle - 84 + i * 6, y + 4 + i, 168 - i * 12, 20 - i * 2}, 0xC05818, alpha / 5, kFront - 3);
         field(p, {kLeftEdge, y + 25, row == row_finished ? 128 : 276, 1}, 0x808080, alpha / 3, kFront - 3);
-        sprite(p, letters, {0, static_cast<int>(row) * 32, 128, 28}, {kLeftEdge, y, 128, 28}, alpha, kFront - 1, false, bright || !choosing ? 0x808080 : 0x686868);
+        sprite(p, letters, {0, static_cast<int>(row == row_finished ? kFinishedLabel : row) * 32, 128, 28}, {kLeftEdge, y, 128, 28}, alpha, kFront - 1, false, bright || !choosing ? 0x808080 : 0x686868);
         const std::string s = shown_value(row);
         if (s.empty()) continue;
         const int w = width(s);
         text(p, s, kMiddle - w / 2, y + 4, 300, alpha, kFront, bright || !choosing ? 0x808080 : 0x707070);
         if (bright && row != row_name) arrow(p, kMiddle - 78, y + 14, -1, alpha), arrow(p, kMiddle + 76, y + 14, 1, alpha);
     }
-    // what the type begins with, on the scale of the whole game
-    static constexpr std::uint8_t kBegins[7][4] = {{150, 150, 51, 49}, {135, 165, 58, 42}, {165, 135, 45, 55}, {150, 180, 47, 52}, {140, 140, 43, 44}, {180, 160, 60, 52}, {120, 150, 42, 44}};
-    const std::uint8_t *v = kBegins[std::min(value(kType), 6u)];
-    const int y = kTop + 11 * kStep + kGap + 40;
-    bar(p, "Life", kLeftEdge, y, v[0], 220, 0x707020, alpha), bar(p, "Attack", kLeftEdge + 158, y, v[2], 80, 0x204898, alpha);
-    bar(p, "Musou", kLeftEdge, y + 17, v[1], 220, 0x902068, alpha), bar(p, "Defense", kLeftEdge + 158, y + 17, v[3], 80, 0x287830, alpha);
     link(p.start, p.close());
 }
 
@@ -538,8 +523,6 @@ std::uint32_t page_input(Cpu &c) {
         step(kPart + row - row_head, 3), guest(c, 0x237310, {body, row - row_head, value(kPart + row - row_head)});
         break;
     case row_voice: step(kVoice, kVoiceCount), g_sample = kSamples[std::min(value(kVoice), kVoiceCount - 1)], g_sample_age = 0; break;
-    case row_type: step(kType, 7); break;
-    case row_skill: step(kSkill, 9); break;
     case row_motion: {
         const auto at = static_cast<std::uint32_t>(std::find(kOrder, kOrder + kMovesets, value(kMoves)) - kOrder);
         put(kMoves, kOrder[at >= kMovesets ? 0 : (at + (sides & kLeft ? kMovesets - 1 : 1)) % kMovesets]);

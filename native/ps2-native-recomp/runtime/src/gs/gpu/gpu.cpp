@@ -148,7 +148,7 @@ std::uint32_t g_vendor_id = 0;  // PCI vendor id of the chosen adapter (0x8086 I
 WGPUQuerySet g_queries = nullptr;
 WGPUBuffer g_query_resolve = nullptr, g_query_read = nullptr;
 bool g_query_pending = false, g_query_ready = false;
-std::uint64_t g_measured_ns = 0, g_measured = 0, g_total_passes = 0;
+std::uint64_t g_busy_ns = 0, g_measured_upto = 0, g_measuring = 0, g_total_passes = 0;  // each measured pass stands for those since the one before (the mean since the start gave pictures of -7 and 20 ms in a battle of 5)
 WGPUDevice g_device = nullptr;
 WGPUQueue g_queue = nullptr;
 WGPUBuffer g_vram = nullptr, g_tables = nullptr, g_params = nullptr, g_data = nullptr, g_clut = nullptr, g_scratch = nullptr, g_readback = nullptr, g_decoded = nullptr;
@@ -4780,6 +4780,7 @@ void profile_submit(WGPUTextureView present_view, const std::vector<enhance::Job
     wt::write(g_queue, g_params, 0, g_param_records.data(), g_param_records.size() * kParamStride);
     WGPUCommandEncoder enc = wgpuDeviceCreateCommandEncoder(g_device, nullptr);
     const std::uint32_t n = static_cast<std::uint32_t>(std::min<std::size_t>(g_commands.size(), kMax));
+    enhance::times_begin(enc);
     for (std::uint32_t i = 0; i < g_commands.size(); ++i) {
         const Command &c = g_commands[i];
         if (c.pipeline == kEnhance) {
@@ -4821,6 +4822,8 @@ void profile_submit(WGPUTextureView present_view, const std::vector<enhance::Job
         wgpuComputePassEncoderRelease(pass);
     }
     card_copy(enc);
+    std::uint32_t steps = 0;
+    const WGPUBuffer steps_read = enhance::times_end(steps);
     const std::uint32_t timed = n + (present_view && n < kMax ? 1u : 0u);
     if (timed > n) {
         WGPUPassTimestampWrites writes = WGPU_PASS_TIMESTAMP_WRITES_INIT;
@@ -4863,6 +4866,15 @@ void profile_submit(WGPUTextureView present_view, const std::vector<enhance::Job
                          static_cast<unsigned long long>(t[n * 2 + 1] > t[n * 2] ? t[n * 2 + 1] - t[n * 2] : 0), g_surface_width, g_surface_height, post::g_blit[0],
                          post::g_blit[1], post::g_blit[4], post::g_blit[7]);  // window size, picture size, blend of two fields, look
         wgpuBufferUnmap(g_profile_read);
+        if (steps) {
+            done = false;
+            wgpuBufferMapAsync(steps_read, WGPUMapMode_Read, 0, steps * 16, cb);
+            wait_until(done);
+            if (const auto *s = static_cast<const std::uint64_t *>(wgpuBufferGetConstMappedRange(steps_read, 0, steps * 16)))
+                for (std::uint32_t i = 0; i < steps; ++i)
+                    std::fprintf(g_profile_out, "%llu %u step:%s %llu 0 0\n", static_cast<unsigned long long>(frame_count()), i, enhance::times_name(i), static_cast<unsigned long long>(s[i * 2 + 1] > s[i * 2] ? s[i * 2 + 1] - s[i * 2] : 0));
+            wgpuBufferUnmap(steps_read);
+        }
     }
     if (present_view) blit_check();
     g_commands.clear();
@@ -5039,8 +5051,8 @@ void submit(WGPUTextureView present_view, int line) {
             std::uint64_t t[2];
             std::memcpy(t, mapped, sizeof t);
             if (t[1] > t[0]) {
-                g_measured_ns += t[1] - t[0];
-                ++g_measured;
+                g_busy_ns += (t[1] - t[0]) * (g_measuring - g_measured_upto);
+                g_measured_upto = g_measuring;
             }
         }
         wgpuBufferUnmap(g_query_read);
@@ -5072,6 +5084,7 @@ void submit(WGPUTextureView present_view, int line) {
     bool current_mip = false, current_strips = false, current_marks = false, current_filter = false;  // a batch kept per strip runs another program (g_raster_strips)
     ++g_submits;
     ++g_total_passes;
+    if (measure) g_measuring = g_total_passes;
     static const unsigned skip = [] {  // PS2_GPU_SKIP=raster,snapshot: leave these kinds of work out (the picture is wrong; only to see what they cost)
         unsigned mask = 0;
         const std::string list = os::env("PS2_GPU_SKIP");
@@ -8375,8 +8388,7 @@ bool present_again() {
 
 std::uint32_t vendor() { return g_vendor_id; }
 double busy_ms() {
-    if (!g_measured) return 0.0;
-    return static_cast<double>(g_measured_ns) / static_cast<double>(g_measured) * static_cast<double>(g_total_passes) / 1e6;
+    return static_cast<double>(g_busy_ns) / 1e6;
 }
 
 struct Copy {
