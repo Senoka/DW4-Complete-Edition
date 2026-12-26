@@ -176,7 +176,6 @@ std::uint32_t battle_starts(Cpu &) {
     set_sizes(second ? kSecondSizes : kFirstSizes);
     far_models::forget();
     playlog::battle_made();
-    officers::battle_begins();
     std::memset(g_ram + kWidePages, 0, kWideCount - kWidePages + 4); std::memset(g_ram + kWidePagesMore, 0, kWidePagesMoreSize);
     std::fprintf(stderr, "[battle] tables for %u drawn, %u people (frame %llu)\n", ld32(kSizes + 4), ld32(kSizes + offsetof(Sizes, people)), static_cast<unsigned long long>(frame_count()));
     if (second) std::memset(g_ram + kMemberBase + kSecondSizes.members_at, 0, kSecondSizes.nodes_at - kSecondSizes.members_at + kSecondSizes.people * 0x18);
@@ -290,6 +289,8 @@ void pilot_play(std::uint32_t e, std::uint32_t pad) {
     // the first squad of each side is its commander's
     std::uint32_t commander = here().squads + (side == 0 ? kFirstSquadOfSide1 * kSquadSize : 0u);
     if (g_running == Game::Empires && !ld8(commander + 0x50)) commander += kSquadSize;
+    static const char *whom = std::getenv("DW4_PILOT_WHOM");  // so many squads behind the commander's: another officer
+    if (whom) commander += static_cast<std::uint32_t>(std::strtoul(whom, nullptr, 10)) * kSquadSize;
     const bool hunt = p.hunt_after && p.control_frames > p.hunt_after && ld32(commander) && ld8(commander + 0x50) && ld8(commander + 0x4E) != side;
     if (hunt && p.tick % 120 == 0) {
         const float dx = ldf(commander + 0x10) - x, dz = ldf(commander + 0x14) - z;
@@ -382,7 +383,6 @@ std::uint32_t player_input(Cpu &c) {
     camera::input(c, c.r[16].w[0], ld32(c.r[17].w[0]) & 0x10, ld32(c.r[17].w[0]) & 0x10000, ld8(c.r[18].w[0] + 4));  // L1: bit 4 just now, bit 16 still
     if (c.r[16].w[0] != character(0)) return 0;
     ++g_updates;
-    if (g_running == Game::Xl) officers::battle_goes_on(c);
     if (const std::uint64_t gap = frame_count() - g_speed.last; gap <= 6) ++g_speed.moves, g_speed.refreshes += gap;
     g_speed.last = frame_count();
     if (!g_pilot.on) return 0;
@@ -495,7 +495,10 @@ void pilot_menus() {
         p.in_battle = false;
         p.ended = frame_count();
     }
-    if ((p.in_battle || p.ended) && idle % 60 == 30 && idle < 3600) g_options.frame_capture_frames.push_back(frame_count() + 1);  // events and results
+    if ((p.in_battle || p.ended) && idle % 60 == 30 && idle < 3600) {
+        std::vector<std::uint64_t> &wanted = g_options.frame_capture_frames;  // in order: they are looked up by halves
+        wanted.insert(std::upper_bound(wanted.begin(), wanted.end(), frame_count() + 1), frame_count() + 1);
+    }  // events and results
     if (p.ended && p.stop_after && p.battles >= p.stop_after && frame_count() > p.ended + 600) halt("the pilot's battles are over");
     if (!p.menus || frame_count() < p.menus_from) return;
     std::uint16_t buttons = 0;
@@ -770,6 +773,12 @@ constexpr Hook kHooks[] = {
     HOOK(0x130930, officers::painting_wanted),
     HOOK(0x635100, officers::versus_painting),
     HOOK(0x224880, officers::versus_name),
+    HOOK(0x21C594, officers::story_shown),
+    HOOK(0x21C5A0, officers::story_named),
+    HOOK(0x2DD958, officers::xtreme_ranked),
+    HOOK(0x138B20, officers::name_written),
+    HOOK(0x620050, officers::names_written),
+    HOOK(0x62CA34, officers::names_written),
     HOOK(0x2212E0, officers::rank_entered),
     HOOK(0x2213B0, officers::rank_asked),
     HOOK(0x632D04, officers::rankings_sheet),
@@ -793,16 +802,16 @@ constexpr Hook kHooks[] = {
     HOOK(0x130800, officers::file_wanted),
     HOOK(0x12E4B0, officers::file_freed),
     HOOK(0x19D0C0, officers::event_next),
-    HOOK(0x19D520, officers::speaks),
-    HOOK(0x1A2490, officers::line_next),
-    HOOK(0x1AC910, officers::line_text),
     HOOK(0x20D250, officers::duel_line),
     HOOK(0x1FD350, officers::own_line),
     HOOK(0x182BE0, officers::own_line_said),
     HOOK(0x19A7D0, officers::cry),
     HOOK(0x13C710, officers::begins_new),
     HOOK(0x13AB30, officers::from_card),
-    HOOK(0x13AA90, officers::from_card),
+    HOOK(0x13AA90, officers::from_last),
+    HOOK(0x149DE0, edited::story_goes_on),
+    HOOK(0x13B4A0, edited::middle_asked),
+    HOOK(0x13B450, edited::xtreme_asked),
     HOOK(0x13ABB0, officers::to_card),
     HOOK(0x623B50, officers::select_begins),
     HOOK(0x623A18, officers::lists_made),

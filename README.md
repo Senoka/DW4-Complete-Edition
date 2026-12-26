@@ -50,7 +50,7 @@ At first the game plays as it did on the PlayStation 2, apart from Unique Office
 - **Officer Edit:** the whole editor of Empires in Xtreme Legends' own: six models with portraits and the game's own two, twelve voices, the motions of all 42 characters and the two of Fu Xi and Nu Wa,
   room for 52 officers, and the same ones in every mode.
 - **Unique Officers:** over a hundred of the better known generic officers have weapons that suit them, and the most famous a look and portrait of their own.
-- **Additional Officers:** the generic officers of every kingdom are playable, with the moves and lines Empires has for them.
+- **Additional Officers:** the generic officers of every kingdom are playable, with the moves Empires has for them.
 - **Sound:** many more sounds at once, so big fights do not cut each other off.
 - **Turn lock:** off lets you turn your attacks the way Empires does.
 - **Camera:** turn it with the right stick, or bring it behind you with L1, in the middle of an attack too.

@@ -93,7 +93,7 @@ bool painted(std::uint32_t face, std::uint32_t file);  // the painting of the re
 void battle(ps2::Cpu &, bool wanted);  // a battle is about to put together which bodies it needs
 std::uint32_t parts_loaded(ps2::Cpu &), parts_placed(ps2::Cpu &), parts_freed(ps2::Cpu &), parts_drawn(ps2::Cpu &), model_asked(ps2::Cpu &), body_asked(ps2::Cpu &), face_sent(ps2::Cpu &), face_of_character(ps2::Cpu &), face_speaks(ps2::Cpu &);
 std::uint32_t face_sent_of(ps2::Cpu &), face_asked(ps2::Cpu &), bar_wanted(ps2::Cpu &), bar_loaded(ps2::Cpu &), scene(ps2::Cpu &), talker_loaded(ps2::Cpu &), talker_edited(ps2::Cpu &), painting_edited(ps2::Cpu &), body_asked_empires(ps2::Cpu &);  // Empires
-std::uint32_t face_of(std::uint32_t record), face_of_player(std::uint32_t portrait), face_block(std::uint32_t face);  // portraits of their own; 0: none
+std::uint32_t face_of(std::uint32_t record), face_of_player(std::uint32_t portrait), face_of_number(std::uint32_t number), face_block(std::uint32_t face);  // portraits of their own; 0: none
 }
 
 // More memory when the console's is full (dw4ce_memory.cpp)
@@ -115,13 +115,22 @@ constexpr std::uint32_t kPlaces = 4, kShelf = 52;  // officers a game has at a t
 bool on_shelf(std::uint32_t file);                 // somebody is in it
 std::string name_on_shelf(std::uint32_t file);
 std::uint32_t file_at(std::uint32_t place);        // which file is in this place now
-std::uint32_t turn_page(ps2::Cpu &, int way);      // of SELECT FILE; which page it is
+std::string name_in(std::uint32_t place);          // who stands there
+std::array<std::uint8_t, 64> person(std::uint32_t file);  // as Xtreme Legends has him
+std::uint32_t in_story(std::uint32_t story);       // who plays this one on the card: 0x80 and his file, or 0
+constexpr std::uint32_t kNobody = 0xFFFF;
+std::uint32_t officer_in_story(std::uint32_t story, std::uint32_t player);  // or the record of one of the game's own officers, or kNobody
+void turn_page(ps2::Cpu &, int way);               // of SELECT FILE
+void bring_back(ps2::Cpu &, std::uint32_t number, std::uint32_t note);  // who plays goes on: 0x80 and his file, or 0 when that is not known
+void middle_goes_on(ps2::Cpu &, std::uint32_t player, std::uint32_t number);
+std::uint32_t story_goes_on(ps2::Cpu &), middle_asked(ps2::Cpu &), xtreme_asked(ps2::Cpu &);
 std::uint32_t bring(ps2::Cpu &, std::uint32_t place, std::uint32_t file);  // into this place, or he is in another one already: that one
+void changed(std::uint32_t place, std::uint32_t from);  // somebody who was there has been made anew: he keeps what he has gained
 void write_made(std::uint32_t at, std::uint32_t slot, const Made &);  // the 64 bytes of an officer, his name in them already
 void starts(bool empires);      // this program begins, or goes on
 void forget();                  // a state was loaded
 void main_menu(ps2::Cpu &);     // of Xtreme Legends
-void taken_xl();                // Xtreme Legends takes a save, or goes back to the last one
+void taken_xl(std::uint32_t save);  // Xtreme Legends takes a save, or goes back to the last one
 void written_xl(ps2::Cpu &);    // it packs one
 std::uint32_t entry_chosen(ps2::Cpu &), taken_empires(ps2::Cpu &), written_empires(ps2::Cpu &), mode_begins(ps2::Cpu &), voice_unpacked(ps2::Cpu &), empires_files(ps2::Cpu &), voice_named(ps2::Cpu &);
 bool opens_editor(ps2::Cpu &);
@@ -287,24 +296,33 @@ void choose(std::uint32_t player, std::uint32_t record);  // 47 for the first pl
 std::uint32_t chosen_by(std::uint32_t player);
 std::uint32_t record_wanted(ps2::Cpu &), gained_wanted(ps2::Cpu &), edited_wanted(ps2::Cpu &), force_wanted(ps2::Cpu &), valid_battle(ps2::Cpu &), valid_mode(ps2::Cpu &),
     valid_1f80(ps2::Cpu &), valid_2493(ps2::Cpu &), valid_2cf3(ps2::Cpu &), valid_2eb5(ps2::Cpu &), valid_portrait(ps2::Cpu &), painting_wanted(ps2::Cpu &),
-    rank_entered(ps2::Cpu &), rank_asked(ps2::Cpu &), rankings_sheet(ps2::Cpu &), challenge_results(ps2::Cpu &), versus_painting(ps2::Cpu &), versus_name(ps2::Cpu &), painting_loaded(ps2::Cpu &), xtreme_new(ps2::Cpu &), xtreme_table(ps2::Cpu &), xtreme_of(ps2::Cpu &), xtreme_player(ps2::Cpu &), xtreme_start(ps2::Cpu &),
+    rank_entered(ps2::Cpu &), rank_asked(ps2::Cpu &), rankings_sheet(ps2::Cpu &), challenge_results(ps2::Cpu &), versus_painting(ps2::Cpu &), versus_name(ps2::Cpu &), story_shown(ps2::Cpu &), story_named(ps2::Cpu &), xtreme_ranked(ps2::Cpu &), name_written(ps2::Cpu &), names_written(ps2::Cpu &), painting_loaded(ps2::Cpu &), xtreme_new(ps2::Cpu &), xtreme_table(ps2::Cpu &), xtreme_of(ps2::Cpu &), xtreme_player(ps2::Cpu &), xtreme_start(ps2::Cpu &),
     valid_results(ps2::Cpu &), player_set(ps2::Cpu &), place_wanted(ps2::Cpu &), place_aside(ps2::Cpu &),
-    players_back(ps2::Cpu &), continue_first(ps2::Cpu &), continue_second(ps2::Cpu &), continue_shows(ps2::Cpu &), voice_head(ps2::Cpu &), voice_sound(ps2::Cpu &), duel_line(ps2::Cpu &), own_line(ps2::Cpu &), own_line_said(ps2::Cpu &), cry(ps2::Cpu &), begins_new(ps2::Cpu &), from_card(ps2::Cpu &), to_card(ps2::Cpu &);
+    players_back(ps2::Cpu &), continue_first(ps2::Cpu &), continue_second(ps2::Cpu &), continue_shows(ps2::Cpu &), voice_head(ps2::Cpu &), voice_sound(ps2::Cpu &), duel_line(ps2::Cpu &), own_line(ps2::Cpu &), own_line_said(ps2::Cpu &), cry(ps2::Cpu &), begins_new(ps2::Cpu &), from_card(ps2::Cpu &), from_last(ps2::Cpu &), to_card(ps2::Cpu &);
 // what they have from Empires: moves and voices (dw4ce_officer_moves.cpp)
 bool begins_with(std::uint32_t name, std::uint8_t (&values)[4]);  // life, Musou, attack and defence; false: Empires does not have him
 bool own_cries(std::uint32_t voice), cries_loaded(std::uint32_t voice);
-std::uint32_t cries_description(ps2::Cpu &, std::uint32_t voice), cries_sound(ps2::Cpu &, std::uint32_t voice), line_sound(ps2::Cpu &, std::uint32_t number);
-void battle_begins();
-void battle_goes_on(ps2::Cpu &);  // each time the game moves on, while a player is in control
-std::uint32_t moves_wanted(ps2::Cpu &), rank_of(ps2::Cpu &), file_wanted(ps2::Cpu &), file_freed(ps2::Cpu &), speaks(ps2::Cpu &), line_next(ps2::Cpu &), line_text(ps2::Cpu &), event_next(ps2::Cpu &);
+std::uint32_t cries_description(ps2::Cpu &, std::uint32_t voice), cries_sound(ps2::Cpu &, std::uint32_t voice);
+void line_said(std::uint32_t number);  // for the log
+std::uint32_t moves_wanted(ps2::Cpu &), rank_of(ps2::Cpu &), file_wanted(ps2::Cpu &), file_freed(ps2::Cpu &), event_next(ps2::Cpu &);
 // the pictures of them where the game has some of its 42 only (dw4ce_officer_painting.cpp, dw4ce_officer_names.cpp)
-constexpr std::uint32_t kRankPlaces = 50;                       // five rankings of ten
+constexpr std::uint32_t kRankPlaces = 50, kXtremePlaces = 10, kAllPlaces = kRankPlaces + kXtremePlaces;  // five rankings of ten, and behind them that of the Xtreme mode
 bool speaks_as_officer(std::uint32_t player);                 // one of them, or an edited officer with one of their voices
 bool officer(std::uint32_t number);                             // 47 or 48
 std::uint32_t record_of_player(std::uint32_t number), name_of(std::uint32_t record), portrait_of(std::uint32_t record);
-std::uint32_t xtreme_number(), xtreme_record();  // who plays the Xtreme mode: his number, and which officer if he is one
+std::uint32_t xtreme_number(), xtreme_record(), xtreme_file();  // who plays the Xtreme mode: his number, and which officer if he is one
 std::uint32_t rank_record(std::uint32_t place);                 // which officer is at this place
 void set_rank_record(std::uint32_t place, std::uint32_t record);
+constexpr std::uint32_t kMadeHere = 0x8000;                     // instead of a record: somebody of the editor, and then who he was
+struct RankMade {
+    std::string name;
+    std::uint32_t face = 0;
+    bool operator==(const RankMade &) const = default;
+};
+RankMade rank_made(std::uint32_t place);
+std::uint32_t xtreme_rank_face(std::uint32_t place);  // the portrait of who is there, if he is one of ours, or 0
+void set_rank_made(std::uint32_t place, const RankMade &);
+inline bool made(std::uint32_t number) { return number - 42 < 4; }  // the officers of the editor who are in use
 void draw_versus_name(std::uint32_t number, std::uint32_t pixels);
 void draw_eyes(std::uint32_t portrait, std::uint32_t strip, std::uint32_t palette);
 // the list of them on the character select screen (dw4ce_officer_list.cpp)

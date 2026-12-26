@@ -168,7 +168,8 @@ void fill(std::uint32_t wanted, std::uint32_t player, std::uint32_t character) {
         if (entry == ld32(kLast + wanted * 4)) st32(kRow, n);
         ++n;
     };
-    if (wanted == kOthers && !dw4ce::chosen().original) {
+    // the original has its four in the row of all the others, and in Musou mode (4) in that of every story
+    if ((wanted == kOthers || ld32(work() + kKind) == 4) && !dw4ce::chosen().original) {
         const std::uint32_t theirs = ld32(work() + kCharacters + other * 4) - 42;  // the other player's place
         if (character - 42 < edited::kPlaces) st32(kLast + wanted * 4, kEdited | edited::file_at(character - 42));
         for (std::uint32_t file = 0; file < edited::kShelf; ++file)

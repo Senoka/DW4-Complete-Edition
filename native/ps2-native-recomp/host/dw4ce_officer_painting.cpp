@@ -28,7 +28,7 @@ constexpr int kPaintingWide = 288, kPaintingHigh = 384, kLeft = (kPaintingWide -
 constexpr std::uint32_t kPixels = 0x40, kColours = kPixels + kPaintingWide * kPaintingHigh;  // in the file, a TIM2 with 256 colours
 constexpr float kSharp = 0.8f;
 
-std::uint32_t g_wanted = 0, g_archive = 0, g_stack = 0;  // between the two hooks, which are one call of the game's; it waits for the disc in between
+std::uint32_t g_wanted = 0, g_archive = 0, g_stack = 0, g_face = 0;  // between the two hooks, which are one call of the game's; it waits for the disc in between
 
 using Pixel = std::array<float, 4>;  // red, green and blue times alpha, and alpha (0 to 128)
 using Colour = std::array<std::uint8_t, 4>;
@@ -175,6 +175,7 @@ void paint(std::uint32_t portrait, std::uint32_t file) {
 
 // How far down the eyes are, in the portrait twice as large, from portrait 44 on
 constexpr int kEyes[kPortraits - kFirstPortrait] = {75, 73, 73, 72, 73, 78, 77, 71, 69, 75, 78, 72, 70, 84, 77, 74, 96};
+constexpr int kOwnEyes[8] = {67, 63, 66, 67, 66, 71, 63, 61};  // and in those of dw4ce_looks.cpp, by the figure, 54 of each
 
 }  // namespace
 
@@ -182,7 +183,7 @@ constexpr int kEyes[kPortraits - kFirstPortrait] = {75, 73, 73, 72, 73, 78, 77, 
 // of video memory). They look to the left there, and the portraits to the right
 void draw_eyes(std::uint32_t portrait, std::uint32_t strip, std::uint32_t palette) {
     const std::vector<Pixel> big = portrait < kFirstPortrait ? std::vector<Pixel>{} : portrait_at(portrait, 2);
-    const int eyes = portrait < kPortraits ? kEyes[portrait < kFirstPortrait ? 0 : portrait - kFirstPortrait] : 74;
+    const int eyes = portrait < kPortraits ? kEyes[portrait < kFirstPortrait ? 0 : portrait - kFirstPortrait] : portrait < 0x100 ? 74 : kOwnEyes[(portrait - 0x100) / 54 % 8];
     std::array<Pixel, 256> colours;
     for (int k = 0; k < 256; ++k)
         for (std::uint32_t i = 0; i < 4; ++i) colours[static_cast<std::size_t>(k)][i] = ld8(palette + static_cast<std::uint32_t>(unswizzled(k)) * 4 + i);
@@ -211,9 +212,11 @@ void draw_eyes(std::uint32_t portrait, std::uint32_t strip, std::uint32_t palett
 // loaded, for its size and form, and the same with a name of the versus screen,
 std::uint32_t painting_wanted(Cpu &c) {  // 0x130930
     const std::uint32_t archive = c.r[4].w[0], size = c.r[6].w[0], number = size ? c.r[5].w[0] / size : 0;
-    const bool painting = archive == kPaintingArchive && size == kPaintingSectors && number < kPortraits && (number >= kFirstPortrait || (number >= 42 && looks::face_of_player(number)));
-    if (!(painting || (archive == kNameArchive && size == kNameSectors && officer(number))) || c.r[5].w[0] % size) return 0;
-    g_wanted = number, g_archive = archive, g_stack = c.r[29].w[0];
+    // on the versus screen both are asked for one after the other and nobody is in a battle yet: s2 has his number there
+    const bool painting = archive == kPaintingArchive && size == kPaintingSectors && number < kPortraits, versus = c.r[31].w[0] == 0x635284;
+    const std::uint32_t face = !painting ? 0 : versus ? looks::face_of_number(ld32(c.r[18].w[0] + 0x1794)) : number >= 42 ? looks::face_of_player(number) : 0;
+    if (!((painting && (number >= kFirstPortrait || face)) || (archive == kNameArchive && size == kNameSectors && (officer(number) || made(number)))) || c.r[5].w[0] % size) return 0;
+    g_face = face, g_wanted = number, g_archive = archive, g_stack = c.r[29].w[0];
     c.r[5].sd[0] = 0;
     return 0;
 }
@@ -221,7 +224,7 @@ std::uint32_t painting_wanted(Cpu &c) {  // 0x130930
 // and the portrait takes its place. s1 is where it was loaded to
 std::uint32_t painting_loaded(Cpu &c) {  // 0x130A38
     if (!g_wanted || c.r[29].w[0] + 0x40 != g_stack) return 0;
-    const std::uint32_t own = g_archive == kPaintingArchive ? looks::face_of_player(g_wanted) : 0;
+    const std::uint32_t own = g_face;
     if (g_archive == kPaintingArchive) own && looks::painted(own, c.r[17].w[0]) ? void() : paint(own ? own : g_wanted, c.r[17].w[0]);
     else draw_versus_name(g_wanted, c.r[17].w[0] + kPixels);
     g_wanted = 0;

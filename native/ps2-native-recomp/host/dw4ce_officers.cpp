@@ -54,7 +54,8 @@ constexpr std::uint32_t kOurs = 0x7E00000, kChosen = kOurs, kMark = kOurs + 0x10
 constexpr std::uint32_t kGained = kOurs + 0x100, kGainedSize = 24;                    // by the number of the name
 constexpr std::uint32_t kXtreme = kOurs + 0x16000;                                    // the same for the Xtreme mode, which keeps values of its own
 constexpr std::uint32_t kRanks = kOurs + 0x20;                                        // the records of the officers in the rankings, 16 bit each
-constexpr std::uint32_t kXtremePlays = kOurs + 0x14;                                  // the record of the officer who plays it
+constexpr std::uint32_t kXtremePlays = kOurs + 0x14;                                  // the record of the officer who plays it, or kFileThere and the file of one made in OFFICER EDIT
+constexpr std::uint32_t kFileThere = 0x8000;
 constexpr std::uint32_t kLine = kOurs + 0xA0;                                          // what an officer says before a duel
 constexpr std::uint32_t kEdit = kOurs + 0x2000, kEditSize = 64, kEditRecord = 0x18;  // by the record: what 0x13B780 has for an edited officer
 
@@ -95,6 +96,8 @@ struct Header {
     std::uint32_t version = 3, names = kNames, size = kGainedSize, xtreme = 0;  // the record of the officer who plays the Xtreme mode
 };
 using Ranks = std::array<std::uint16_t, kRankPlaces>;  // behind the rest, since version 3
+constexpr std::uint32_t kRankMade = kOurs + 0x1C00, kRankMadeSize = 12;               // for those of the editor: the name, 8 letters, and the portrait
+using RanksMade = std::array<std::uint8_t, kXtremePlaces * 2 + kAllPlaces * kRankMadeSize>;  // behind them, since 1.9, with the records of the Xtreme mode's; older versions do not look at it
 
 void xtreme_begins() {
     for (std::uint32_t i = 0; i < kNames * kGainedSize; ++i) st8(kXtreme + i, ld8(kGained + i));
@@ -111,11 +114,30 @@ void fresh() {
         for (std::uint32_t i = 0; i < kGainedSize; ++i) st8(kGained + name * kGainedSize + i, one[i]);
     }
     xtreme_begins();
-    for (std::uint32_t i = 0; i < kRankPlaces; ++i) st16(kRanks + i * 2, 0);
+    for (std::uint32_t i = 0; i < kAllPlaces; ++i) st16(kRanks + i * 2, 0);
+    for (std::uint32_t i = 0; i < kAllPlaces * kRankMadeSize; ++i) st8(kRankMade + i, 0);
     st32(kMark, kMarkValue);
 }
 
+// What a file of 1.8.1 or before has of somebody who began with nothing, as all did on a new card (load) and ten always (begins_with): only what he has added.
+// He gets his beginning below it
+void made_good(std::uint32_t name, std::uint8_t *row) {
+    std::uint8_t begins[kGainedSize];  // fresh() has just put it there
+    for (std::uint32_t k = 0; k < kGainedSize; ++k) begins[k] = static_cast<std::uint8_t>(ld8(kGained + name * kGainedSize + k));
+    static constexpr std::uint8_t kMost[5] = {0, 0xF0, 0xF0, 0x96, 0xD2};
+    std::uint8_t none[4];
+    if (std::all_of(row, row + kGainedSize, [](std::uint8_t v) { return !v; }) || (row[0] && (row[1] >= begins[1] || begins_with(name, none)))) return;
+    std::uint8_t out[kGainedSize];
+    std::memcpy(out, begins, kGainedSize);
+    for (std::uint32_t k = 1; k < 5; ++k) out[k] = static_cast<std::uint8_t>(std::min<std::uint32_t>(begins[k] + row[k], kMost[k]));
+    for (std::uint32_t k = row[0] ? 5 : 16; k < kGainedSize; ++k) out[k] = row[k];  // and what he knows of his weapon
+    std::memcpy(row, out, kGainedSize);
+}
+
 void load() {
+    // The game asks for the first time before it has its records. (Until 1.8.1 that counted: with a new card every officer was without life, Musou, attack and
+    // defence until the next start, and what he had gained was not taken from the file then.)
+    if (!ld32(kRecordCount)) return;
     fresh();
     std::FILE *f = file_path().empty() ? nullptr : os::open(file_path(), "rb");
     if (!f) return;
@@ -129,12 +151,18 @@ void load() {
             if (const std::uint32_t name = ld16(record_at(record)); name < kNames) beginning(record, before.data() + name * kGainedSize, true);
         for (std::uint32_t i = 0; i < kNames * 2; ++i)
             if (!std::memcmp(all.data() + i * kGainedSize, before.data() + i % kNames * kGainedSize, kGainedSize)) all[i * kGainedSize] = 0;
+            else if (i % kNames >= kPlayable) made_good(i % kNames, all.data() + i * kGainedSize);
         for (std::uint32_t i = 0; i < all.size(); ++i)
             if (all[i / kGainedSize * kGainedSize]) st8(i < all.size() / 2 ? kGained + i : kXtreme + i - static_cast<std::uint32_t>(all.size() / 2), all[i]);
-        if (h.xtreme < ld32(kRecordCount)) st32(kXtremePlays, h.xtreme);
+        if (h.xtreme < ld32(kRecordCount) || h.xtreme - kFileThere < edited::kShelf) st32(kXtremePlays, h.xtreme);
         Ranks ranks{};
-        if (h.version >= 3 && std::fread(ranks.data(), sizeof ranks, 1, f) == 1)
-            for (std::uint32_t i = 0; i < kRankPlaces; ++i) st16(kRanks + i * 2, ranks[i] < ld32(kRecordCount) ? ranks[i] : 0);
+        if (h.version >= 3 && std::fread(ranks.data(), sizeof ranks, 1, f) == 1) {
+            RanksMade made_ones{};
+            const bool known = std::fread(made_ones.data(), sizeof made_ones, 1, f) == 1;
+            for (std::uint32_t i = 0; i < kRankPlaces; ++i) st16(kRanks + i * 2, ranks[i] < ld32(kRecordCount) || (known && ranks[i] == kMadeHere) ? ranks[i] : 0);
+            for (std::uint32_t i = 0; known && i < kXtremePlaces * 2; ++i) st8(kRanks + kRankPlaces * 2 + i, made_ones[i]);
+            for (std::uint32_t i = 0; known && i < kAllPlaces * kRankMadeSize; ++i) st8(kRankMade + i, made_ones[kXtremePlaces * 2 + i]);
+        }
     }
     std::fclose(f);
     unique::gained();
@@ -148,7 +176,11 @@ void save() {
     h.xtreme = ld32(kXtremePlays);
     Ranks ranks;
     for (std::uint32_t i = 0; i < kRankPlaces; ++i) ranks[i] = ld16(kRanks + i * 2);
-    std::vector<std::uint8_t> file(sizeof h + all.size() + sizeof ranks);
+    RanksMade made_ones;
+    for (std::uint32_t i = 0; i < sizeof made_ones; ++i)
+        made_ones[i] = static_cast<std::uint8_t>(ld8(i < kXtremePlaces * 2 ? kRanks + kRankPlaces * 2 + i : kRankMade + i - kXtremePlaces * 2));
+    std::vector<std::uint8_t> file(sizeof h + all.size() + sizeof ranks + sizeof made_ones);
+    std::memcpy(file.data() + sizeof h + all.size() + sizeof ranks, made_ones.data(), sizeof made_ones);
     std::memcpy(file.data(), &h, sizeof h);
     std::memcpy(file.data() + sizeof h, all.data(), all.size());
     std::memcpy(file.data() + sizeof h + all.size(), ranks.data(), sizeof ranks);
@@ -287,7 +319,7 @@ std::uint32_t players_back(Cpu &) {  // 0x14647C
 // of the second 46. Who an officer is stands in the settings of the players, which are saved with it (0x466568)
 constexpr std::uint32_t kSavedPlayers = 0x466568;
 std::uint32_t continue_who(Cpu &c, std::uint32_t player) {
-    if (c.r[2].w[0] != kFirst + player) return 0;
+    if (c.r[2].w[0] != kFirst + player) return edited::middle_goes_on(c, player, c.r[2].w[0]), 0;
     const std::uint32_t record = ld16(kSavedPlayers + player * kPlayerSize + kPlayerRecord);
     if (!ld32(kRecords) || record >= ld32(kRecordCount)) return 0;
     choose(player, record);
@@ -316,6 +348,10 @@ std::uint32_t xtreme_new(Cpu &) {  // 0x2D9340
 }
 // `sll v1, v1, 3`, then 0x4658A0 + v1 is the place in the table; s1 the number
 std::uint32_t xtreme_table(Cpu &c) {  // 0x2D9498 he begins to play, 0x2D9740 back into the table
+    if (c.r[17].w[0] < kPlayable + kEdited) {
+        if (ld32(kMark) != kMarkValue) load();
+        return st32(kXtremePlays, c.r[17].w[0] < kPlayable ? 0 : kFileThere | edited::file_at(c.r[17].w[0] - kPlayable)), 0;
+    }
     if (!ours(c.r[17].w[0])) return 0;
     st32(kXtremePlays, record_of(c.r[17].w[0]));
     set(c.r[3], (xtreme_place(c.r[17].w[0]) - 0x4658A0) / 8);
@@ -332,8 +368,9 @@ std::uint32_t xtreme_start(Cpu &c) {  // 0x2EC210 the gold, 0x2EC1E0 the units
     return 0;
 }
 // Who plays? After another mode, or from the card, the number stands for the officer of the Xtreme mode again
-std::uint32_t xtreme_player(Cpu &) {  // 0x2D9D30
+std::uint32_t xtreme_player(Cpu &c) {  // 0x2D9D30
     const std::uint32_t number = ld8(0x4658A0 + 0x4C9);
+    if (number - kPlayable < kEdited) return edited::bring_back(c, number, xtreme_file()), 0;
     if (number != kFirst && number != kLast) return 0;
     if (ld32(kMark) != kMarkValue) load();
     if (const std::uint32_t record = ld32(kXtremePlays)) choose(number - kFirst, record);
@@ -345,6 +382,11 @@ std::uint32_t xtreme_player(Cpu &) {  // 0x2D9D30
 bool officer(std::uint32_t number) { return number == kFirst || number == kLast; }
 std::uint32_t xtreme_number() { return ld8(0x4658A0 + 0x4C9); }                                          // who plays the Xtreme mode: a character, an edited officer (42 on) or an officer (47)
 std::uint32_t xtreme_record() { return officer(xtreme_number()) ? ld32(kXtremePlays) : 0; }  // which officer, 0: none
+std::uint32_t xtreme_file() {  // which edited one, as dw4ce_edited.cpp notes it: 0x80 and the file; 0 when it is not known
+    if (ld32(kMark) != kMarkValue) load();
+    const std::uint32_t file = ld32(kXtremePlays) - kFileThere;
+    return file < edited::kShelf ? 0x80 | file : 0;
+}
 std::uint32_t record_of_player(std::uint32_t number) { return record_of(number); }
 std::uint32_t name_of(std::uint32_t record) { return ld16(record_at(record)); }
 std::uint32_t portrait_of(std::uint32_t record) {  // as 0x153160: those above 60 have the portrait 48
@@ -359,6 +401,21 @@ std::uint32_t rank_record(std::uint32_t place) {
 void set_rank_record(std::uint32_t place, std::uint32_t record) {
     if (ld32(kMark) != kMarkValue) load();
     st16(kRanks + place * 2, static_cast<std::uint16_t>(record));
+}
+RankMade rank_made(std::uint32_t place) {
+    if (ld32(kMark) != kMarkValue) load();
+    RankMade out{{}, ld16(kRankMade + place * kRankMadeSize + 8)};
+    for (std::uint32_t i = 0; i < 8; ++i) {
+        const std::uint32_t c = ld8(kRankMade + place * kRankMadeSize + i);
+        if (c < 0x20 || c >= 0x80) break;
+        out.name += static_cast<char>(c);
+    }
+    return out;
+}
+void set_rank_made(std::uint32_t place, const RankMade &him) {
+    if (ld32(kMark) != kMarkValue) load();
+    for (std::uint32_t i = 0; i < 8; ++i) st8(kRankMade + place * kRankMadeSize + i, i < him.name.size() ? static_cast<std::uint8_t>(him.name[i]) : 0);
+    st16(kRankMade + place * kRankMadeSize + 8, static_cast<std::uint16_t>(him.face));
 }
 
 // ---------------------------------------------------------------- voices
@@ -382,7 +439,7 @@ std::uint32_t voice_head(Cpu &c) {  // 0x171B80: a0 the kind of file, a1 the voi
 std::uint32_t voice_sound(Cpu &c) {  // 0x1719A0: the sounds themselves, and (kind 6) what is said, by the number of the line
     constexpr std::uint32_t kLines = 6;
     if (c.r[4].w[0] == kLines && c.r[5].w[0] >= 9200) return figures::tone_line(c, c.r[5].w[0]);
-    if (c.r[4].w[0] == kLines) return line_sound(c, c.r[5].w[0]);
+    if (c.r[4].w[0] == kLines) return line_said(c.r[5].w[0]), 0;
     if (c.r[4].w[0] == 1 && figures::tone_of(c.r[5].w[0])) return figures::tone_cries(c, c.r[5].w[0], 1);
     if (c.r[4].w[0] != 1 || c.r[5].w[0] < kFirstVoice) return 0;
     if (own_cries(c.r[5].w[0])) return cries_sound(c, c.r[5].w[0]);
@@ -432,14 +489,19 @@ std::uint32_t begins_new(Cpu &) {  // 0x13C710: everybody gets what he begins wi
     else st32(kMark, 0);
     return 0;
 }
-std::uint32_t from_card(Cpu &) {  // 0x13AB30 data from the card is taken, 0x13AA90 back to what was saved last
+std::uint32_t from_card(Cpu &c) {  // 0x13AB30 data from the card is taken, from a0
     st32(kMark, 0);  // the next one who asks reads the file
-    edited::taken_xl();
+    edited::taken_xl(c.r[4].w[0]);
+    return 0;
+}
+std::uint32_t from_last(Cpu &) {  // 0x13AA90 back to what was saved last
+    st32(kMark, 0);
+    edited::taken_xl(0x45B9E0);
     return 0;
 }
 std::uint32_t to_card(Cpu &c) {  // 0x13ABB0
-    save();
     edited::written_xl(c);
+    save();
     return 0;
 }
 

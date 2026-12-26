@@ -264,10 +264,24 @@ const std::vector<std::uint8_t> &faces() {
 }
 std::uint32_t number_of(const Look &l) { return l.figure * 54u + l.colour * 9u + l.parts[0] * 3u + l.parts[1]; }
 
+// Every portrait on the screen needs a place of its own: the card reads them only when the whole picture is told. The one not shown for the longest time makes room.
+// (Until 1.8.1 the place came from the number, by the remainder of 64: OFF13 and OFF23 side by side both had the face of the second.)
+std::uint32_t face_place(std::uint32_t face) {
+    static std::array<std::uint64_t, kFacePlaces> shown{};
+    constexpr std::uint32_t kIs = kFaceBlock + kFaceColours + kFacePixels;
+    std::uint32_t place = 0;
+    for (std::uint32_t i = 0; i < kFacePlaces; ++i) {
+        if (ld32(kFacesAt + i * kFaceSize + kIs) == face) { place = i; break; }
+        if (shown[i] < shown[place]) place = i;
+    }
+    shown[place] = frame_count() + 1;
+    return kFacesAt + place * kFaceSize;
+}
+
 std::uint32_t face_block(std::uint32_t face) {
     const std::uint32_t number = face - kOwnFaces;
     if (face < kOwnFaces || number >= kFaces || faces().empty()) return 0;
-    const std::uint32_t block = kFacesAt + number % kFacePlaces * kFaceSize, data = block + kFaceBlock, pixels = data + kFaceColours, is = pixels + kFacePixels, model = of().faces + 44 * kFaceBlock;
+    const std::uint32_t block = face_place(face), data = block + kFaceBlock, pixels = data + kFaceColours, is = pixels + kFacePixels, model = of().faces + 44 * kFaceBlock;
     if (ld32(is) != face) {
         const std::uint8_t *face_there = &faces()[16 + number * std::size_t{kFaceColours + kFacePixels}];
         for (std::uint32_t k = 0; k < kFaceBlock; k += 4) st32(block + k, ld32(model + k));
@@ -294,6 +308,15 @@ std::uint32_t face_of_slot(std::uint32_t at) {  // by figure, colour, head and c
     // (6 and 7 are the man and the woman of Xtreme Legends' own editor: no portrait in either game, drawn from their models by mods/draw_portraits.py)
     const std::uint32_t number = (ld8(at + 0x3D) & 0x7F) * 54 + ld8(at + 0x1D) * 9 + ld8(at + 0x30) * 3 + ld8(at + 0x31);
     return ld8(at + 0x3D) & 0x80 && number < kFaces ? kOwnFaces + number : 0;
+}
+
+// The same for one of the stories to load (0x21C3EC, s7 which): a place stands for somebody else by now, perhaps
+std::uint32_t face_of_story(std::uint32_t story) {
+    const std::uint32_t file = edited::in_story(story);
+    if (!file || chosen().original || faces().empty()) return 0;
+    const std::array<std::uint8_t, 64> him = edited::person(file & 0x7F);
+    const std::uint32_t number = (him[0x3D] & 0x7F) * 54u + him[0x1D] * 9u + him[0x30] * 3u + him[0x31];
+    return him[0x3D] & 0x80 && number < kFaces ? kOwnFaces + number : 0;
 }
 
 // An officer made in the editor of dw4ce_editor.cpp has one as well, when a player plays him; those of the original's editor keep its silhouette
@@ -325,6 +348,12 @@ std::uint32_t face_of_player(std::uint32_t portrait) {
     return 0;
 }
 
+// By who somebody is on the menus: 42 to 45 are the officers of the editor, 47 and 48 the others
+std::uint32_t face_of_number(std::uint32_t number) {
+    if (chosen().original || faces().empty()) return 0;
+    return officers::made(number) ? face_of_slot(kSlots + (number - kFirstBody) * kSlot) : officers::officer(number) ? face_of(officers::record_of_player(number)) : 0;
+}
+
 // "Continue" on the main menu: player s3 of the battle that was saved in the middle, by the number at 0x3728 behind s1 (dw4ce_officers.cpp, continue_who). No
 // battle is there yet, only what was saved
 std::uint32_t face_continued(const Cpu &c) {
@@ -336,11 +365,15 @@ std::uint32_t face_continued(const Cpu &c) {
 }
 
 // 0x13D2B0 says which portrait the character a0 has: 0 to 41, from 42 on the edited officers in use. The select screen keeps that number for each face of its row, for
-// the large one and for the panel; there an officer of our editor gets his own. Everywhere else the number is also that of a painting, so it stays the outline.
+// the large one and for the panel; there an officer of our editor gets his own. So do the pages that send the portrait of a player right after asking: EQUIPMENT, PERSONAL
+// and CHANGE CHARACTER (0x23D638) and two of the results, where a famous officer has his as well (until 1.8.1 these had the plain one). Everywhere else the
+// number is also that of a painting, so it stays the outline.
 std::uint32_t face_of_character(Cpu &c) {
-    const std::uint32_t slot = c.r[4].w[0] - kFirstBody, from = c.r[31].w[0];
-    if (slot > 3 || (from != 0x621E30 && from != 0x623188 && from != 0x625BF0) || chosen().original || faces().empty()) return 0;
-    const std::uint32_t face = face_of_slot(kSlots + slot * kSlot);
+    constexpr std::uint32_t kAsks = 0x0C04F4AC;  // a call of it; the results are an overlay
+    const std::uint32_t number = c.r[4].w[0], slot = number - kFirstBody, from = c.r[31].w[0];
+    const bool page = from == 0x23D638 || from == 0x621ED0 || from == 0x6371F8, select = from == 0x621E30 || from == 0x623188 || from == 0x625BF0;
+    if (slot > 6 || (!page && !(select && slot < 4)) || ld32(from - 8) != kAsks || chosen().original || faces().empty()) return 0;
+    const std::uint32_t face = page ? face_of_number(number) : face_of_slot(kSlots + slot * kSlot);
     if (!face) return 0;
     c.r[2].sd[0] = static_cast<std::int32_t>(face);
     return from | 1u;
@@ -364,11 +397,30 @@ bool from_a_list(std::uint32_t back) {
     return std::find(std::begin(kLists), std::end(kLists), back) != std::end(kLists);
 }
 
+// Whose body was asked for last by his place in a squad (body_asked): only the number of the figure comes back from there
+std::uint32_t g_asked[2] = {0xFFFF, 0xFFFF};
+
+// The page UNIT INFO asks for the leader of the squad that way: his own portrait, or the one he had. (Until 1.8.1 Ling Tong and Ma Dai were outlines there.)
+std::uint32_t face_of_leader(std::uint32_t body) {
+    const std::uint32_t record = g_asked[body];
+    if (record >= ld32(of().records + 4) || chosen().original) return 0;
+    if (const std::uint32_t face = face_of(record)) return face;
+    const std::uint32_t look = look_of(record);
+    return look != kNobody ? looks()[look].was_body : 0;
+}
+
 // 0x153160 sends the portrait with the number a0
 std::uint32_t face_sent(Cpu &c) {
+    if (!empires() && c.r[31].w[0] == 0x226F6C && c.r[4].w[0] - kFirstBody < 2)
+        if (const std::uint32_t face = face_of_leader(c.r[4].w[0] - kFirstBody)) c.r[4].sd[0] = static_cast<std::int32_t>(face);
     // where only a number was kept, the outline of an edited officer stands for the player who is one
-    const std::uint32_t continued = !empires() && c.r[31].w[0] == 0x1F6AB4 ? face_continued(c) : 0;
-    const std::uint32_t xtreme = !empires() && !continued ? face_of_xtreme(c.r[4].w[0], c.r[31].w[0]) : 0;
+    const std::uint32_t continued = empires() ? 0 : c.r[31].w[0] == 0x1F6AB4 ? face_continued(c) : c.r[31].w[0] == 0x21C3EC ? face_of_story(c.r[23].w[0]) : 0;
+    // the rankings of the Xtreme mode, s3 the place
+    const std::uint32_t ranked = !empires() && (c.r[31].w[0] == 0x61FFA0 || c.r[31].w[0] == 0x62C984) ? officers::xtreme_rank_face(c.r[19].w[0]) : 0;
+    if (ranked) c.r[4].sd[0] = static_cast<std::int32_t>(ranked);
+    const std::uint32_t xtreme = !empires() && !continued && !ranked ? face_of_xtreme(c.r[4].w[0], c.r[31].w[0]) : 0;
+    if (!empires() && c.r[31].w[0] == 0x21C3EC)
+        if (const std::uint32_t record = edited::officer_in_story(c.r[23].w[0], 0); record != edited::kNobody) c.r[4].sd[0] = static_cast<std::int32_t>(officers::portrait_of(record));
     const std::uint32_t number = c.r[4].w[0], block = face_block(continued ? continued : xtreme ? xtreme : !empires() && number - kFirstBody < 2 && !from_a_list(c.r[31].w[0]) ? face_of_player(number) : number);
     static const bool log = std::getenv("DW4_FACES") != nullptr;  // which place asks for which portrait, and what it gets
     if (static std::map<std::uint64_t, std::uint32_t> told; log && (!told.count(std::uint64_t{c.r[31].w[0]} << 32 | number) || told[std::uint64_t{c.r[31].w[0]} << 32 | number] != block)) {
@@ -434,7 +486,6 @@ std::uint32_t body_asked_empires(Cpu &c) {
 
 // 0x17E030: the portrait beside what somebody says. Those who say it have asked for the speaker's body right before, some of them also to choose what is said, so
 // it is still the one of the figure; body_asked has kept whose it was
-std::uint32_t g_asked[2] = {0xFFFF, 0xFFFF};
 std::uint32_t face_speaks(Cpu &c) {
     const std::uint32_t body = c.r[4].w[0] - kFirstBody, from = c.r[31].w[0];
     const std::uint32_t record = from == 0x181268 || from == 0x1815B8 ? c.r[18].w[0] : body < 2 ? g_asked[body] : 0xFFFF;

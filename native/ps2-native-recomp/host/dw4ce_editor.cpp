@@ -85,10 +85,10 @@ constexpr std::uint8_t kOrder[kMovesets] = {3,  4,  5,  11, 21, 22, 23, 28, 29, 
 bool g_now = false;
 
 // A chosen voice says something: "I am a True Warrior of the Three Kingdoms!" (the man's and the woman's line on the disc, and the same of the four in
-// tones.bin), the officers their call at the beginning of a battle (voices.bin). The game has a channel for speech in battles only, so it is played from
-// here, as loud as the effects are set.
+// tones.bin), and so do the officers in the original. The game has a channel for speech in battles only, so it is played from here, as loud as the effects
+// are set.
 constexpr std::uint32_t kLoudness = 0x463F8E;  // 0 to 15
-constexpr std::uint16_t kSamples[kVoiceCount] = {8543, 9211, 9275, 8562, 9339, 9403, 9032, 9065, 9098, 9131, 9164, 9197};
+constexpr std::uint16_t kSamples[kVoiceCount] = {8543, 9211, 9275, 8562, 9339, 9403, 8581, 8600, 8619, 8638, 8657, 8676};
 std::uint32_t g_sample = 0, g_sample_age = 0;
 
 bool here_now() { return ld32(0x61E540) == 0x27BDFFD0u && ld32(0x6226C0) == 0x27BDFCE0u; }  // the overlay of the editor is loaded
@@ -590,7 +590,9 @@ std::uint32_t officer_made(Cpu &c) {
     if (!ours_now() || c.r[31].w[0] != 0x62B39C) return 0;
     const Made m{value(kFigure), value(kVoice), value(kType), value(kSkill), value(kColour), {value(kPart), value(kPart + 1), value(kPart + 2), value(kPart + 3)}, value(kMoves)};
     edited::write_made(c.r[5].w[0], c.r[4].w[0], m);
-    return 0;
+    if (!ld32(kOld) || c.r[4].w[0] > 3) return 0;
+    edited::changed(c.r[4].w[0], c.r[5].w[0]);
+    return c.r[31].w[0] | kReturn;
 }
 
 }  // namespace dw4ce::editor

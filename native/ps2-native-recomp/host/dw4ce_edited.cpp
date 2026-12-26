@@ -22,6 +22,12 @@
 // That file is a shelf with room for 52. Each game still has four places, in its memory and in its save, and knows which files of the shelf are in them.
 // The pages of SELECT FILE, and the list of the edited officers on the select screen, put others into the places; whoever leaves one goes back to the
 // shelf with all he has gained.
+//
+// A file has its fixed place on the pages: SELECT FILE begins with the four of a page (middle_asked), whoever was fetched into one of the places for a
+// battle. And what a save keeps of somebody is only the number of his place, so the file goes with it: with a battle saved in the middle and with the
+// stories of Musou Mode in a byte of the player's that the game leaves alone, with the Xtreme mode where dw4ce_officers.cpp has its officer. When it goes on
+// he is brought back to that place, and it is he whom SELECT FILE keeps from being changed, on every page. (Until 1.8.1 the pages showed whoever stood in the
+// places, and CONTINUE went on with somebody else.)
 
 #include "dw4ce.hpp"
 #include "dw4ce_empires.hpp"
@@ -58,6 +64,11 @@ constexpr std::uint32_t kEditMode = 7, kMenuMode = 1, kLeave = 0x13;
 struct Places { std::uint32_t mark, at; };
 constexpr Places kInXl{0x7E00018, 0x7E0001C}, kInEmpires{0x3E20104, 0x3E20108};
 constexpr std::uint32_t kPlacesMark = 0x43504C50;
+constexpr std::uint32_t kPageAt = 0x7E0009C;     // which page SELECT FILE of Xtreme Legends was left at
+constexpr std::uint32_t kFilePage = 0x36A2F0 - 0x7138;  // the pointer to what that page notes
+// Who plays, in eight bytes a player of which the game uses six: in the settings it goes by, in the battle that was saved in the middle, in the eight stories
+constexpr std::uint32_t kLivePlayers = 0x46EEA8, kMiddle = 0x465FA0, kMiddlePlayers = 0x466130, kStories = 0x464D20, kStorySize = 0x198, kFileOf = 7, kFileKnown = 0x80, kRecordKnown = 0x40;
+constexpr std::uint32_t kXtremeRuns = 0x465D68, kXtremeNumber = 0x465D69, kSlotsInSave = 0x688;
 constexpr std::uint32_t kCameForThis = 0x3E20100;  // our own word: the editor was opened from Xtreme Legends (in memory, so that a saved state has it too)
 
 using Xl = std::array<std::uint8_t, kSlot>;
@@ -290,9 +301,28 @@ template <typename Form, typename Is> Files found(const Files &last, const std::
     return out;
 }
 
+// He was opened in an editor again and is `is` now: he keeps what he has gained. In 24 bytes stand life, Musou, attack and defence at 1 to 4 (another type
+// begins with others: what he has added to them stays, up to the most the game allows, 0x13CEE0 to 0x13D000), what he carries at 7 to 15, and at 5, 6 and from
+// 16 on his weapon and what he knows of it. Other moves have another weapon, which he takes up new.
+Gained carried(const Xl &was, const Xl &is, const Gained &had) {
+    static constexpr int kMost[5] = {0, 0xF0, 0xF0, 0x96, 0xD2};
+    Gained out;
+    std::copy_n(is.begin(), out.size(), out.begin());
+    if (!used(was) || !used(is) || !had[0]) return out;
+    for (std::size_t i = 1; i < 5; ++i) out[i] = was[i] == is[i] ? had[i] : static_cast<std::uint8_t>(std::clamp(had[i] - was[i] + is[i], 1, kMost[i]));
+    for (std::size_t i = 5; i < out.size(); ++i)
+        if ((i >= 7 && i < 16) || was[0x1E] == is[0x1E]) out[i] = had[i];
+    return out;
+}
+
 void made_in_xl(Person &p, const Xl &x) { p.known = 1, p.apart = 0, p.xl = x, p.emp = from_xl(x); }
 void made_in_empires(Kept &p, const Emp &e) {
-    if (!p.known || !same(p.emp, e)) p.xl = to_xl(e, 0), p.gained = {}, p.xtreme = {};
+    if (!p.known || !same(p.emp, e)) {
+        const Xl was = p.xl;
+        const bool again = p.known && used(was) && used(e) && !std::memcmp(p.emp.data(), e.data(), 8);  // the name says that it is he
+        p.xl = to_xl(e, 0);
+        p.gained = again ? carried(was, p.xl, p.gained) : Gained{}, p.xtreme = again ? carried(was, p.xl, p.xtreme) : Gained{};
+    }
     p.known = 1, p.apart = 0, p.emp = e;
 }
 
@@ -321,13 +351,12 @@ void enter_xl(Cpu &c, std::uint32_t i, bool other) {
     Xl x = p.known && used(p.xl) ? p.xl : to_xl(Emp{}, i);
     x[kNumber] = static_cast<std::uint8_t>(0x60 + i);
     const Xl was = from<Xl>(kSlots + i * kSlot);
-    const bool goes_on = !other && used(x) && used(was) && was[0x1E] == x[0x1E] && !std::memcmp(was.data() + 0x34, x.data() + 0x34, 9);  // the same man in other clothes keeps what he has gained
+    const bool again = !other && used(x) && used(was) && !std::memcmp(was.data() + 0x34, x.data() + 0x34, 9);  // the same man, changed in Empires
     put(kSlots + i * kSlot, x);
     for (const std::uint32_t table : {kGained, kXtremeGained}) {
         const std::uint32_t at = table + (kFirstNumber + i) * kGain;
         const Gained &his = table == kGained ? p.gained : p.xtreme;
-        if (!goes_on || !ld8(at))
-            for (std::uint32_t k = 0; k < kGain; ++k) st8(at + k, other && used(p.xl) && his[0] ? his[k] : x[k]);
+        put(at, other && used(p.xl) && his[0] ? his : carried(again ? was : Xl{}, x, from<Gained>(at)));
     }
     if (const std::uint32_t records = ld32(kRecords), count = ld32(kRecordCount); records && count > 8 && count < 0x400)
         for (std::uint32_t k = 0; k < kRecord; ++k) st8(records + (count - 8 + i) * kRecord + k, x[0x18 + k]);
@@ -349,12 +378,6 @@ void xl_now(Cpu &c) {
     read_file();
     for (Person &p : g.people)  // from a build in which the four other figures were the man and the woman here
         if (p.known && used(p.emp) && used(p.xl) && !(p.xl[0x3D] & 0x80)) mark(p.xl, p.emp);
-    if (g_from_card) {
-        g_state_loaded = false;
-        std::array<Xl, kPlaces> now;
-        for (std::uint32_t i = 0; i < kPlaces; ++i) now[i] = in_place(i);
-        set_files(kInXl, found(g.in_xl, now, is_in_xl));
-    }
     for (std::uint32_t i = 0; i < kPlaces; ++i) {
         const std::uint32_t file = file_in(kInXl, i);
         Kept &p = g.people[file];
@@ -369,6 +392,12 @@ void xl_now(Cpu &c) {
         }
     }
     g_from_card = g_xl_begins = false;
+}
+
+// Whom does a number that was kept mean? note: the file, when it is known
+bool means(std::uint32_t number, std::uint32_t note, std::uint32_t place) {
+    if (number - kFirstNumber >= kPlaces) return false;
+    return note & kFileKnown ? (note & 0x7F) == file_in(kInXl, place) : number - kFirstNumber == place;
 }
 
 void bring_xl(Cpu &c, const Files &files) {
@@ -487,6 +516,24 @@ std::string name_on_shelf(std::uint32_t file) {
     return p.known && used(p.xl) ? std::string(reinterpret_cast<const char *>(p.xl.data() + 0x34), strnlen(reinterpret_cast<const char *>(p.xl.data() + 0x34), 8)) : std::string{};
 }
 
+std::string name_in(std::uint32_t place) {
+    const Xl x = in_place(place & 3);
+    return used(x) ? std::string(reinterpret_cast<const char *>(x.data() + 0x34), strnlen(reinterpret_cast<const char *>(x.data() + 0x34), 8)) : std::string{};
+}
+
+std::array<std::uint8_t, 64> person(std::uint32_t file) {
+    read_file();
+    for (std::uint32_t i = 0; i < kPlaces; ++i)
+        if (running() != Game::Empires && file_in(kInXl, i) == file) return in_place(i);
+    return g.people[file % kShelf].xl;
+}
+
+// Who plays a story of Musou Mode that is on the card: 0x80 and his file, 0 when it is none of these or not known
+std::uint32_t in_story(std::uint32_t story) {
+    const std::uint32_t at = kStories + (story & 7) * kStorySize, note = ld8(at + kFileOf);
+    return complete_edition() && ld8(at) - kFirstNumber < kPlaces && note & kFileKnown && (note & 0x7F) < kShelf && on_shelf(note & 0x7F) ? note : 0;
+}
+
 bool on_shelf(std::uint32_t file) {
     read_file();
     for (std::uint32_t i = 0; i < kPlaces; ++i)
@@ -494,14 +541,91 @@ bool on_shelf(std::uint32_t file) {
     return g.people[file % kShelf].known && used(g.people[file % kShelf].xl);
 }
 
-// The four of a page of SELECT FILE, `way` from the one of the first place
-std::uint32_t turn_page(Cpu &c, int way) {
+// Is he who stands in this place in a battle that was saved in the middle, or does he play the Xtreme mode?
+bool in_the_middle(std::uint32_t place) {
+    if (!ld8(kMiddle)) return false;
+    for (std::uint32_t at = kMiddlePlayers; at <= kMiddlePlayers + 8; at += 8)
+        if (means(ld8(at), ld8(at + kFileOf), place)) return true;
+    return false;
+}
+bool in_xtreme(std::uint32_t place) { return ld8(kXtremeRuns) && means(ld8(kXtremeNumber), officers::xtreme_file(), place); }
+// SELECT FILE notes it for its four rows when it begins, a bit each for those who may be changed. Another page has other people
+void locks() {
+    const std::uint32_t page = ld32(kFilePage);
+    if (!page) return;
+    std::uint32_t not_middle = 0, not_xtreme = 0;
+    for (std::uint32_t i = 0; i < kPlaces; ++i) not_middle |= static_cast<std::uint32_t>(!in_the_middle(i)) << i, not_xtreme |= static_cast<std::uint32_t>(!in_xtreme(i)) << i;
+    st8(page + 0x4931, static_cast<std::uint8_t>(not_middle)), st8(page + 0x4932, static_cast<std::uint8_t>(not_xtreme));
+}
+
+// The four of a page of SELECT FILE, `way` from the one before
+void turn_page(Cpu &c, int way) {
     const bool empires = running() == Game::Empires;
-    const std::uint32_t pages = kShelf / kPlaces, page = (file_in(empires ? kInEmpires : kInXl, 0) / kPlaces + pages + static_cast<std::uint32_t>(way)) % pages;
+    const std::uint32_t pages = kShelf / kPlaces, was = empires ? file_in(kInEmpires, 0) / kPlaces : ld32(kPageAt) % pages, page = (was + pages + static_cast<std::uint32_t>(way)) % pages;
     Files files;
     for (std::uint32_t i = 0; i < kPlaces; ++i) files[i] = static_cast<std::uint8_t>(page * kPlaces + i);
+    if (!empires) st32(kPageAt, page);
     empires ? bring_empires(c, files) : bring_xl(c, files);
-    return page;
+    if (!empires) locks();
+}
+
+// Somebody who plays goes on: he has to stand in the place his number says
+void bring_back(Cpu &c, std::uint32_t number, std::uint32_t note) {
+    const std::uint32_t place = number - kFirstNumber, file = note & 0x7F;
+    if (place >= kPlaces || !(note & kFileKnown) || file >= kShelf || file_in(kInXl, place) == file) return;
+    Files files = files_in(kInXl);
+    if (const auto at = std::find(files.begin(), files.end(), file); at != files.end()) *at = files[place];
+    files[place] = static_cast<std::uint8_t>(file);
+    std::fprintf(stderr, "[edited] file %u is officer %u again, who goes on\n", file + 1, place + 1);
+    bring_xl(c, files);
+}
+void middle_goes_on(Cpu &c, std::uint32_t player, std::uint32_t number) { bring_back(c, number, ld8(kMiddlePlayers + player * 8 + kFileOf)); }
+// Until 1.8.1 a story did not say which of the game's own officers plays it, and it went on with Zhao Yun, the first record; those stories still do
+std::uint32_t officer_in_story(std::uint32_t story, std::uint32_t player) {
+    const std::uint32_t at = kStories + (story & 7) * kStorySize + player * 8, note = ld8(at + kFileOf), record = (note & 0x3F) << 8 | ld8(at + kFileOf - 1);
+    if (!complete_edition() || !officers::officer(ld8(at))) return kNobody;
+    return note >> 6 == 1 && record < ld32(kRecordCount) ? record : 0;
+}
+std::uint32_t story_goes_on(Cpu &c) {  // 0x149DE0: the settings of story a0 are taken
+    const std::uint32_t story = c.r[4].w[0] & 7, at = kStories + story * kStorySize;
+    if (!complete_edition()) return 0;
+    for (std::uint32_t player = 0; player < 2; ++player) {
+        bring_back(c, ld8(at + player * 8), ld8(at + player * 8 + kFileOf));
+        if (const std::uint32_t record = officer_in_story(story, player); record != kNobody) officers::choose(player, record);
+    }
+    return 0;
+}
+
+// SELECT FILE asks for each of the four places whether he is in a battle that was saved in the middle (0x13B4A0), and whether he plays the Xtreme mode
+// (0x13B450): then he stays as he is. Before the first question the four of a page are put there
+std::uint32_t middle_asked(Cpu &c) {
+    const std::uint32_t place = c.r[4].w[0];
+    if (!complete_edition() || place >= kPlaces) return 0;
+    if (!place) {
+        if (!editor::on()) st32(kPageAt, 0);
+        turn_page(c, 0);
+    }
+    c.r[2].sd[0] = in_the_middle(place);
+    return c.r[31].w[0] | 1u;
+}
+std::uint32_t xtreme_asked(Cpu &c) {
+    const std::uint32_t place = c.r[4].w[0];
+    if (!complete_edition() || place >= kPlaces) return 0;
+    c.r[2].sd[0] = in_xtreme(place);
+    return c.r[31].w[0] | 1u;
+}
+
+// 0x2001F0 puts the 64 bytes at `from` into a place, and what somebody begins with into his gains, for the editor knows new officers only. This is somebody who
+// was there and has been changed
+void changed(std::uint32_t place, std::uint32_t from_) {
+    const Xl was = in_place(place);
+    Xl is = from<Xl>(from_);
+    is[0] = 1, is[kNumber] = static_cast<std::uint8_t>(0x60 + place), is[kNumber + 1] = 1;
+    for (const std::uint32_t table : {kGained, kXtremeGained}) {
+        const std::uint32_t at = table + (kFirstNumber + place) * kGain;
+        put(at, carried(was, is, from<Gained>(at)));
+    }
+    put(kSlots + place * kSlot, is);
 }
 
 // Somebody from the shelf, in this place of Xtreme Legends unless he is in one already: in which one he is
@@ -513,9 +637,23 @@ std::uint32_t bring(Cpu &c, std::uint32_t place, std::uint32_t file) {
     return place & 3;
 }
 
-void taken_xl() { g_from_card = true; }
-void written_xl(Cpu &c) {  // the game packs its data for the card
+// A save takes the place of the game's data now (from where it lies), or what was saved last does: whose files are the four in it?
+void taken_xl(std::uint32_t save) {
+    g_from_card = true, g_state_loaded = false;
+    read_file();
+    std::array<Xl, kPlaces> now;
+    for (std::uint32_t i = 0; i < kPlaces; ++i) now[i] = from<Xl>(save + kSlotsInSave + i * kSlot), now[i][kNumber] = 0x60;
+    set_files(kInXl, found(g.in_xl, now, is_in_xl));
+}
+void written_xl(Cpu &c) {  // the game packs its data for the card; a0 what for: 4 a story of Musou Mode, 7 a battle in the middle
     if (!complete_edition()) return;
+    if (c.r[4].w[0] == 4 || c.r[4].w[0] == 7)
+        for (std::uint32_t player = 0; player < 2; ++player) {
+            const std::uint32_t at = kLivePlayers + player * 8, place = ld8(at) - kFirstNumber;
+            const std::uint32_t record = officers::officer(ld8(at)) ? officers::record_of_player(ld8(at)) : 0;  // the game's own officers are 47 and 48, whoever it is
+            st8(at + kFileOf - 1, static_cast<std::uint8_t>(record));
+            st8(at + kFileOf, static_cast<std::uint8_t>(place < kPlaces ? kFileKnown | file_in(kInXl, place) : record ? kRecordKnown | record >> 8 : 0));
+        }
     if (has_empires()) xl_now(c);
     read_file(), look_again_xl();
     for (std::uint32_t i = 0; i < kPlaces; ++i) {
@@ -567,7 +705,12 @@ std::uint32_t empires_files(Cpu &c) {
     constexpr std::uint32_t kLines[2] = {0x37AEA4, 0x37AEF8}, kTexts = 0x3E20110, kTextSize = 0x60;  // the help lines, without and with Delete
     if (!complete_edition() || chosen().original || ld32(0x6A8A00) != 0x27BDFF80u || ld32(0x6A8A20) != 0x8F828970u) return 0;
     const std::uint32_t row = ld32(kPage) + kRow, slot = ld8(row) & 3, moved = ld32(kRepeated);
-    if (!(ld32(kPressed) & 0x7000)) {
+    // A campaign has its own four officers in the save, and after one of those the places need not be the four of a page
+    bool a_page = true;
+    for (std::uint32_t i = 0; i < kPlaces; ++i) a_page &= file_in(kInEmpires, i) == file_in(kInEmpires, 0) / kPlaces * kPlaces + i;
+    if (!a_page) {
+        turn_page(c, 0), st8(row, static_cast<std::uint8_t>((slot + 3) & 3)), st32(kRepeated, kDown);
+    } else if (!(ld32(kPressed) & 0x7000)) {
         if (moved & (kLeft | kRight)) turn_page(c, moved & kLeft ? -1 : 1), st8(row, static_cast<std::uint8_t>((slot + 3) & 3)), st32(kRepeated, kDown);
         else if ((slot == 0 && moved & kUp) || (slot == 3 && moved & kDown && !(moved & kUp))) turn_page(c, moved & kUp ? -1 : 1);
     }
