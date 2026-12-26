@@ -233,11 +233,17 @@ void allow_sounds() {
     raised = more > 1;
 }
 
+constexpr float kNobodyThere = 1e12f;
 float g_away = 0;
+
+// A scene of the story (Lu Bu at Hu Lao Gate): there is no crowd in it and no player, the game listens from the scene's camera (0x1979E0, Empires 0x191900) and every
+// sound was put there on purpose. All of them stay the game's own. (Until 1.8 they counted as endlessly far from the player: left out, or at 3 of 127.)
+constexpr std::uint32_t kScene = 8;
+bool scene_runs() { return ld32(here().flags) & kScene; }
 
 float from_player(std::uint32_t at) {
     const float x = ldf(at), z = ldf(at + 8);
-    float least = 1e12f;
+    float least = kNobodyThere;
     for (std::uint32_t i = 0; i < (two_players() ? 2u : 1u); ++i) {
         const std::uint32_t member = ld32(here().players + i * 4);
         if (member < members() || member >= members() + people() * here().member_size) continue;
@@ -799,8 +805,8 @@ std::string morale_report() {
 // a0 the bank, a1 the sound, a2 its pitch, a3 where: a sound in the battle; the game drops it when it is too far away, or goes on to the next hook
 std::uint32_t sound_at(Cpu &c) {
     if (std::FILE *f = sound_log())
-        std::fprintf(f, "%llu at %d %d %d %.0f %.0f %x\n", static_cast<unsigned long long>(frame_count()), c.r[4].w[0], c.r[5].w[0], c.r[6].w[0] & 0xFF,
-                     static_cast<double>(ldf(c.r[7].w[0])), static_cast<double>(ldf(c.r[7].w[0] + 8)), c.r[31].w[0]);
+        std::fprintf(f, "%llu at %d %d %d %.0f %.0f %x flags %x away %.0f\n", static_cast<unsigned long long>(frame_count()), c.r[4].w[0], c.r[5].w[0], c.r[6].w[0] & 0xFF,
+                     static_cast<double>(ldf(c.r[7].w[0])), static_cast<double>(ldf(c.r[7].w[0] + 8)), c.r[31].w[0], ld32(here().flags), static_cast<double>(std::sqrt(from_player(c.r[7].w[0]))));
     if (limited()) g_away = from_player(c.r[7].w[0]);
     return 0;
 }
@@ -814,6 +820,7 @@ std::uint32_t sound(Cpu &c) {
     const std::uint32_t bank = c.r[4].w[0];
     const std::uint32_t from = c.r[31].w[0];
     if ((from != here().sound_back[0] && from != here().sound_back[1]) || !limited() || bank == 7 || bank == 8) return 0;
+    if (scene_runs() || g_away >= kNobodyThere) return 0;
     g_wanted.push_back({bank, c.r[5].w[0], c.r[6].w[0], c.r[7].w[0], c.r[8].w[0] & 0xFFu, from == here().sound_back[0] ? 0 : 1, g_away});
     return from | kReturn;
 }
@@ -839,7 +846,32 @@ std::uint32_t noise(Cpu &c) {
     return 0;
 }
 
+// For tests: DW4_SCENE=<frame>:<scene>:<side>:<officer>[,...] asks for a scene of the stage at that frame, as its script does (Xtreme Legends' command 5). The log
+// of the sounds says which scene runs: its record is the number and 3, whose it is, and the two people in it.
+void scenes(const Cpu &c) {
+    static const char *spec = std::getenv("DW4_SCENE");
+    if (running() != Game::Xl) return;
+    static bool was = false;
+    const bool is = scene_runs();
+    if (std::FILE *f = sound_log(); f && is != was) {
+        std::fprintf(f, "%llu scene %s", static_cast<unsigned long long>(frame_count()), is ? "begins" : "ends");
+        for (std::uint32_t i = 0; i < 14; ++i) std::fprintf(f, " %u", ld8_wide(0x5783B0 + i));
+        std::fprintf(f, "\n");
+    }
+    was = is;
+    for (const char *p = spec; p && *p; p = std::strchr(p, ',') ? std::strchr(p, ',') + 1 : nullptr) {
+        unsigned long long at = 0;
+        unsigned scene = 0, side = 0, officer = 0;
+        if (std::sscanf(p, "%llu:%u:%u:%u", &at, &scene, &side, &officer) != 4 || at != frame_count()) continue;
+        Guest g(c);
+        st16(g.scratch, static_cast<std::uint16_t>(scene)), st16(g.scratch + 2, static_cast<std::uint16_t>(side)), st16(g.scratch + 4, static_cast<std::uint16_t>(officer));
+        g.arg(0, g.scratch);
+        g.call(0x187290);
+    }
+}
+
 std::uint32_t sounds_sent(Cpu &c) {
+    scenes(c);
     play_wanted(c);
     if (std::FILE *f = sound_log()) if (const std::uint32_t n = ld32(here().sound_queued)) std::fprintf(f, "%llu send %u %llu %llu\n", static_cast<unsigned long long>(frame_count()), n, static_cast<unsigned long long>(g_kept), static_cast<unsigned long long>(g_dropped));
     return 0;
