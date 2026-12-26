@@ -72,6 +72,7 @@ struct Addresses {
     int pose_record, pose_owner, pose_man;  // registers
     std::uint32_t person_left_out;
     int listed_place;                 // a register
+    std::uint32_t effects, hit_before, hit_first, hit_noted;  // two pools of effects; where the game goes on about somebody one of them meets
     // the log
     std::uint32_t stage, names;       // 0: not known
 };

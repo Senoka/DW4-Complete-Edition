@@ -333,22 +333,22 @@
       "choices": [
         {
           "label": "Off",
-          "set": {"shadows": "0", "ambient_shade": "0", "lighting": "0", "surfaces": "0", "glow": "0", "sunbeams": "0", "colors": "0", "anti_aliasing": "0"}
+          "set": {"shadows": "0", "ambient_occlusion": "0", "lighting": "0", "surfaces": "0", "glow": "0", "sunbeams": "0", "colors": "0", "anti_aliasing": "0"}
         },
         {
           "label": "Low",
-          "set": {"shadows": "1", "ambient_shade": "1", "lighting": "1", "surfaces": "1", "glow": "1", "sunbeams": "0", "colors": "1", "anti_aliasing": "1"}
+          "set": {"shadows": "1", "ambient_occlusion": "1", "lighting": "1", "surfaces": "1", "glow": "1", "sunbeams": "0", "colors": "1", "anti_aliasing": "1"}
         },
         {
           "label": "Medium",
-          "set": {"shadows": "2", "ambient_shade": "2", "lighting": "2", "surfaces": "2", "glow": "1", "sunbeams": "1", "colors": "1", "anti_aliasing": "2"}
+          "set": {"shadows": "2", "ambient_occlusion": "2", "lighting": "2", "surfaces": "2", "glow": "1", "sunbeams": "1", "colors": "1", "anti_aliasing": "2"}
         },
         {
           "label": "High",
-          "set": {"shadows": "3", "ambient_shade": "3", "lighting": "2", "surfaces": "2", "glow": "1", "sunbeams": "1", "colors": "1", "anti_aliasing": "3"}
+          "set": {"shadows": "3", "ambient_occlusion": "3", "lighting": "2", "surfaces": "2", "glow": "1", "sunbeams": "1", "colors": "1", "anti_aliasing": "3"}
         }
       ],
-      "defaults": {"shadows": "0", "ambient_shade": "0", "lighting": "0", "surfaces": "0", "glow": "0", "sunbeams": "0", "colors": "0", "anti_aliasing": "0"},
+      "defaults": {"shadows": "0", "ambient_occlusion": "0", "lighting": "0", "surfaces": "0", "glow": "0", "sunbeams": "0", "colors": "0", "anti_aliasing": "0"},
       "when": {"original_game": "0"}
     },
     {
@@ -367,17 +367,17 @@
       "advanced": true
     },
     {
-      "id": "ambient_shade",
-      "label": "Ambient Shade",
+      "id": "ambient_occlusion",
+      "label": "Ambient Occlusion",
       "group": "Effects",
-      "help": "Darker where little light gets in.",
+      "help": "Soft shade in the corners.",
       "choices": [
-        {"label": "Off", "set": {"ambient_shade": "0"}},
-        {"label": "Low", "set": {"ambient_shade": "1"}},
-        {"label": "Medium", "set": {"ambient_shade": "2"}},
-        {"label": "High", "set": {"ambient_shade": "3"}}
+        {"label": "Off", "set": {"ambient_occlusion": "0"}},
+        {"label": "Low", "set": {"ambient_occlusion": "1"}},
+        {"label": "Medium", "set": {"ambient_occlusion": "2"}},
+        {"label": "High", "set": {"ambient_occlusion": "3"}}
       ],
-      "defaults": {"ambient_shade": "0"},
+      "defaults": {"ambient_occlusion": "0"},
       "when": {"original_game": "0"},
       "advanced": true
     },
@@ -433,6 +433,21 @@
       "help": "Sunlight in the air.",
       "choices": [{"label": "Off", "set": {"sunbeams": "0"}}, {"label": "On", "set": {"sunbeams": "1"}}],
       "defaults": {"sunbeams": "0"},
+      "when": {"original_game": "0"},
+      "advanced": true
+    },
+    {
+      "id": "depth_of_field",
+      "label": "Depth of Field",
+      "group": "Effects",
+      "help": "A soft, blurred distance. Low: only far away. High: strong, and nearer. Effects leaves it as it is.",
+      "choices": [
+        {"label": "Off", "set": {"depth_of_field": "0"}},
+        {"label": "Low", "set": {"depth_of_field": "1"}},
+        {"label": "Medium", "set": {"depth_of_field": "2"}},
+        {"label": "High", "set": {"depth_of_field": "3"}}
+      ],
+      "defaults": {"depth_of_field": "0"},
       "when": {"original_game": "0"},
       "advanced": true
     },

@@ -45,6 +45,7 @@
 #include "texel_bounds.hpp"
 #include "trusted.hpp"
 #include "enhance.hpp"
+#include "depth_share.hpp"
 #include "hwcache.hpp"
 #include "hwstat.hpp"
 #include "mip_span.hpp"
@@ -3489,6 +3490,9 @@ std::uint32_t g_picture_target = 0;  // the base of the buffer the last shape we
 std::vector<enhance::Job> g_jobs;    // of this submit
 std::vector<std::uint32_t> g_scene_setups;  // of this submit: of each batch of a scene, where its set-ups start in the arena
 std::uint64_t g_scenes_cut = 0;      // scenes a submit came into
+int g_kept_shown = -1, g_kept_next = 0;  // where the distances of the picture on the screen are kept (depth_share.hpp), and of the one being drawn; -1: none
+bool g_kept_there = false;               // the one being drawn has some
+int g_kept_box[2][4] = {};               // the part of each that has a scene: left, top, right, bottom
 // The screen wants its picture while the next one's scene is being drawn. A whole submit now would take the scene's shapes away, and it would stay
 // without its light, a flicker. So only what came before the scene goes to the chip, and the step that shows the picture (submit); the scene waits for
 // the next submit in one piece. In menus no scene is ever finished, and nothing may come late there either: the picture's half of the lines would be wrong
@@ -3713,9 +3717,16 @@ void enhance_finish() {
     sc.stage = Scene::kDone;
     sc.job.settings = ps2::enhance::get();
     const auto &s = sc.job.settings;
-    if (!s.glow && !s.colour && !s.edges) return;
+    if (!s.finished() && !s.distances) return;
     flush_all();
     sc.job.what = enhance::Job::kFinish;
+    sc.job.keep = g_kept_next;
+    if (s.distances) {
+        int *const box = g_kept_box[g_kept_next];
+        const int own[4] = {sc.job.x0, sc.job.y0, sc.job.x1 + 1, sc.job.y1 + 1};
+        for (int i = 0; i < 4; ++i) box[i] = !g_kept_there ? own[i] : i < 2 ? std::min(box[i], own[i]) : std::max(box[i], own[i]);  // two players: both halves
+    }
+    g_kept_there = s.distances;
     g_commands.push_back({kEnhance, static_cast<std::uint32_t>(g_jobs.size()), 1, 0});
     g_jobs.push_back(sc.job);
     mark_rendered(pages(sc.frame, static_cast<std::uint32_t>(sc.job.width) / 64, 0, sc.job.x0, sc.job.y0, sc.job.x1, sc.job.y1));
@@ -3737,9 +3748,14 @@ std::uint32_t enhance_watch(std::uint32_t prim, const std::uint32_t *setup, cons
         if (!other) return 0;
         sc.stage = Scene::kNone;  // another view begins: the second player's
     }
-    if (sc.stage == Scene::kDone) return 0;
     if (!body) return 0;
     const bool flat = v[0].q == 1.0f && v[1].q == 1.0f && v[2].q == 1.0f;
+    if (sc.stage == Scene::kDone) {
+        // The second player's half comes behind the first one's displays: the same width, right below it. Nothing else opens a picture again
+        const bool below = !sc.job.y0 && sc.job.y1 && setup[1] == sc.frame && setup[10] == sc.box_x && static_cast<int>(setup[11] & 0xFFFFu) == sc.job.y1 + 1;
+        if (!below || (flat && v[0].z == 0 && v[1].z == 0 && v[2].z == 0)) return 0;
+        sc.stage = Scene::kNone;
+    }
     if (sc.stage == Scene::kNone) {
         if (flat && v[0].z == 0 && v[1].z == 0 && v[2].z == 0) return 0;  // the sky
         emit_all();  // what was drawn before is none of the scene's batches
@@ -4461,6 +4477,19 @@ void encode_present(WGPUCommandEncoder enc, WGPUTextureView view, const WGPUPass
     wgpuRenderPassEncoderRelease(rp);
 }
 
+// The distances of the picture that encode_present shows, for ReShade (depth_share.hpp)
+void share_depth(WGPUCommandEncoder enc) {
+    share::Picture p;
+    p.distances = enhance::kept(g_kept_shown);
+    for (int i = 0; i < 4 && g_kept_shown >= 0; ++i) p.box[i] = static_cast<float>(g_kept_box[g_kept_shown][i]) * static_cast<float>(g_scale);
+    p.width = post::g_blit[0], p.height = post::g_blit[1];
+    if (post::g_blit[4] & 2u) p.lower = 0.5f * static_cast<float>(post::g_blit[4] >> 8) / static_cast<float>(std::max(post::g_blit[1], 1u));  // (blit.wgsl)
+    p.window_w = g_surface_width, p.window_h = g_surface_height;
+    const float w = static_cast<float>(g_surface_width), h = static_cast<float>(g_surface_height), aspect = picture_wide() ? 16.0f / 9.0f : 4.0f / 3.0f;
+    p.w = std::min(w, h * aspect), p.h = p.w / aspect, p.x = (w - p.w) * 0.5f, p.y = (h - p.h) * 0.5f;
+    share::encode(g_device, g_queue, enc, p);
+}
+
 // PS2_WINDOW_SHOT=<frame>:<width>x<height>:<file>.ppm, for tests: the picture as a window of that size shows it, enlarged and all
 void window_shot() {
     static const std::string spec = os::env("PS2_WINDOW_SHOT");
@@ -4985,6 +5014,7 @@ void submit(WGPUTextureView present_view, int line) {
     if (!part) probes_copy(enc);  // (what the scene asked for has not been worked out yet)
     if (present_view) {
         wt::Scope s(wt::kRenderPass);
+        if (share::wanted()) share_depth(enc);
         encode_present(enc, present_view, nullptr);
     }
     if (measure) {
@@ -6184,6 +6214,7 @@ bool init(Mode m) {
     else if (order.size() > 1) std::fprintf(stderr, "[gpu] graphics API: %s (%s could not be used, see above)\n", chosen->name, order[0].name);
     if (g_dx12_compiler) std::fprintf(stderr, "[gpu] Direct3D 12 shader compiler: %s (PS2_DX12_COMPILER=fxc|dxc picks)\n", g_dx12_compiler);
     g_queue = wgpuDeviceGetQueue(g_device);
+    ps2::enhance::want_distances(share::wanted());
 
     if (const std::string spec = os::env("PS2_GPU_PROFILE"); !spec.empty()) {
         char path[512] = {};
@@ -6598,6 +6629,11 @@ void draw(const State &st, const Vertex *v, int count) {
             std::fprintf(stderr, "[enhance] picture over: %s, stage %d\n", !g_enhancing ? "not enhanced" : g_scene.stage == Scene::kDone || g_scene.stage == Scene::kLit ? "lit" : g_scene.stage == Scene::kNone ? "no scene" : "LEFT UNLIT", static_cast<int>(g_scene.stage));
         if (!g_picture_target || !setup[1]) {  // a picture begins, or it is over
             static const bool wait = !os::env("PS2_ENHANCE_WAIT").empty();  // tests: the first picture has to have them already
+            if (!setup[1]) {  // it goes to the screen, and its distances with it
+                g_kept_shown = g_kept_there ? g_kept_next : -1;
+                if (g_kept_there) g_kept_next = 1 - g_kept_next;
+                g_kept_there = false;
+            }
             g_enhancing = setup[1] && enhance_ready();
             while (wait && setup[1] && !g_enhancing && ps2::enhance::get().any() && g_marking_state.load() != 3 && !enhance::failed()) std::this_thread::sleep_for(std::chrono::milliseconds(20)), g_enhancing = enhance_ready();
             g_scene = {};

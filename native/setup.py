@@ -102,10 +102,21 @@ def jobs():
     return max(1, min((os.cpu_count() or 4) * 3 // 4, int(m.all // 1.2e9)))
 
 
+def forget_learned(name):
+    """While it runs the game notes code it met for the first time beside what the setup made (entry points, overlays, programs of the vector processors). Built in at the next update that
+    made a game of its own for everybody who had played: here it starts from the package and the disc alone, so an updated game is the one a fresh setup makes."""
+    folder = os.path.join(ENGINE, 'games', name)
+    if os.path.exists(os.path.join(folder, 'entries.txt')):
+        os.remove(os.path.join(folder, 'entries.txt'))
+    for part in ('overlays', 'vu0', 'vu1', 'vu0-live', 'vu1-live'):
+        shutil.rmtree(os.path.join(folder, part), ignore_errors=True)
+
+
 def translate(which):
     """The game's machine code as C++ in generated/<name>."""
     _, name, program, folder = game.GAMES[which]
     say('@part 0 4')
+    forget_learned(name)
     game.prepare(which)
     say('@part 1 4')
     out, there = os.path.join('generated', name), os.path.join('games', name)

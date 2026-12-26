@@ -1,4 +1,5 @@
 #include "kernel.hpp"
+#include "ps2/os.hpp"
 #include "dispatch_cache.hpp"
 
 #include "hw.hpp"
@@ -857,6 +858,10 @@ void pace_copy() {
     const std::uint64_t before = g_copy_count.pictures;
     g_copy_count.picture(frame);
     if (g_copy_count.pictures != before) {
+        // Porting work: PS2_PICTURE_LOG=<file>: the refreshes at which the game had a new picture. Where numbers are missing the game itself left pictures out,
+        // which looks like a dip and is in no measurement of late pictures (runs/gaps.py)
+        static std::FILE *const log = [] { const std::string path = os::env("PS2_PICTURE_LOG"); return path.empty() ? nullptr : os::open(path, "w"); }();
+        if (log) std::fprintf(log, "%llu\n", static_cast<unsigned long long>(frame));
         const Thread *t = current();
         ++g_copy_where[late ? 3 : g_in_handler ? 1 : t && t->status == kRun ? 0 : 2];
     }

@@ -21,6 +21,7 @@ const Addresses kAddresses{
     .pose_half = ENTER(0x1D5A50), .pose_done = ENTER(0x1D5AB0), .pose_record = 19, .pose_owner = 18, .pose_man = 17,
     .pose_routine = 0x1D5740, .pose_back = 0x1D54F4, .pose_last = 0x31, .pose_more = 0x7C00, .pose_skipped = 21,
     .person_left_out = ENTER(0x1DBCC4), .listed_place = 19,
+    .effects = 0x5E3DD0, .hit_before = ENTER(0x1E0930), .hit_first = ENTER(0x1E0598), .hit_noted = 0x1E0930,
     .stage = 0, .names = 0x397A10,
 };
 

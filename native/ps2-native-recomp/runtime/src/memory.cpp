@@ -2,6 +2,9 @@
 #include "ipu/ipu.hpp"
 #include "vu_micro.hpp"
 #include "ps2/memory.hpp"
+#include "ps2/os.hpp"
+#include "ps2/cpu.hpp"
+#include "ps2/system.hpp"
 #include "ps2/system.hpp"
 
 #include <atomic>
@@ -30,7 +33,9 @@ enum class Region { Ram, Scratchpad, Io, Vu, Rom, None };
 bool g_watch_on = false;
 std::uint32_t g_watch_base = 0, g_watch_end = 0;
 
+namespace storemap { void begin(); }
 void init_watch() {
+    storemap::begin();
     if (const char *spec = std::getenv("PS2_WATCH")) {
         std::uint32_t base = 0, len = 0;
         if (std::sscanf(spec, "%x,%x", &base, &len) == 2 && len) {
@@ -100,32 +105,64 @@ inline std::uint8_t *spr_at(std::uint32_t a) { return g_spr + (a & (kScratchpadS
 
 }  // namespace
 
+// Porting work: PS2_STORE_MAP=<file>: which routine writes where, 32 bytes to a block, once each: (where the game's code last came back to, its return address,
+// block). Compared between a small and a large battle (runs/storemap.py) it shows tables that are too small. Only with DW4_CREW=0: one thread.
+namespace storemap {
+struct Slot { std::uint32_t pc, ra, block; };
+Slot *g_slots = nullptr;
+constexpr std::uint32_t kSlots = 1u << 23;
+std::uint32_t g_used = 0;
+void note(std::uint32_t a) {
+    const std::uint32_t pc = g_cpu.pc & ~kUnwind, ra = g_cpu.r[31].w[0], block = (a & 0x1FFFFFFFu) >> 5;
+    static Slot last{};
+    if (last.pc == pc && last.ra == ra && last.block == block) return;
+    last = {pc, ra, block};
+    std::uint32_t h = (pc * 0x9E3779B1u ^ ra * 0x85EBCA6Bu ^ block * 0xC2B2AE35u);
+    for (h = (h ^ h >> 15) % kSlots; g_slots[h].pc; h = (h + 1) % kSlots)
+        if (g_slots[h].pc == pc && g_slots[h].ra == ra && g_slots[h].block == block) return;
+    if (g_used++ < kSlots / 10 * 8) g_slots[h] = last;
+}
+void begin() {
+    static const std::string path = os::env("PS2_STORE_MAP");
+    if (path.empty()) return;
+    g_slots = static_cast<Slot *>(std::calloc(kSlots, sizeof(Slot)));
+    if (!g_watch_on) g_watch_on = true, g_store_ram_end = 0;
+    std::atexit([] {
+        if (std::FILE *f = os::open(path, "wb")) {
+            for (std::uint32_t i = 0; i < kSlots; ++i) if (g_slots[i].pc) std::fwrite(&g_slots[i], sizeof(Slot), 1, f);
+            std::fclose(f);
+        }
+        std::fprintf(stderr, "[storemap] %u entries\n", g_used);
+    });
+}
+}  // namespace storemap
+
 void st8_other(std::uint32_t a, std::uint8_t v) {
-    if (g_watch_on) [[unlikely]] return st8_watched(a, v);
+    if (g_watch_on) [[unlikely]] { if (storemap::g_slots) storemap::note(a); return st8_watched(a, v); }
     if (scratchpad(a)) { *spr_at(a) = v; return; }
     slow_st8(a, v);
 }
 
 void st16_other(std::uint32_t a, std::uint16_t v) {
-    if (g_watch_on) [[unlikely]] return st16_watched(a, v);
+    if (g_watch_on) [[unlikely]] { if (storemap::g_slots) storemap::note(a); return st16_watched(a, v); }
     if (scratchpad(a)) { store(spr_at(a), v); return; }
     slow_st16(a, v);
 }
 
 void st32_other(std::uint32_t a, std::uint32_t v) {
-    if (g_watch_on) [[unlikely]] return st32_watched(a, v);
+    if (g_watch_on) [[unlikely]] { if (storemap::g_slots) storemap::note(a); return st32_watched(a, v); }
     if (scratchpad(a)) { store(spr_at(a), v); return; }
     slow_st32(a, v);
 }
 
 void st64_other(std::uint32_t a, std::uint64_t v) {
-    if (g_watch_on) [[unlikely]] return st64_watched(a, v);
+    if (g_watch_on) [[unlikely]] { if (storemap::g_slots) storemap::note(a); return st64_watched(a, v); }
     if (scratchpad(a)) { store(spr_at(a), v); return; }
     slow_st64(a, v);
 }
 
 void st128_other(std::uint32_t a, const Reg128 &v) {
-    if (g_watch_on) [[unlikely]] return st128_watched(a, v);
+    if (g_watch_on) [[unlikely]] { if (storemap::g_slots) storemap::note(a); return st128_watched(a, v); }
     if (scratchpad(a)) { std::memcpy(spr_at(a), &v, 16); return; }
     slow_st128(a, v);
 }

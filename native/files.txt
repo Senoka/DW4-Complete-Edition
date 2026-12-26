@@ -40,6 +40,7 @@ native/mods/build_unique.py
 native/mods/build_voices.py
 native/mods/build_vu.py
 native/mods/draw_icons.py
+native/mods/draw_portraits.py
 native/mods/limits.txt
 native/mods/numbers.txt
 native/mods/numbers_emp.txt
@@ -196,6 +197,8 @@ native/ps2-native-recomp/runtime/src/gs/gpu/card.inl
 native/ps2-native-recomp/runtime/src/gs/gpu/card.wgsl
 native/ps2-native-recomp/runtime/src/gs/gpu/card_store.wgsl
 native/ps2-native-recomp/runtime/src/gs/gpu/card_unpack.wgsl
+native/ps2-native-recomp/runtime/src/gs/gpu/depth_share.cpp
+native/ps2-native-recomp/runtime/src/gs/gpu/depth_share.hpp
 native/ps2-native-recomp/runtime/src/gs/gpu/enhance.cpp
 native/ps2-native-recomp/runtime/src/gs/gpu/enhance.hpp
 native/ps2-native-recomp/runtime/src/gs/gpu/enhance.wgsl

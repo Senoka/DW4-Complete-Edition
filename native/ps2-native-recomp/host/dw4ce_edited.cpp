@@ -594,6 +594,7 @@ bool opens_editor(Cpu &c) {
 
 // 0x12E104 in the main loop: mode s3 begins. After the editor it would be the menu, but who came for the editor goes back
 std::uint32_t mode_begins(Cpu &c) {
+    battle_is_over();
     if (!complete_edition() || c.r[19].w[0] != kMenuMode || ld32(kCameForThis) != 1) return 0;
     st32(kCameForThis, 0);
     empires_now(c);

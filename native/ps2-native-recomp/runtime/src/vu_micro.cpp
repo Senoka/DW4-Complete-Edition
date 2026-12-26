@@ -1511,7 +1511,7 @@ std::uint32_t step_limit(int n) {
 bool note_unended(int n, std::uint32_t address) {
     const bool lost = vif::lost_stream(n);
     if (lost && ++g_unended[n] > kLostFullRuns) return false;
-    std::fprintf(stderr, "[vu%d] program at 0x%04X did not end\n", n, address);
+    std::fprintf(stderr, "[vu%d] frame %llu: program at 0x%04X did not end\n", n, static_cast<unsigned long long>(frame_count()), address);
     if (lost && g_unended[n] == kLostFullRuns)
         std::fprintf(stderr, "[vu%d] VIF%d lost its place in the stream, so it starts programs the game never asked for: from here on each is stopped after %u instructions and not "
                              "named, until the game resets VIF%d\n", n, n, kLostStepLimit, n);

@@ -57,7 +57,7 @@ constexpr std::uint32_t kSelectFile = 2, kEnterName = 3, kOurs = 4, kConfirm = 7
 // ours
 constexpr std::uint32_t kPage = 0x50F4000, kBlock = kPage + 0x100, kTitle = kPage + 0x280, kPicture = 0x50F5000, kPackets = 0x5100000, kPacketSize = 0x8000;
 constexpr std::uint32_t kReady = kPage, kRow = kPage + 4, kShown = kPage + 0x30, kLoadedStyle = kPage + 0x38, kPlace = kPage + 0x3C, kKept = kPage + 0x40, kOld = kPage + 0x84,
-                        kPartBytes = kPage + 0x90, kReadyMark = 0x34454449;
+                        kPartBytes = kPage + 0x90, kWaiting = kPage + 0xA0, kAsked = kPage + 0xA4, kReadyMark = 0x34454449;
 enum Value : std::uint32_t { kFigure, kVoice, kType, kSkill, kColour, kPart, kMoves = kPart + 4, kValues };
 constexpr std::uint32_t value_at(std::uint32_t v) { return kPage + 8 + v * 4; }
 std::uint32_t value(std::uint32_t v) { return ld32(value_at(v)); }
@@ -118,13 +118,18 @@ void free_model(const Cpu &c, std::uint32_t at) {
     st32(at + 0x78, 0);
 }
 
-// The figure of Empires on one of the two people the editor shows
-void load_figure(const Cpu &c, std::uint32_t body, std::uint32_t figure) {
-    if (ld32(kShown + body * 4) == figure + 1) return;
+// The figure of Empires on one of the two people the editor shows. True when it is there. While the picture before is still being read (the channel of the vector unit runs) nothing it is made of
+// may go: then he stays as he is, and show_waiting asks again. Changed at once, the vector unit got pieces of the new model as commands.
+bool load_figure(const Cpu &c, std::uint32_t body, std::uint32_t figure) {
+    if (ld32(kShown + body * 4) == figure + 1) return true;
     std::uint32_t i = 0;
     while (i < kinds::kMostBodies && ld8(kBodyList + i) != 42 + body && ld8(kBodyList + i) != kNoBody) ++i;
     const std::uint32_t parts = ld32(kPartsLoaded);
-    if (ld8(kBodyList + i) != 42 + body || !parts) return;
+    if (ld8(kBodyList + i) != 42 + body || !parts) return true;
+    const std::uint32_t now = static_cast<std::uint32_t>(frame_count());
+    if (!ld32(kAsked)) st32(kAsked, now);
+    if (ld32(0x10009000) & 0x100 && now - ld32(kAsked) < 10) return false;
+    st32(kAsked, 0);
     // he goes, with everything he is made of
     const std::uint32_t shape = kShapes + (kFirstPerson + body) * 48;
     if (const std::uint32_t was = ld32(shape)) st8(was + 0x39A, 0), st32(shape, 0);
@@ -160,6 +165,7 @@ void load_figure(const Cpu &c, std::uint32_t body, std::uint32_t figure) {
         }
     }
     st32(kShown + body * 4, figure + 1);
+    return true;
 }
 
 // The moves of a character: in the game's list already, or in our place behind it
@@ -202,13 +208,19 @@ void take_weapon(const Cpu &c, std::uint32_t body, std::uint32_t style) {
 
 void show_person(const Cpu &c, std::uint32_t body) {
     const std::uint32_t style = value(kMoves);
-    load_figure(c, body, value(kFigure));
+    st32(kWaiting, 0);
+    if (!load_figure(c, body, value(kFigure))) return st32(kWaiting, body + 1);
     load_style(c, style);
     for (std::uint32_t i = 0; i < 4; ++i) st8(kPartBytes + i, static_cast<std::uint8_t>(value(kPart + i)));
     guest(c, 0x2376F0, {body, value(kColour), 3, kPartBytes});
     take_weapon(c, body, style);
     for (std::uint32_t b = 0; b < 2; ++b)  // the other one may still have had the moves that are gone
         if (ld8(person(b) + 0x193)) guest(c, 0x237530, {b, style});
+}
+
+// Every picture of the editor: somebody whose figure is being changed
+void show_waiting(const Cpu &c) {
+    if (const std::uint32_t body = ld32(kWaiting); body == 1 || body == 2) show_person(c, body - 1);
 }
 
 // ---------------------------------------------------------------- the values
@@ -391,7 +403,7 @@ std::uint32_t files_wanted(Cpu &) {
     if (!here_now()) return 0;
     const bool ours = on();
     for (std::uint32_t body = 0; body < 2; ++body) figures::show(body, ours ? static_cast<int>(body * 3) : -1), st32(kShown + body * 4, body * 3 + 1);
-    st32(kPlace, 0), st32(kLoadedStyle, 0), st32(kReady, 0);
+    st32(kPlace, 0), st32(kLoadedStyle, 0), st32(kReady, 0), st32(kWaiting, 0), st32(kAsked, 0);
     if (ours) begin_new();
     return 0;
 }
@@ -421,6 +433,7 @@ std::uint32_t file_chosen(Cpu &c) {
 // Left and right turn over to the four files before and behind these (dw4ce_edited.cpp), and so do up and down at the ends.
 std::uint32_t file_input(Cpu &c) {
     if (!ours_now()) return 0;
+    show_waiting(c);
     const std::uint32_t page = ld32(kFilePage), slot = ld8(page + 0x4930), pressed = ld32(kPressed), moved = ld32(kRepeated);
     if (!(pressed & (kCross | kTriangle | kSquare)) && moved & (kLeft | kRight)) {
         edited::turn_page(c, moved & kLeft ? -1 : 1);
@@ -486,6 +499,7 @@ void speak_sample(const Cpu &c) {
 // 0x61E540: a picture of the page, looking at the buttons
 std::uint32_t page_input(Cpu &c) {
     if (!ours_now()) return 0;
+    show_waiting(c);
     speak_sample(c);
     const std::uint32_t page = ld32(kGenderPage), body = body_shown(), pressed = ld32(kPressed), repeated = ld32(kRepeated), row = ld32(kRow), back = c.r[31].w[0] | kReturn;
     if (ld32(page + 0x290)) return guest(c, 0x62CD40, {body}), back;  // the figures are changing places
@@ -548,7 +562,7 @@ std::uint32_t file_label(Cpu &c) {
 std::uint32_t file_drawn(Cpu &c) {
     if (!ours_now()) return 0;
     const std::uint32_t page = ld32(kFilePage), slot = ld8(page + 0x4930), first = edited::file_at(0);
-    Packet p(kPackets + (ld32(kBuffer) & 1) * kPacketSize);
+    Packet p(kPackets + (2 + (ld32(kBuffer) & 1)) * kPacketSize);  // not the page's place: when one becomes the other both are in one picture
     const std::string which = "Files " + std::to_string(first + 1) + " to " + std::to_string(first + 4) + " of " + std::to_string(edited::kShelf);
     text(p, which, 0x262 - width(which), 40, 300, ld8(page + 0x4933), 0xFFC6);
     if (slot <= 3 && ld8(kSlots + slot * kSlot) && ld8(kSlots + slot * kSlot + 0x1E) < kMovesets) {

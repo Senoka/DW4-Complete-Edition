@@ -26,8 +26,8 @@ struct Settings {
     int fov = 45;          // how wide the camera sees in battle, in degrees across a 4:3 picture: 45 (the original) to 90. 16:9 shows more at the sides
     int height = 0;        // how much higher the camera behind the player is, 0 (the original) to graphics::kHeights
     int filter = 0;        // how textures are read, 0 (the original) to graphics::kFilters
-    // The effects (ps2/enhance.hpp), all 0 in the original: 0 to 3, sunbeams 0 or 1; edges is ANTI-ALIASING
-    int shadows = 0, shade = 0, light = 0, surfaces = 0, glow = 0, colors = 0, sunbeams = 0, edges = 0;
+    // The effects (ps2/enhance.hpp), all 0 in the original: 0 to 3, sunbeams 0 or 1; shade is AMBIENT OCCLUSION, lens DEPTH OF FIELD, edges ANTI-ALIASING
+    int shadows = 0, shade = 0, light = 0, surfaces = 0, glow = 0, colors = 0, sunbeams = 0, lens = 0, edges = 0;
     bool turn_lock = true; // an attack turns to the one it hits, whatever the stick says. Off: as in Empires, where the stick comes first (Xtreme Legends only)
     int upscaling = 0;     // how a picture smaller than the screen is enlarged: 0 plainly, 1 with AMD's FSR 1 (ps2/video.hpp)
     bool unique = true;    // the better known officers have the weapons and moves of characters that suit them (dw4ce_unique.cpp)
@@ -91,7 +91,7 @@ bool visit(const ps2::Cpu &, std::uint32_t n, float &x, float &z);
 void as_they_were();
 bool painted(std::uint32_t face, std::uint32_t file);  // the painting of the results that belongs to it
 void battle(ps2::Cpu &, bool wanted);  // a battle is about to put together which bodies it needs
-std::uint32_t parts_loaded(ps2::Cpu &), parts_placed(ps2::Cpu &), parts_freed(ps2::Cpu &), parts_drawn(ps2::Cpu &), model_asked(ps2::Cpu &), body_asked(ps2::Cpu &), face_sent(ps2::Cpu &), face_speaks(ps2::Cpu &);
+std::uint32_t parts_loaded(ps2::Cpu &), parts_placed(ps2::Cpu &), parts_freed(ps2::Cpu &), parts_drawn(ps2::Cpu &), model_asked(ps2::Cpu &), body_asked(ps2::Cpu &), face_sent(ps2::Cpu &), face_of_character(ps2::Cpu &), face_speaks(ps2::Cpu &);
 std::uint32_t face_sent_of(ps2::Cpu &), face_asked(ps2::Cpu &), bar_wanted(ps2::Cpu &), bar_loaded(ps2::Cpu &), scene(ps2::Cpu &), talker_loaded(ps2::Cpu &), talker_edited(ps2::Cpu &), painting_edited(ps2::Cpu &), body_asked_empires(ps2::Cpu &);  // Empires
 std::uint32_t face_of(std::uint32_t record), face_of_player(std::uint32_t portrait), face_block(std::uint32_t face);  // portraits of their own; 0: none
 }
@@ -133,7 +133,7 @@ void every_frame();                        // at every vertical blank, on the em
 // The rows of our settings, in both games (dw4ce_menu.cpp): those of the two GRAPHICS pages, the others stand on the games' own pages
 namespace graphics {
 enum Row { original_game, level_view, troop_view, soldiers, field_of_view, camera_height, turn_camera, center_camera, attack_centering, cpu_power, defaults,                   // the battle
-           effects, fx_shadows, fx_shade, fx_light, fx_surfaces, fx_glow, fx_sunbeams, fx_colors, fx_edges, fx_defaults,                        // the effects
+           effects, fx_shadows, fx_shade, fx_light, fx_surfaces, fx_glow, fx_sunbeams, fx_lens, fx_colors, fx_edges, fx_defaults,                        // the effects
            resolution, upscaling, texture_filter, aspect, vsync, frame_skip, renderer, buttons, screen_defaults,                                            // the screen
            squad_size, mass_battles, turn_lock, unique_officers, sounds_at_once };
 constexpr int kPages = 3, kAllRows = squad_size, kMostRows = effects > resolution - effects ? effects : resolution - effects;  // of all pages, and of the longest one
@@ -206,6 +206,8 @@ std::uint32_t opens(ps2::Cpu &), opened(ps2::Cpu &), down(ps2::Cpu &), up(ps2::C
 }
 
 // The main menu: the original's modes from the start, and EMPIRE MODE (dw4ce_mainmenu.cpp)
+void battle_is_over();  // the main menu begins: nothing of a battle is remembered any more (dw4ce.cpp)
+
 namespace main_menu {
 std::uint32_t logos(ps2::Cpu &), original_loaded(ps2::Cpu &), entries_made(ps2::Cpu &), unknown_mode(ps2::Cpu &);
 }
@@ -300,6 +302,7 @@ constexpr std::uint32_t kRankPlaces = 50;                       // five rankings
 bool speaks_as_officer(std::uint32_t player);                 // one of them, or an edited officer with one of their voices
 bool officer(std::uint32_t number);                             // 47 or 48
 std::uint32_t record_of_player(std::uint32_t number), name_of(std::uint32_t record), portrait_of(std::uint32_t record);
+std::uint32_t xtreme_number(), xtreme_record();  // who plays the Xtreme mode: his number, and which officer if he is one
 std::uint32_t rank_record(std::uint32_t place);                 // which officer is at this place
 void set_rank_record(std::uint32_t place, std::uint32_t record);
 void draw_versus_name(std::uint32_t number, std::uint32_t pixels);
@@ -315,7 +318,7 @@ void every_frame();
 bool snapshot(std::vector<std::uint32_t> &out);  // everybody at this moment, for native/tools/crowd.py
 std::string morale_report();                      // each commander's morale and how many have fallen, for the logs
 std::uint32_t sound_at(ps2::Cpu &), sound(ps2::Cpu &), sounds_sent(ps2::Cpu &), noise(ps2::Cpu &), push_all(ps2::Cpu &), push_one(ps2::Cpu &), push_pair(ps2::Cpu &),
-    morale_changes(ps2::Cpu &), target_kept(ps2::Cpu &), target_new(ps2::Cpu &), player_near(ps2::Cpu &), circle_starts(ps2::Cpu &), circle_goes_on(ps2::Cpu &), strike(ps2::Cpu &), contact_soldier(ps2::Cpu &), contact_other(ps2::Cpu &), contact_line(ps2::Cpu &);
+    morale_changes(ps2::Cpu &), target_kept(ps2::Cpu &), target_new(ps2::Cpu &), was_hit(ps2::Cpu &), is_hit(ps2::Cpu &), none_hit(ps2::Cpu &), player_near(ps2::Cpu &), circle_starts(ps2::Cpu &), circle_goes_on(ps2::Cpu &), strike(ps2::Cpu &), contact_soldier(ps2::Cpu &), contact_other(ps2::Cpu &), contact_line(ps2::Cpu &);
 }
 
 }

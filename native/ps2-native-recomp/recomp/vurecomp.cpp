@@ -85,7 +85,11 @@ int main(int argc, char **argv) {
             std::fprintf(stderr, "VU%d recording directory is unavailable: %s\n", unit, ps2::os::utf8(dir).c_str());
             return false;
         }
-        for (const auto &e : fs::directory_iterator(dir)) {
+        // by name: a drive lists its files in an order of its own (NTFS by name, exFAT as they were written), and the generated files should be the same on every PC
+        std::vector<fs::directory_entry> files;
+        for (const auto &e : fs::directory_iterator(dir)) files.push_back(e);
+        std::sort(files.begin(), files.end(), [](const fs::directory_entry &a, const fs::directory_entry &b) { return a.path().filename() < b.path().filename(); });
+        for (const auto &e : files) {
             if (e.path().extension() != ".bin" || !e.is_regular_file()) continue;
             unsigned long long key = 0;
             unsigned entry = 0;

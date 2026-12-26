@@ -24,12 +24,24 @@ fn card_place(x: f32, y: f32, z: f32) -> vec4<f32> {
 // Six corners a shape. A triangle uses three: its samples lie at the top left of the card's (0.5 further on), and its corners stay exact.
 // A sprite, and the half of an upright rectangle (shade_at decides such ones by the console's pixels), is its box; shade_at throws away
 // what does not belong to it.
+// A shape of which nothing is left within the game's scissor (its box ends before it begins): a menu that waits beside the screen, say. The painter puts it into no tile. Here it would go
+// through the card in its full size, with every sample thrown away again: 119 ms of 121 in the menu of Xtreme Mode (1.7).
+fn card_hidden(p: u32) -> bool {
+    let lo = data[p + 2u];
+    let hi = data[p + 3u];
+    return (hi & 0xFFFFu) < (lo & 0xFFFFu) || (hi >> 16u) < (lo >> 16u);
+}
+
 @vertex
 fn vs_card(@builtin(vertex_index) i: u32) -> CardCorner {
     let p = prm(1u) + i / 6u * PRIM_WORDS;
     let n = i % 6u;
     var out: CardCorner;
     out.p = p;
+    if (card_hidden(p)) {
+        out.at = vec4<f32>(-2.0, -2.0, 0.5, 1.0);
+        return out;
+    }
     var x = array<f32, 3>(fat(p + 4u), fat(p + 6u), fat(p + 8u));
     var y = array<f32, 3>(fat(p + 5u), fat(p + 7u), fat(p + 9u));
     let flags = data[prm(2u) + data[p] * SETUP_WORDS];
@@ -99,6 +111,11 @@ fn vs_quick(@builtin(vertex_index) i: u32) -> QuickCorner {
     let p = prm(1u) + i / 6u * PRIM_WORDS;
     let c = select(i % 6u, 0u, i % 6u > 2u);
     let s = prm(2u) + data[p] * SETUP_WORDS;
+    if (card_hidden(p)) {
+        var none: QuickCorner;
+        none.at = vec4<f32>(-2.0, -2.0, 0.5, 1.0);
+        return none;
+    }
     var z = f32(data[p + 24u]) + select(0.0, fat(p + 24u + c), c != 0u);
     if (prm(21u) != 0u) {
         z = z + part_of(p, c);

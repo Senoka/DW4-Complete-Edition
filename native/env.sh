@@ -22,9 +22,11 @@ export PS2_QOS="${PS2_QOS:-1}" PS2_TILE_THREAD="${PS2_TILE_THREAD:-1}" PS2_GPU_S
 # compilers at once: half of the processor's threads, so that the PC stays usable
 if [ -z "${PS2_JOBS:-}" ]; then PS2_JOBS=$(( ${NUMBER_OF_PROCESSORS:-4} / 2 )); [ "$PS2_JOBS" -ge 1 ] || PS2_JOBS=1; fi
 export PS2_JOBS
-XL_ISO="$DW4_ROOT/Dynasty Warriors 4 - Xtreme Legends (USA).iso"
-DW4_ISO="$DW4_ROOT/Dynasty Warriors 4 (USA).iso"
-EMP_ISO="$DW4_ROOT/Dynasty Warriors 4 - Empires (USA).iso"
+# the disc images: beside the project, or one folder up (the folder that holds the game and the work)
+[ -f "$DW4_ROOT/Dynasty Warriors 4 - Xtreme Legends (USA).iso" ] && DW4_DISCS="$DW4_ROOT" || DW4_DISCS="$DW4_ROOT/.."
+XL_ISO="$DW4_DISCS/Dynasty Warriors 4 - Xtreme Legends (USA).iso"
+DW4_ISO="$DW4_DISCS/Dynasty Warriors 4 (USA).iso"
+EMP_ISO="$DW4_DISCS/Dynasty Warriors 4 - Empires (USA).iso"
 if [ -f "$DW4_NATIVE/discs.txt" ]; then
   while IFS='=' read -r key value; do
     case "$key" in XL) XL_ISO="$value" ;; DW4) DW4_ISO="$value" ;; EMPIRES) EMP_ISO="$value" ;; esac

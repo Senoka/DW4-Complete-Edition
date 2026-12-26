@@ -39,7 +39,7 @@ def read(folder, path, game):
                 sys.exit('%s is shorter than expected' % name)
             memory[to:to + count] = data
         out = os.path.join(game, unit, part[0] + '.bin')
-        stamp += 1
+        stamp += 2  # (a drive with exFAT keeps every second second only)
         if os.path.exists(out) and open(out, 'rb').read() == memory:
             there += 1
         else:

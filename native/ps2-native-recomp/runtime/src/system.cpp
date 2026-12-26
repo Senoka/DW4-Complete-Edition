@@ -497,6 +497,19 @@ void vblank() {
     schedule(hw::kEventVblankEnd + 100, now() + hblank_cycles() * 22u, [] { iop::vblank(false); });
     kernel::on_vblank_start();
     if (g_options.max_frames && g_frames >= g_options.max_frames) halt("frame limit reached");
+    // Porting work: PS2_SAVE_STATES=<frame>:<file>;<frame>:<file>...: several states in one run (--save-state is for one)
+    static const std::vector<std::pair<std::uint64_t, std::string>> states = [] {
+        std::vector<std::pair<std::uint64_t, std::string>> v;
+        std::string all = os::env("PS2_SAVE_STATES");
+        for (std::size_t at = 0; at < all.size();) {
+            const std::size_t end = std::min(all.find(';', at), all.size()), colon = all.find(':', at);
+            if (colon < end) v.emplace_back(std::strtoull(all.c_str() + at, nullptr, 10), all.substr(colon + 1, end - colon - 1));
+            at = end + 1;
+        }
+        return v;
+    }();
+    for (const auto &[frame, path] : states)
+        if (frame == g_frames) g_options.save_state_path = path, g_state_request = g_file_state_request = true;
     if (g_options.save_state_frame && g_frames == g_options.save_state_frame) g_state_request = g_file_state_request = true;
     if (quick::vblank_tick()) g_state_request = true;  // F5, F8 or F9 was pressed: served at the same safe point
     schedule(hw::kEventVblank, now() + frame_cycles(g_frames), vblank);

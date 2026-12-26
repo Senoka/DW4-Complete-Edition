@@ -77,23 +77,26 @@ int *effect(Settings &s, int row) {
     case fx_surfaces: return &s.surfaces;
     case fx_glow: return &s.glow;
     case fx_sunbeams: return &s.sunbeams;
+    case fx_lens: return &s.lens;
     case fx_colors: return &s.colors;
     case fx_edges: return &s.edges;
     default: return nullptr;
     }
 }
-// EFFECTS sets all of them: off, low, medium, high. In the order of the rows
-constexpr int kSets[kLevels + 1][fx_edges - fx_shadows + 1] = {{0, 0, 0, 0, 0, 0, 0, 0}, {1, 1, 1, 1, 1, 0, 1, 1}, {2, 2, 2, 2, 1, 1, 1, 2}, {3, 3, 2, 2, 1, 1, 1, 3}};
+// EFFECTS sets all of them: off, low, medium, high. In the order of the rows. All but DEPTH OF FIELD: a blurred distance is a matter of taste, so that
+// one is only ever switched on by itself (off it goes with the others)
+constexpr int kSets[kLevels + 1][fx_edges - fx_shadows + 1] = {{0, 0, 0, 0, 0, 0, 0, 0, 0}, {1, 1, 1, 1, 1, 0, 0, 1, 1}, {2, 2, 2, 2, 1, 1, 0, 1, 2}, {3, 3, 2, 2, 1, 1, 0, 1, 3}};
 int set_of(Settings s) {  // -1: a mix of one's own
     for (int k = 0; k <= kLevels; ++k) {
         bool same = true;
-        for (int r = fx_shadows; r <= fx_edges; ++r) same = same && *effect(s, r) == kSets[k][r - fx_shadows];
+        for (int r = fx_shadows; r <= fx_edges; ++r) same = same && (*effect(s, r) == kSets[k][r - fx_shadows] || (r == fx_lens && k));
         if (same) return k;
     }
     return -1;
 }
 void put_set(Settings &s, int k) {
-    for (int r = fx_shadows; r <= fx_edges; ++r) *effect(s, r) = kSets[k][r - fx_shadows];
+    for (int r = fx_shadows; r <= fx_edges; ++r)
+        if (r != fx_lens || !k) *effect(s, r) = kSets[k][r - fx_shadows];
 }
 }
 // SMOOTH EDGES of 1.2 was on: the step of ANTI-ALIASING that leaves EFFECTS where it stood, or the one that looks the same
@@ -108,6 +111,9 @@ int fx_level(int row) {
     if (row != effects) return *effect(s, row);
     const int k = set_of(s);
     if (k >= 0) return k;
+    bool others = false;
+    for (int r = fx_shadows; r <= fx_edges; ++r) others = others || (r != fx_lens && *effect(s, r));
+    if (!others) return 0;  // nothing but DEPTH OF FIELD, which is not one of the set
     int least = 1;  // a mix: the set it has at least as much as, but never off
     for (int n = 1; n <= kLevels; ++n) {
         bool all = true;
@@ -120,7 +126,7 @@ std::string effects_text() {
     Settings s = settings();
     std::string text = "effects ";
     const int k = set_of(s);
-    if (k >= 0) return text + (k == 0 ? "off" : k == 1 ? "low" : k == 2 ? "medium" : "high");
+    if (k >= 0) return text + (k == 0 ? "off" : k == 1 ? "low" : k == 2 ? "medium" : "high") + (s.lens ? ", depth of field " + std::to_string(s.lens) : "");
     for (int r = fx_shadows; r <= fx_edges; ++r) text += std::to_string(*effect(s, r));
     return text;
 }
@@ -144,13 +150,13 @@ void save() {
                     "# 0: the stick turns you while you attack, as in Empires. 1: attacks turn to the enemy, as in the original Xtreme Legends.\nturn_lock = %d\n"
                     "# 1: the better known officers have weapons and moves that suit them. 0: plain ones, as in the original.\nunique_officers = %d\n"
                     "# From the SOUND page: how many times the original's sounds may play at once.\nsounds_at_once = %d\n"
-                    "# The second GRAPHICS page, 0 is as in the original: 0 to 3, sunbeams 0 or 1.\nshadows = %d\nambient_shade = %d\nlighting = %d\nsurfaces = %d\nglow = %d\ncolors = %d\nsunbeams = %d\nanti_aliasing = %d\n"
+                    "# The second GRAPHICS page, 0 is as in the original: 0 to 3, sunbeams 0 or 1.\nshadows = %d\nambient_occlusion = %d\nlighting = %d\nsurfaces = %d\nglow = %d\ncolors = %d\nsunbeams = %d\ndepth_of_field = %d\nanti_aliasing = %d\n"
                     "# What draws, from the next start on: 0 Direct3D 12, 1 Vulkan. When it cannot start the other one does.\nvulkan = %d\n"
                     "# 1: every picture waits for the screen, even and without tearing. 0: it is shown at once.\nvsync = %d\n"
                     "# 1: a computer that cannot draw every picture in time leaves some out, and the game keeps its speed. 0: the game goes slower.\nframe_skip = %d\n"
                     "# How a picture smaller than the screen is enlarged: 0 plainly, 1 with AMD FSR.\nupscaling = %d\n"
                     "# 1: the games show the buttons of an Xbox controller.\nxbox_buttons = %d\n",
-                 s.original ? 1 : 0, s.level_view, s.troop_view, s.troops, s.fov, s.height, s.turn ? 1 : 0, s.center ? 1 : 0, s.center_attack ? 1 : 0, s.power, filter_places(s.filter), s.squad, s.crowded ? 1 : 0, s.turn_lock ? 1 : 0, s.unique ? 1 : 0, s.sounds, s.shadows, s.shade, s.light, s.surfaces, s.glow, s.colors, s.sunbeams, s.edges, s.vulkan ? 1 : 0, s.vsync ? 1 : 0, s.frame_skip ? 1 : 0, s.upscaling, s.xbox ? 1 : 0);
+                 s.original ? 1 : 0, s.level_view, s.troop_view, s.troops, s.fov, s.height, s.turn ? 1 : 0, s.center ? 1 : 0, s.center_attack ? 1 : 0, s.power, filter_places(s.filter), s.squad, s.crowded ? 1 : 0, s.turn_lock ? 1 : 0, s.unique ? 1 : 0, s.sounds, s.shadows, s.shade, s.light, s.surfaces, s.glow, s.colors, s.sunbeams, s.lens, s.edges, s.vulkan ? 1 : 0, s.vsync ? 1 : 0, s.frame_skip ? 1 : 0, s.upscaling, s.xbox ? 1 : 0);
     std::fclose(f);
 }
 
@@ -168,13 +174,14 @@ static std::string about(int row) {
         return std::string("\n") + (l <= 0 ? "Off, as in the original." : l == 1 ? low : l == 2 ? medium : high);
     };
     switch (row) {
-    case effects: return "All the effects below at once.\n" + (set_of(s) < 0 ? std::string("Your own mix.") : level("Low.", "Medium.", "High.").substr(1));
+    case effects: return "All below but depth of field.\n" + (set_of(s) < 0 ? std::string("Your own mix.") : level("Low.", "Medium.", "High.").substr(1));
     case fx_shadows: return "Real shadows, from the sun." + level("Low.", "Medium: finer, and further away.", "High: finest, and far away.");
-    case fx_shade: return "Darker where little light gets in." + level("Low.", "Medium.", "High.");
+    case fx_shade: return "Soft shade in the corners." + level("Low.", "Medium.", "High.");
     case fx_light: return "Sun and sky on people and land." + level("Low.", "Medium.", "High: shiny armor.");
     case fx_surfaces: return "Cloth, metal, stone and grass." + level("A little structure.", "More structure.", "Rough.");
     case fx_glow: return "Fire and bright things glow." + level("Low.", "Medium.", "High.");
     case fx_sunbeams: return std::string("Sunlight in the air.\n") + (s.sunbeams ? "On." : "Off, as in the original.");
+    case fx_lens: return "A soft, blurred distance." + level("Low: only far away.", "Medium.", "High: strong, and nearer.");
     case fx_colors: return "The colors of the picture." + level("Natural.", "Vivid.", "Like a film.");
     case fx_edges: return "No more jagged edges." + level("Low.", "Medium: exact outlines too.", "High: finest.");
     case frame_skip: return s.frame_skip ? "A slow PC skips pictures\nand keeps the full speed." : "On a slow PC\nthe game itself gets slower.";
@@ -239,7 +246,7 @@ bool change(int row, int step) {
     case buttons: s.xbox = !s.xbox; break;
     case sounds_at_once: s.sounds = std::clamp(s.sounds + step, 1, kMostSounds); break;
     case effects: put_set(s, std::clamp(set_of(s) < 0 && step > 0 ? fx_level(row) : fx_level(row) + step, 0, kLevels)); break;
-    case fx_shadows: case fx_shade: case fx_light: case fx_surfaces: case fx_glow: case fx_sunbeams: case fx_colors: case fx_edges: {
+    case fx_shadows: case fx_shade: case fx_light: case fx_surfaces: case fx_glow: case fx_sunbeams: case fx_lens: case fx_colors: case fx_edges: {
         int &level = *effect(s, row);
         level = fx_switch(row) ? !level : std::clamp(level + step, 0, kLevels);
         break;
@@ -321,7 +328,7 @@ std::uint32_t grey(int row, std::uint32_t alpha) { return off(row) ? alpha * 3 /
 
 // A state saved by an older build brings that build's lettering along, which has other rows: the file's is put back
 void renew_lettering() {
-    constexpr std::uint32_t kVersion = 14;  // build_menu.py's
+    constexpr std::uint32_t kVersion = 15;  // build_menu.py's
     static bool tried = false;
     if (tried || (ld32(kMenu) != kMagic && ld32(kOldMenu) != kMagic) || ld32(kMenu + 4) == kVersion) return;  // (it lay elsewhere up to version 1.2)
     std::FILE *f = os::open(g_options.game_dir + "/menu.bin", "rb");
@@ -460,7 +467,7 @@ void draw_page() {
         bar_of(field_of_view, fov_step() + 1, fov_steps()), bar_of(camera_height, s.height + 1, kHeights + 1), bar_of(cpu_power, s.power, 4);
     }
     said(b, static_cast<int>(row), alpha);
-    text(b, (settings().xbox ? "LB / RB:  Page " : "L1 / R1:  Page ") + std::to_string(which + 1) + " of " + std::to_string(kPages), 444, 36, 190, alpha);
+    text(b, (settings().xbox ? "LB / RB:  Page " : "L1 / R1:  Page ") + std::to_string(which + 1) + " of " + std::to_string(kPages), settings().xbox ? 424 : 444, 36, settings().xbox ? 210 : 190, alpha);  // the letters of an Xbox controller are wider
     quads = b.close();
     link(b.start, quads);
 }
@@ -776,7 +783,7 @@ void open_settings(const std::string &path) {
     Settings &s = chosen();
     char line[256], name[64];
     int value;
-    bool smooth = false, stepped = false;
+    bool smooth = false, stepped = false, occlusion = false;
     s.sounds = 0, s.power = 0;
     while (std::fgets(line, sizeof line, f)) {
         if (std::sscanf(line, " %63[a-z_] = %d", name, &value) != 2) continue;
@@ -799,7 +806,9 @@ void open_settings(const std::string &path) {
         else if (n == "turn_lock") s.turn_lock = value != 0;
         else if (n == "sounds_at_once") s.sounds = std::clamp(value, 1, kMostSounds);
         else if (n == "shadows") s.shadows = std::clamp(value, 0, graphics::kLevels);
-        else if (n == "ambient_shade") s.shade = std::clamp(value, 0, graphics::kLevels);
+        else if (n == "ambient_occlusion") s.shade = std::clamp(value, 0, graphics::kLevels), occlusion = true;
+        else if (n == "ambient_shade" && !occlusion) s.shade = std::clamp(value, 0, graphics::kLevels);  // its name up to 1.7
+        else if (n == "depth_of_field") s.lens = std::clamp(value, 0, graphics::kLevels);
         else if (n == "lighting") s.light = std::clamp(value, 0, graphics::kLevels);
         else if (n == "surfaces") s.surfaces = std::clamp(value, 0, graphics::kLevels);
         else if (n == "glow") s.glow = std::clamp(value, 0, graphics::kLevels);

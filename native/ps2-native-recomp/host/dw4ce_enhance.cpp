@@ -20,11 +20,11 @@ using namespace ps2;
 
 namespace {
 
-// DW4_ENHANCE=<shadows><ambient><bounce><light><relief><glow><rays><colour><edges>, a digit each, for tests
+// DW4_ENHANCE=<shadows><ambient><bounce><light><relief><glow><rays><colour><edges><lens>, a digit each, for tests
 bool from_environment(ps2::enhance::Settings &s) {
     static const char *spec = std::getenv("DW4_ENHANCE");
     if (!spec) return false;
-    int *const all[] = {&s.shadows, &s.ambient, &s.bounce, &s.light, &s.relief, &s.glow, &s.rays, &s.colour, &s.edges};
+    int *const all[] = {&s.shadows, &s.ambient, &s.bounce, &s.light, &s.relief, &s.glow, &s.rays, &s.colour, &s.edges, &s.lens};
     for (std::size_t i = 0; i < std::size(all) && spec[i]; ++i) *all[i] = spec[i] - '0';
     return true;
 }
@@ -35,14 +35,15 @@ void every_frame() {
     ps2::enhance::Settings s;
     if (!from_environment(s)) {
         const Settings &p = settings();
-        s.shadows = p.shadows, s.ambient = p.shade, s.light = p.light, s.bounce = p.light >= 2, s.relief = p.surfaces, s.glow = p.glow, s.rays = p.sunbeams, s.colour = p.colors, s.edges = p.edges;
+        s.shadows = p.shadows, s.ambient = p.shade, s.light = p.light, s.bounce = p.light >= 2, s.relief = p.surfaces, s.glow = p.glow, s.rays = p.sunbeams, s.colour = p.colors, s.edges = p.edges, s.lens = p.lens;
     }
     ps2::enhance::set(s);
+    const bool effects = s.any();  // (not on(): somebody else may only want to know the distances, and the picture stays what it is)
     static const char *places = std::getenv("DW4_FILTER");  // for tests: 0, 1, 2, 4, 8, 16
     ps2::set_texture_filter(places ? static_cast<std::uint32_t>(std::atoi(places)) : graphics::filter_places(settings().filter));
     // Things farther away than the original shows them, or seen sharper, need finer depths: roofs flickered
     static const char *fine = std::getenv("DW4_FINE");  // for tests: 0, 1
-    ps2::set_fine_depth(fine ? *fine != '0' : settings().level_view > 1 || settings().troop_view > 1 || settings().filter > 0 || on());
+    ps2::set_fine_depth(fine ? *fine != '0' : settings().level_view > 1 || settings().troop_view > 1 || settings().filter > 0 || effects);
 }
 
 bool on() { return ps2::enhance::get().any(); }

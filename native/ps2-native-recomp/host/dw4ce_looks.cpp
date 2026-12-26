@@ -24,6 +24,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <iterator>
+#include <map>
 #include <span>
 #include <vector>
 
@@ -240,7 +241,7 @@ std::uint32_t parts_drawn(Cpu &c) {
 // Their portraits. Empires has one for every figure, colour, head and body of its editor; mods/build_portraits.py takes them from its disc into portraits.bin, with
 // the paintings of the results for the officers here. Each gets a block as the game has them from 0x487BE0 on, and a number from kOwnFaces on, by its
 // place in the file. Without the file everybody keeps the face he had.
-constexpr std::uint32_t kFaceBlock = 0x140, kFacePixels = 64 * 80, kFaceColours = 0x400, kFaces = 324, kPainting = 55 * 2048;
+constexpr std::uint32_t kFaceBlock = 0x140, kFacePixels = 64 * 80, kFaceColours = 0x400, kFaces = 432, kPainting = 55 * 2048;
 constexpr std::uint32_t kFacesAt = 0x5140000, kFaceSize = 0x1980, kFacePlaces = 64, kOwnFaces = 0x100;
 constexpr std::uint32_t kSlots = 0x464578, kSlot = 64, kPlayerNumber = 0x19A;
 
@@ -256,7 +257,7 @@ const std::vector<std::uint8_t> &faces() {
         }
         std::uint32_t head[4]{};
         if (v.size() >= sizeof head) std::memcpy(head, v.data(), sizeof head);
-        if (std::memcmp(head, "DW4P", 4) || head[1] != 2 || head[2] != kFaces || v.size() != sizeof head + kFaces * (kFaceColours + kFacePixels) + std::size_t{head[3]} * (4 + kPainting)) v.clear();
+        if (std::memcmp(head, "DW4P", 4) || head[1] != 3 || head[2] != kFaces || v.size() != sizeof head + kFaces * (kFaceColours + kFacePixels) + std::size_t{head[3]} * (4 + kPainting)) v.clear();
         return v;
     }();
     return file;
@@ -290,6 +291,7 @@ bool painted(std::uint32_t face, std::uint32_t file) {
 }
 
 std::uint32_t face_of_slot(std::uint32_t at) {  // by figure, colour, head and chest of the 64 bytes there
+    // (6 and 7 are the man and the woman of Xtreme Legends' own editor: no portrait in either game, drawn from their models by mods/draw_portraits.py)
     const std::uint32_t number = (ld8(at + 0x3D) & 0x7F) * 54 + ld8(at + 0x1D) * 9 + ld8(at + 0x30) * 3 + ld8(at + 0x31);
     return ld8(at + 0x3D) & 0x80 && number < kFaces ? kOwnFaces + number : 0;
 }
@@ -333,11 +335,47 @@ std::uint32_t face_continued(const Cpu &c) {
     return number - kFirstBody < 4 ? face_of_slot(kSlots + (number - kFirstBody) * kSlot) : 0;
 }
 
+// 0x13D2B0 says which portrait the character a0 has: 0 to 41, from 42 on the edited officers in use. The select screen keeps that number for each face of its row, for
+// the large one and for the panel; there an officer of our editor gets his own. Everywhere else the number is also that of a painting, so it stays the outline.
+std::uint32_t face_of_character(Cpu &c) {
+    const std::uint32_t slot = c.r[4].w[0] - kFirstBody, from = c.r[31].w[0];
+    if (slot > 3 || (from != 0x621E30 && from != 0x623188 && from != 0x625BF0) || chosen().original || faces().empty()) return 0;
+    const std::uint32_t face = face_of_slot(kSlots + slot * kSlot);
+    if (!face) return 0;
+    c.r[2].sd[0] = static_cast<std::int32_t>(face);
+    return from | 1u;
+}
+
+// The menus of the Xtreme mode show who plays it. There is no battle yet, so he is in none of the players' places; the mode keeps his number and we his record
+std::uint32_t face_of_xtreme(std::uint32_t portrait, std::uint32_t back) {
+    static constexpr std::uint32_t kMenus[] = {0x61E520, 0x61FFA0, 0x627750, 0x62892C, 0x628DAC, 0x62C984};
+    if (std::find(std::begin(kMenus), std::end(kMenus), back) == std::end(kMenus) || chosen().original || faces().empty()) return 0;
+    if (const std::uint32_t slot = officers::xtreme_number() - kFirstBody; slot < 4) return portrait - kFirstBody < 2 ? face_of_slot(kSlots + slot * kSlot) : 0;
+    const std::uint32_t record = officers::xtreme_record();
+    if (!record || record >= 0x400) return 0;
+    const std::uint32_t plain = ld8(record_at(record) + kBody);
+    return portrait == plain || (plain > 60 && portrait == 48) ? face_of(record) : 0;
+}
+
+// Menus that show somebody chosen from a list (select screen, encyclopedia, options): the outline there is an edited officer as such, not whoever was played last.
+// (Until 1.7 all of them had the face of the one from the battle before.)
+bool from_a_list(std::uint32_t back) {
+    static constexpr std::uint32_t kLists[] = {0x621A80, 0x621CA8, 0x6227CC, 0x625E88, 0x6254A4, 0x61C7C0, 0x61D55C, 0x625BD4, 0x625D00, 0x625E50};
+    return std::find(std::begin(kLists), std::end(kLists), back) != std::end(kLists);
+}
+
 // 0x153160 sends the portrait with the number a0
 std::uint32_t face_sent(Cpu &c) {
     // where only a number was kept, the outline of an edited officer stands for the player who is one
     const std::uint32_t continued = !empires() && c.r[31].w[0] == 0x1F6AB4 ? face_continued(c) : 0;
-    const std::uint32_t number = c.r[4].w[0], block = face_block(continued ? continued : !empires() && number - kFirstBody < 2 ? face_of_player(number) : number);
+    const std::uint32_t xtreme = !empires() && !continued ? face_of_xtreme(c.r[4].w[0], c.r[31].w[0]) : 0;
+    const std::uint32_t number = c.r[4].w[0], block = face_block(continued ? continued : xtreme ? xtreme : !empires() && number - kFirstBody < 2 && !from_a_list(c.r[31].w[0]) ? face_of_player(number) : number);
+    static const bool log = std::getenv("DW4_FACES") != nullptr;  // which place asks for which portrait, and what it gets
+    if (static std::map<std::uint64_t, std::uint32_t> told; log && (!told.count(std::uint64_t{c.r[31].w[0]} << 32 | number) || told[std::uint64_t{c.r[31].w[0]} << 32 | number] != block)) {
+        told[std::uint64_t{c.r[31].w[0]} << 32 | number] = block;
+        std::fprintf(stderr, "[faces] frame %llu: %X asks for %u, %s %X | player 1: in battle %u, record %u, number %u\n", static_cast<unsigned long long>(frame_count()), c.r[31].w[0], number,
+                     block ? "gets" : "as in the original", block ? ld32(block + kFaceBlock + kFaceColours + kFacePixels) : 0u, ld16(kPlayers + kPlayerInBattle), ld16(kPlayers + 0x196), ld8(kPlayers + kPlayerNumber));
+    }
     if (!block) return 0;
     const std::uint32_t list = of().lists + ld32(0x70003FF0) * 0x20;
     Guest g(c);

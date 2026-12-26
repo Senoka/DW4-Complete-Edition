@@ -343,6 +343,8 @@ std::uint32_t xtreme_player(Cpu &) {  // 0x2D9D30
 // ---------------------------------------------------------------- for the versus screen and the rankings (dw4ce_officer_names.cpp)
 
 bool officer(std::uint32_t number) { return number == kFirst || number == kLast; }
+std::uint32_t xtreme_number() { return ld8(0x4658A0 + 0x4C9); }                                          // who plays the Xtreme mode: a character, an edited officer (42 on) or an officer (47)
+std::uint32_t xtreme_record() { return officer(xtreme_number()) ? ld32(kXtremePlays) : 0; }  // which officer, 0: none
 std::uint32_t record_of_player(std::uint32_t number) { return record_of(number); }
 std::uint32_t name_of(std::uint32_t record) { return ld16(record_at(record)); }
 std::uint32_t portrait_of(std::uint32_t record) {  // as 0x153160: those above 60 have the portrait 48

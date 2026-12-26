@@ -1459,7 +1459,8 @@ public:
     double period() {
         static const bool off = ps2::os::env("PS2_SCREEN_LOCK") == "0";
         look();
-        return off || !ps2::vsync() ? 0.0 : period_ * static_cast<double>(refreshes_);
+        static const bool only_synced = ps2::os::env("PS2_SCREEN_LOCK") == "vsync";  // as until 1.7: with VSYNC off by the console's clock, past the screen's (measured against this)
+        return off || (only_synced && !ps2::vsync()) ? 0.0 : period_ * static_cast<double>(refreshes_);
     }
     // How much later (in ticks) the next frame should end, for the pictures to be done well before a refresh
     double shift() {
@@ -1469,14 +1470,14 @@ public:
         late -= std::floor(late + 0.5);
         return std::clamp(-late * refresh * 0.02, -refresh * 0.003, refresh * 0.003);
     }
-    // A picture was handed over (the window's thread or the one that submits)
+    // A picture was handed over (the window's thread or the one that submits). The refresh Windows names may be the one to come: a signed difference
     void presented() {
         const double refresh = refresh_.load();
         if (refresh <= 0.0) return;
         static double gpu_before = 0.0, gpu_ms = 0.0;
         const double gpu = ps2::gpu_busy_ms();
         gpu_ms += (std::clamp(gpu - gpu_before, 0.0, 30.0) - gpu_ms) * 0.05, gpu_before = gpu;  // the graphics card is done with it a little later
-        const double done = static_cast<double>(SDL_GetPerformanceCounter() - vblank_.load()) + gpu_ms * static_cast<double>(SDL_GetPerformanceFrequency()) / 1000.0;
+        const double done = static_cast<double>(static_cast<std::int64_t>(SDL_GetPerformanceCounter() - vblank_.load())) + gpu_ms * static_cast<double>(SDL_GetPerformanceFrequency()) / 1000.0;
         const double at = done / refresh, turn = (at - std::floor(at)) * 6.283185307179586;
         off_x_.store(off_x_.load() + (std::sin(turn) - off_x_.load()) * 0.03), off_z_.store(off_z_.load() + (std::cos(turn) - off_z_.load()) * 0.03);
         // which refresh shows it, counted from the last look at the screen's clock
@@ -1503,14 +1504,20 @@ private:
             period_ = 0.0, refresh_ = 0.0;
             return;
         }
-        // the period is given in whole ticks and rounded; over many refreshes it is known better
+        // The period is given in whole ticks and rounded; over many refreshes it is known better. They are counted by the time between two looks: Windows' own count (cRefresh)
+        // stands still while nothing on the screen changes (measured: 8 for 247 refreshes).
         double refresh = static_cast<double>(info.qpcRefreshPeriod);
-        if (!first_count_ || std::fabs(refresh - first_period_) > refresh * 0.002) first_count_ = info.cRefresh, first_at_ = info.qpcVBlank, first_period_ = refresh;
-        else if (info.cRefresh > first_count_ + 100) {
-            const double measured = static_cast<double>(info.qpcVBlank - first_at_) / static_cast<double>(info.cRefresh - first_count_);
-            if (std::fabs(measured - refresh) < refresh * 0.002) refresh = measured;
+        const double gone = seen_ ? static_cast<double>(static_cast<std::int64_t>(info.qpcVBlank - seen_)) / refresh : 0.0;
+        if (!seen_ || gone < 0.0 || gone > 600.0 || std::fabs(refresh - first_period_) > refresh * 0.002) first_count_ = count_ += 1000, first_at_ = info.qpcVBlank, first_period_ = refresh;  // the start, another screen, a long hold
+        else {
+            count_ += static_cast<std::uint64_t>(gone + 0.5);
+            if (count_ > first_count_ + 100) {
+                const double measured = static_cast<double>(info.qpcVBlank - first_at_) / static_cast<double>(count_ - first_count_);
+                if (std::fabs(measured - refresh) < refresh * 0.002) refresh = measured;
+            }
         }
-        vblank_ = info.qpcVBlank, vblank_count_ = info.cRefresh, refresh_ = refresh;
+        seen_ = info.qpcVBlank;
+        vblank_ = info.qpcVBlank, vblank_count_ = count_, refresh_ = refresh;
         const double console = static_cast<double>(frequency) * 1001.0 / 60000.0;
         const int refreshes = std::max(1, static_cast<int>(console / refresh + 0.5));
         const bool fits = std::fabs(refresh * refreshes / console - 1.0) < 0.012;
@@ -1523,7 +1530,7 @@ private:
         }
 #endif
     }
-    std::uint64_t looked_ = 0, first_count_ = 0, first_at_ = 0;
+    std::uint64_t looked_ = 0, first_count_ = 0, first_at_ = 0, seen_ = 0, count_ = 0;
     double period_ = 0.0, first_period_ = 0.0;
     int refreshes_ = 1;
     std::atomic<double> refresh_{0.0}, off_x_{0.0}, off_z_{0.0};

@@ -17,6 +17,7 @@
 
 #include "ps2/generated.hpp"
 #include "ps2/memory.hpp"
+#include "ps2/system.hpp"
 
 #include <algorithm>
 #include <array>
@@ -58,7 +59,7 @@ std::vector<Entry> g_entries;
 std::uint32_t g_generation = 0, g_next = 0, g_end = 0;
 std::array<std::uint32_t, 4> g_used{};
 
-struct Last { std::uint32_t place = 0, owner = 0; int level = 0; };
+struct Last { std::uint32_t place = 0, owner = 0; int level = 0; std::uint64_t frame = 0; };
 std::array<Last, 1024> g_last;
 // Distance ahead of the camera = x, y, z times the first three plus the fourth; all zero when it is not a battle's view
 std::array<float, 4> g_ahead{};
@@ -162,6 +163,7 @@ void take(Job &job) {
 // A battle begins or a state was loaded: other models may lie at the same places
 void forget() {
     g_entries.clear();
+    g_last.fill({});
     ++g_generation;
     const std::uint32_t half = (ld32(kRoom) ^ 1u) & 1u;
     st32(kRoom, half);
@@ -216,7 +218,10 @@ std::uint32_t model_drawn(Cpu &c) {
             for (int k = 0; k < 3; ++k)
                 if (away > kFrom[k] * (last.level > k ? 0.93f : 1.0f)) level = k + 1;  // who has the thinner one keeps it a bit longer
             last.level = level;
-        } else level = last.level;  // the pause screen: as he was
+        } else if (last.frame + 2 < frame_count()) last.level = 0;
+        else level = last.level;  // the pause screen: as he was. Only somebody who has been there without a gap: whoever left the battle with Select + Start for the editor found his officer
+                                  // in the body of a soldier who had stood far away (2026-12-25)
+        last.frame = frame_count();
     }
     if (!level) return ++g_used[0], 0;
     if (!g_end) forget();
@@ -236,6 +241,7 @@ std::uint32_t model_drawn(Cpu &c) {
         order(e, record);
         return ++g_used[0], 0;
     }
+    if (!same(*found)) return found->model = 0, found->ready = false, ++g_used[0], 0;  // another one has come to the same place since the last look (every_frame only looks in battles)
     if (const std::uint32_t copy = found->copies[static_cast<std::size_t>(level - 1)]) {
         ++g_used[static_cast<std::size_t>(level)];
         c.r[17].sd[0] = static_cast<std::int32_t>(copy);

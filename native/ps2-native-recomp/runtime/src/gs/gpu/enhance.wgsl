@@ -39,6 +39,7 @@ struct EnhanceView {
     field: vec4<f32>,        // the map of the grass: its middle, how large a cell is, the height its heights are counted from
     field_x: vec4<f32>,      // its sides in the world; w: how much of the sun the grass takes, and of the sky
     field_y: vec4<f32>,
+    lens: vec4<f32>,         // depth of field: from how far away on; the largest spot, in rows of dots; how much wider than high a dot is; places looked at
 }
 
 @group(0) @binding(8) var<storage, read_write> e_marks: array<u32>;         // see "//G" in gs.wgsl
@@ -1386,4 +1387,144 @@ fn e_finish(@builtin(global_invocation_id) gid: vec3<u32>) {
         return;
     }
     e_write(at, e_shown(l));
+}
+
+// ---------------------------------------------------------------- how far away every sample is, and nothing else
+
+// What e_surfaces finds out about distances, for pictures whose effects need no light: their weld, grass and lighting are left out
+@compute @workgroup_size(8, 8)
+fn e_distances(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let at = gid.xy + e.area.xy;
+    if (at.x >= e.area.z || at.y >= e.area.w) {
+        return;
+    }
+    let mark = e_mark_at(vec2<i32>(at));
+    if (mark == 0u) {
+        textureStore(e_distance_out, at, vec4<f32>(0.0));
+        return;
+    }
+    let p = (mark & 0xFFFFFFu) - 1u;
+    let s = vec2<f32>(at) / f32(SCALE);
+    let a = vec2<f32>(fat(p + 4u), fat(p + 5u));
+    let b = vec2<f32>(fat(p + 6u), fat(p + 7u));
+    let c = vec2<f32>(fat(p + 8u), fat(p + 9u));
+    let inv = fat(p + 10u);
+    let w0 = ((b.x - s.x) * (c.y - s.y) - (c.x - s.x) * (b.y - s.y)) * inv;
+    let w1 = ((c.x - s.x) * (a.y - s.y) - (a.x - s.x) * (c.y - s.y)) * inv;
+    let near = vec3<f32>(e_near(p, 0u), e_near(p, 1u), e_near(p, 2u));
+    textureStore(e_distance_out, at, vec4<f32>(1.0 / max(dot(near, vec3<f32>(w0, w1, 1.0 - w0 - w1)), 1.0e-7)));
+}
+
+// The distances of a finished picture are kept until it is shown: by then the next one is being drawn (depth_share.cpp)
+@compute @workgroup_size(8, 8)
+fn e_keep(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let at = gid.xy + e.area.xy;
+    if (at.x >= e.area.z || at.y >= e.area.w) {
+        return;
+    }
+    textureStore(e_distance_out, at, vec4<f32>(textureLoad(e_distance, at, 0).x));
+}
+
+// ---------------------------------------------------------------- depth of field
+
+// Only what lies far behind the fight gets soft, as in the later games of the series: people one can reach are always sharp. Worked out on dots half as
+// wide as a sample's row is high (they are nearly square). All colours here are light, multiplied with how blurred they are: what is sharp has no
+// part in what surrounds it, so nobody has a halo, and an outline stays an outline.
+
+// How much of the strongest blur something at this distance gets: nothing up to e.lens.x, all from about four times that on, and in the sky
+fn e_blur_of(distance: f32) -> f32 {
+    if (distance <= 0.0) {
+        return 1.0;
+    }
+    let x = clamp((1.0 - e.lens.x / distance) * 1.3, 0.0, 1.0);
+    return x * x * (3.0 - 2.0 * x);
+}
+
+fn e_lens_place(gid: vec2<u32>) -> vec2<u32> {
+    return vec2<u32>(e.area.x / 2u, e.area.y) + gid;
+}
+
+@compute @workgroup_size(8, 8)
+fn e_lens_first(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let to = e_lens_place(gid.xy);
+    if (to.x * 2u >= e.area.z || to.y >= e.area.w) {
+        return;
+    }
+    var sum = vec4<f32>(0.0);
+    var most = 0.0;
+    for (var i = 0u; i < 2u; i = i + 1u) {
+        let at = vec2<u32>(min(to.x * 2u + i, e.area.z - 1u), to.y);
+        let b = e_blur_of(textureLoad(e_distance, at, 0).x);
+        sum = sum + vec4<f32>(e_linear(textureLoad(e_colour, at, 0).xyz) * b, b);
+        most = max(most, b);
+    }
+    textureStore(e_small_out, to, vec4<f32>(sum.xyz / max(sum.w, 1.0e-4) * most, most));
+}
+
+fn e_lens_at(at: vec2<f32>) -> vec4<f32> {
+    let low = vec2<f32>(f32(e.area.x / 2u), f32(e.area.y)) + 0.5;
+    let high = vec2<f32>(f32((e.area.z + 1u) / 2u), f32(e.area.w)) - 0.5;
+    return textureSampleLevel(e_small, e_smooth, clamp(at, low, high) / e_size(e_small), 0.0);
+}
+
+// The blur itself: places on a spiral that fills a round spot evenly (each turned by the golden angle from the one before)
+@compute @workgroup_size(8, 8)
+fn e_lens_blur(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let to = e_lens_place(gid.xy);
+    if (to.x * 2u >= e.area.z || to.y >= e.area.w) {
+        return;
+    }
+    let own = textureLoad(e_small, to, 0);
+    if (own.w <= 0.004) {
+        textureStore(e_small_out, to, vec4<f32>(0.0));
+        return;
+    }
+    let here = vec2<f32>(to) + 0.5;
+    let radius = own.w * e.lens.y;
+    let count = u32(e.lens.w);
+    var way = vec2<f32>(1.0, 0.0);
+    var sum = vec4<f32>(own.xyz / own.w, 1.0);
+    for (var i = 0u; i < count; i = i + 1u) {
+        way = vec2<f32>(way.x * -0.7373688 - way.y * 0.6754903, way.x * 0.6754903 + way.y * -0.7373688);
+        let r = sqrt((f32(i) + 0.5) / f32(count)) * radius;
+        let s = e_lens_at(here + way * vec2<f32>(e.lens.z, 1.0) * r);
+        // a place that is less blurred itself (it is nearer) does not reach as far as here
+        let w = clamp(s.w * e.lens.y - r + 1.0, 0.0, 1.0) * min(s.w * 16.0, 1.0);
+        sum = sum + vec4<f32>(s.xyz / max(s.w, 1.0e-3), 1.0) * w;
+    }
+    textureStore(e_small_out, to, vec4<f32>(sum.xyz / sum.w, 1.0));
+}
+
+// The gaps between those places are closed, and the first dots inside an outline get the colour behind it, for the last step's looks between the dots
+@compute @workgroup_size(8, 8)
+fn e_lens_fill(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let to = e_lens_place(gid.xy);
+    if (to.x * 2u >= e.area.z || to.y >= e.area.w) {
+        return;
+    }
+    let low = vec2<i32>(e_lens_place(vec2<u32>(0u)));
+    let high = vec2<i32>(i32((e.area.z + 1u) / 2u), i32(e.area.w)) - 1;
+    var sum = vec4<f32>(0.0);
+    for (var y = -1; y <= 1; y = y + 1) {
+        for (var x = -1; x <= 1; x = x + 1) {
+            sum = sum + textureLoad(e_small, clamp(vec2<i32>(to) + vec2<i32>(x, y), low, high), 0) * select(1.0, 0.7, x != 0 && y != 0);
+        }
+    }
+    textureStore(e_small_out, to, select(vec4<f32>(0.0), vec4<f32>(sum.xyz / max(sum.w, 1.0e-4), 1.0), sum.w > 0.0));
+}
+
+@compute @workgroup_size(8, 8)
+fn e_lens_mix(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let at = gid.xy + e.area.xy;
+    if (at.x >= e.area.z || at.y >= e.area.w) {
+        return;
+    }
+    let part = smoothstep(0.2, 1.1, e_blur_of(textureLoad(e_distance, at, 0).x) * e.lens.y);
+    if (part <= 0.0) {
+        return;  // it stays what it is, to the last bit
+    }
+    let s = e_lens_at((vec2<f32>(at) + 0.5) * vec2<f32>(0.5, 1.0));
+    if (s.w > 0.01) {
+        e_write(at, e_shown(mix(e_linear(textureLoad(e_colour, at, 0).xyz), s.xyz / s.w, part)));
+    }
 }

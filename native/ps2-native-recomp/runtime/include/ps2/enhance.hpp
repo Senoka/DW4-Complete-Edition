@@ -23,7 +23,11 @@ struct Settings {
     int rays = 0;      // the sun's rays: 0, 1
     int colour = 0;    // 0 as it is, 1 natural, 2 vivid, 3 film
     int edges = 0;     // smooth edges: 0 to 3
-    bool any() const { return shadows || ambient || bounce || light || relief || glow || rays || colour || edges; }
+    int lens = 0;      // depth of field, a soft distance: 0 to 3
+    bool distances = false;  // none of the above, but somebody wants to know how far away everything is (gs/gpu/depth_share.hpp)
+    bool lit() const { return shadows || ambient || bounce || light || relief || rays; }  // the land and the people get another light
+    bool finished() const { return glow || colour || edges; }                             // something happens to the picture behind the effects
+    bool any() const { return lit() || finished() || lens || distances; }
     bool operator==(const Settings &) const = default;
 };
 
@@ -36,7 +40,8 @@ struct View {
     float size = 100;            // the height of a person, the measure for everything that has a size
 };
 
-void set(const Settings &s);              // any thread
+void set(const Settings &s);              // any thread; `distances` is not the caller's
+void want_distances(bool on);             // the drawing thread's
 Settings get();
 bool working();                           // the drawing thread has all it needs for them (it takes a second or two after the first set())
 std::uint64_t view(const View &v);        // emulation thread: the number for kViewRegister, shifted left by 1 with the Place below it

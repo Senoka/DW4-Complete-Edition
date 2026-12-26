@@ -422,7 +422,29 @@ void pads_hook(PadSample (&pads)[kPads], unsigned &apply) {
     g_rec.first = false;
 }
 
+// Porting work: PS2_DIGESTS=<file>,<every>: at every so many frames a hash of each 64 KB of the memory and of the scratchpad goes into the file (the frame, then
+// 4096 + 1 numbers of 64 bits). Two runs of one recording must give the same file: where they part, two threads have worked on the same thing.
+void digests() {
+    static std::FILE *file = nullptr;
+    static unsigned every = 0;
+    static const bool on = [] {
+        const std::string v = os::env("PS2_DIGESTS");
+        const std::size_t comma = v.rfind(',');
+        if (comma == std::string::npos) return false;
+        every = static_cast<unsigned>(std::max(1, std::atoi(v.c_str() + comma + 1)));
+        file = os::open(v.substr(0, comma), "wb");
+        return file != nullptr;
+    }();
+    if (!on || g_frames % every) return;
+    std::vector<std::uint64_t> line{g_frames};
+    for (std::uint32_t at = 0; at < kRamSize; at += 0x10000) line.push_back(hash_bytes(g_ram + at, 0x10000));
+    line.push_back(hash_bytes(g_spr, kScratchpadSize));
+    std::fwrite(line.data(), 8, line.size(), file);
+    std::fflush(file);
+}
+
 void frame_check() {
+    digests();
     if (g_rep.active) {
         if (g_rep.finished) return;
         g_rep.chain = mix(g_rep.chain, frame_digest());

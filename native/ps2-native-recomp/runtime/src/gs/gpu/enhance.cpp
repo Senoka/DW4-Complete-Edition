@@ -9,7 +9,11 @@
 //   e_map_moves    gpu.cpp keeps them; and the land's part of the maps is kept from picture to picture
 //   e_occlusion_*  where little light gets in, and the light that comes back from what is near
 //   e_light        all of it together
-//   e_finish_*     later, behind the effects and before the displays: glow, rays, colours, smooth edges
+//   e_lens_*       depth of field. Here and not at the end: fire, trails and the names over heads have no distance of their own, they would get the
+//                  blur of what is behind them
+//   e_finish_*     later, behind the effects and before the displays: glow, colours, smooth edges
+//
+// Without anything that changes the light only the distances are worked out (e_distances).
 //
 // Everything is worked out in the game's own space. The numbers of the console's pixels (640 x 224) are kept; SCALE only makes the samples finer.
 #include "enhance.hpp"
@@ -36,6 +40,7 @@ namespace ps2::enhance {
 namespace {
 std::mutex g_mutex;
 Settings g_settings;
+bool g_distances = false;
 std::array<View, 64> g_views;
 std::uint64_t g_next = 1;
 }
@@ -44,6 +49,11 @@ std::atomic<bool> g_working{false};
 void set(const Settings &s) {
     const std::lock_guard lock(g_mutex);
     g_settings = s;
+    g_settings.distances = g_distances;
+}
+void want_distances(bool on) {
+    const std::lock_guard lock(g_mutex);
+    g_settings.distances = g_distances = on;
 }
 Settings get() {
     const std::lock_guard lock(g_mutex);
@@ -91,7 +101,7 @@ struct Uniform {  // EnhanceView in enhance.wgsl
         glow[4], tone[4], finish[4], sun_at[4], light_more[4];
     float maps[3][16];
     float map_side[4], map_over[4], map_area[3][4], map_move[3][4];
-    float field[4], field_x[4], field_y[4];
+    float field[4], field_x[4], field_y[4], lens[4];
 };
 static_assert(sizeof(Uniform) % 16 == 0);
 
@@ -102,9 +112,9 @@ constexpr std::uint32_t kWeldWords = kWelds * 4 + 262144 / 32 + kField * kField 
 constexpr std::size_t kMostJobs = 8;      // in one submit
 constexpr std::uint32_t kMostBatches = 65536;
 
-enum Step { kWeldClear, kWeldAdd, kGrass, kFieldBlur, kSurfaces, kOcclusion, kOcclusionBlur, kAir, kAirBlur, kLighting, kRead, kGlowFirst, kGlowDown, kGlowUp, kFinishing, kSteps };
+enum Step { kWeldClear, kWeldAdd, kGrass, kFieldBlur, kSurfaces, kOcclusion, kOcclusionBlur, kAir, kAirBlur, kLighting, kRead, kGlowFirst, kGlowDown, kGlowUp, kFinishing, kDistances, kKeep, kLensFirst, kLensBlur, kLensFill, kLensMix, kSteps };
 const char *const kEntries[kSteps] = {"e_weld_clear", "e_weld_add", "e_grass", "e_field_blur", "e_surfaces", "e_occlusion", "e_occlusion_blur", "e_air_light", "e_air_blur", "e_light",
-                                      "e_finish_read", "e_glow_first", "e_glow_down", "e_glow_up", "e_finish"};
+                                      "e_finish_read", "e_glow_first", "e_glow_down", "e_glow_up", "e_finish", "e_distances", "e_keep", "e_lens_first", "e_lens_blur", "e_lens_fill", "e_lens_mix"};
 
 Card g_c;
 std::atomic<int> g_state{0};  // 0 nothing yet, 1 being made, 2 there, 3 it cannot be done
@@ -140,7 +150,7 @@ struct Texture {
     }
 };
 constexpr int kGlows = 6;
-Texture g_surface, g_distance, g_colour, g_field, g_ambient[2], g_air[2], g_glow[kGlows], g_raised[kGlows], g_maps, g_land[2];
+Texture g_surface, g_distance, g_colour, g_field, g_ambient[2], g_air[2], g_glow[kGlows], g_raised[kGlows], g_maps, g_land[2], g_lens[2], g_seen[2];
 WGPUTextureView g_map_views[kMaps] = {};
 
 // What the land's maps hold: where they lay in the last picture. Two of them, for the halves of two players
@@ -339,6 +349,11 @@ void fill(Uniform &u, const Job &j, std::uint32_t serial) {
     static constexpr double kTone[4][4] = {{0, 1, 0, 1}, {0.22, 1.06, 0.15, 1.10}, {0.42, 1.26, 0.25, 1.18}, {0.45, 0.94, 0.1, 1.12}};
     const auto &tone = kTone[std::clamp(s.colour, 0, 3)];
     put(u.tone, tone[0], tone[1], tone[2], s.colour ? 1 : 0);
+    // Depth of field. The spot is as large on the screen at every resolution, and larger when the camera looks through a longer lens
+    static constexpr double kLens[4][3] = {{1, 0, 0}, {20, 0.0026, 20}, {15, 0.0039, 32}, {11, 0.0054, 48}};  // from how many persons away on; the spot; places looked at
+    const auto &lens = kLens[std::clamp(s.lens, 0, 3)];
+    const double wide = std::sqrt(dot(e.ray_x, e.ray_x)), high = std::sqrt(dot(e.ray_y, e.ray_y));
+    if (wide > 0 && high > 0) put(u.lens, lens[0] * person, std::min(lens[1] / high * scale, 0.02 * (j.y1 - j.y0 + 1) * scale), high / (2 * wide), lens[2]);
     put(u.finish, s.edges ? (s.edges == 1 ? 0.35 : 0.6) : 0.0, std::clamp(s.edges, 0, 3), tone[3], s.colour == 3 ? 1 : 0);
 }
 
@@ -385,15 +400,36 @@ void linear(std::uint32_t items, std::uint32_t &x, std::uint32_t &y) {
     x = std::min(groups, 1024u), y = (groups + 1023) / 1024;
 }
 
+// What lies far behind the fight gets soft: the picture as it is now, with its light, before anything is drawn over it
+void encode_lens(WGPUComputePassEncoder pass, const Job &j, WGPUBuffer uniform, std::uint32_t aw, std::uint32_t ah) {
+    constexpr WGPUTextureUsage both = WGPUTextureUsage_StorageBinding | WGPUTextureUsage_TextureBinding;
+    for (Texture &t : g_lens) t.need((g_colour.w + 1) / 2, g_colour.h, WGPUTextureFormat_RGBA16Float, both);
+    const std::uint32_t x = (aw / 2 + 8) / 8, y = (ah + 7) / 8;
+    run(pass, kRead, {{0, g_c.vram}, {1, g_c.tables}}, {{0, uniform}, {3, nullptr, g_colour.view}}, (aw + 7) / 8, y);
+    run(pass, kLensFirst, {}, {{0, uniform}, {5, nullptr, g_distance.view}, {6, nullptr, g_colour.view}, {14, nullptr, g_lens[0].view}}, x, y);
+    run(pass, kLensBlur, {}, {{0, uniform}, {10, nullptr, nullptr, g_smooth}, {14, nullptr, g_lens[1].view}, {15, nullptr, g_lens[0].view}}, x, y);
+    run(pass, kLensFill, {}, {{0, uniform}, {14, nullptr, g_lens[0].view}, {15, nullptr, g_lens[1].view}}, x, y);
+    run(pass, kLensMix, {{0, g_c.vram}, {1, g_c.tables}}, {{0, uniform}, {5, nullptr, g_distance.view}, {6, nullptr, g_colour.view}, {10, nullptr, nullptr, g_smooth}, {15, nullptr, g_lens[0].view}}, (aw + 7) / 8, y);
+}
+
 void encode_light(WGPUCommandEncoder enc, WGPUBuffer data, const Job &j, std::size_t which) {
     const WGPUBuffer uniform = g_uniforms[which];
     const std::uint32_t w = static_cast<std::uint32_t>(j.x1 + 1) * g_c.scale, h = static_cast<std::uint32_t>(j.y1 + 1) * g_c.scale;
     const std::uint32_t aw = static_cast<std::uint32_t>(j.x1 - j.x0 + 1) * g_c.scale, ah = static_cast<std::uint32_t>(j.y1 - j.y0 + 1) * g_c.scale;
     constexpr WGPUTextureUsage both = WGPUTextureUsage_StorageBinding | WGPUTextureUsage_TextureBinding;
-    const std::uint32_t full_w = std::max(w, g_surface.w), full_h = std::max(h, g_surface.h);  // two players share them
-    g_surface.need(full_w, full_h, WGPUTextureFormat_RGBA16Float, both);
+    const std::uint32_t full_w = std::max(w, g_distance.w), full_h = std::max(h, g_distance.h);  // two players share them
     g_distance.need(full_w, full_h, WGPUTextureFormat_R32Float, both);
     g_colour.need(full_w, full_h, WGPUTextureFormat_RGBA16Float, both);
+    WGPUComputePassDescriptor cd = WGPU_COMPUTE_PASS_DESCRIPTOR_INIT;
+    if (!j.settings.lit() && !g_shown) {
+        WGPUComputePassEncoder pass = wgpuCommandEncoderBeginComputePass(enc, &cd);
+        run(pass, kDistances, {{1, g_c.tables}, {3, data}, {8, g_marks}}, {{0, uniform}, {2, nullptr, g_distance.view}}, (aw + 7) / 8, (ah + 7) / 8);
+        if (j.settings.lens) encode_lens(pass, j, uniform, aw, ah);
+        wgpuComputePassEncoderEnd(pass);
+        wgpuComputePassEncoderRelease(pass);
+        return;
+    }
+    g_surface.need(full_w, full_h, WGPUTextureFormat_RGBA16Float, both);
     g_field.need(kField, kField, WGPUTextureFormat_RGBA16Float, both);
     for (Texture &t : g_ambient) t.need((full_w + 1) / 2, full_h, WGPUTextureFormat_RGBA16Float, both);
     for (Texture &t : g_air) t.need((full_w + 3) / 4, (full_h + 1) / 2, WGPUTextureFormat_RGBA16Float, both);
@@ -409,7 +445,6 @@ void encode_light(WGPUCommandEncoder enc, WGPUBuffer data, const Job &j, std::si
         }
     }
     std::uint32_t gx = 0, gy = 0;
-    WGPUComputePassDescriptor cd = WGPU_COMPUTE_PASS_DESCRIPTOR_INIT;
     WGPUComputePassEncoder pass = wgpuCommandEncoderBeginComputePass(enc, &cd);
     linear(kWeldWords, gx, gy);
     run(pass, kWeldClear, {{9, g_weld}}, {}, gx, gy);
@@ -477,6 +512,7 @@ void encode_light(WGPUCommandEncoder enc, WGPUBuffer data, const Job &j, std::si
         {{0, uniform}, {4, nullptr, g_surface.view}, {5, nullptr, g_distance.view}, {6, nullptr, g_colour.view}, {7, nullptr, g_ambient[1].view}, {8, nullptr, g_maps.view}, {9, nullptr, nullptr, g_compare},
          {10, nullptr, nullptr, g_smooth}, {13, nullptr, g_air[1].view}, {18, nullptr, g_field.view}},
         (aw + 7) / 8, (ah + 7) / 8);
+    if (j.settings.lens && !g_shown) encode_lens(pass, j, uniform, aw, ah);
     wgpuComputePassEncoderEnd(pass);
     wgpuComputePassEncoderRelease(pass);
 }
@@ -495,6 +531,15 @@ void encode_finish(WGPUCommandEncoder enc, WGPUBuffer data, const Job &j, std::s
     }
     WGPUComputePassDescriptor cd = WGPU_COMPUTE_PASS_DESCRIPTOR_INIT;
     WGPUComputePassEncoder pass = wgpuCommandEncoderBeginComputePass(enc, &cd);
+    if (j.settings.distances && g_distance.w) {
+        g_seen[j.keep].need(g_distance.w, g_distance.h, WGPUTextureFormat_R32Float, both);
+        run(pass, kKeep, {}, {{0, uniform}, {2, nullptr, g_seen[j.keep].view}, {5, nullptr, g_distance.view}}, (aw + 7) / 8, (ah + 7) / 8);
+    }
+    if (!j.settings.finished()) {
+        wgpuComputePassEncoderEnd(pass);
+        wgpuComputePassEncoderRelease(pass);
+        return;
+    }
     run(pass, kRead, {{0, g_c.vram}, {1, g_c.tables}}, {{0, uniform}, {3, nullptr, g_colour.view}}, (aw + 7) / 8, (ah + 7) / 8);
     if (j.settings.glow) {
         run(pass, kGlowFirst, {}, {{0, uniform}, {6, nullptr, g_colour.view}, {14, nullptr, g_glow[0].view}}, (aw / 4 + 8) / 8, (ah / 2 + 8) / 8);
@@ -556,12 +601,13 @@ void stop() {
         if (u) wgpuBufferRelease(u), u = nullptr;
     if (g_compare) wgpuSamplerRelease(g_compare), g_compare = nullptr;
     if (g_smooth) wgpuSamplerRelease(g_smooth), g_smooth = nullptr;
-    for (Texture *t : {&g_surface, &g_distance, &g_colour, &g_ambient[0], &g_ambient[1], &g_air[0], &g_air[1]}) t->w = 0;  // made anew when they are needed
+    for (Texture *t : {&g_surface, &g_distance, &g_colour, &g_ambient[0], &g_ambient[1], &g_air[0], &g_air[1], &g_lens[0], &g_lens[1], &g_seen[0], &g_seen[1]}) t->w = 0;  // made anew when they are needed
     ps2::enhance::g_working.store(false);
     g_state.store(0);
 }
 
 WGPUBuffer marks() { return g_marks; }
+WGPUTextureView kept(int place) { return place >= 0 && g_seen[place].w ? g_seen[place].view : nullptr; }
 std::atomic<bool> g_refused{false};
 bool failed() { return g_state.load() == 3; }
 

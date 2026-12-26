@@ -14,7 +14,7 @@ import sys
 BASE = 0x05300000
 WORD_DROP = 0  # how much lower the choices' words stand in their cells
 MAGIC = 0x4D344544  # "DE4M"
-VERSION = 14         # dw4ce_menu.cpp knows it too
+VERSION = 15         # dw4ce_menu.cpp knows it too
 ARCHIVE = 178       # the pictures of the Option menu in LINKDATA
 SELECT_ARCHIVE, SELECT_MODEL = 21, 13  # those of the character select screen; SELECT MODEL among them
 OFFICERS = 0x80     # where in the header the address of SELECT OFFICER is; behind it that of the second page's letters, and their height
@@ -28,7 +28,7 @@ LABELS = ['ORIGINAL GAME', 'VIEW DISTANCE', 'TROOP DISTANCE', 'SOLDIERS', 'FIELD
 WORDS = ['OFF', 'ON']
 SETTINGS = ['ORIGINAL GAME', 'SQUAD SIZE', 'MASS BATTLES', 'TURN LOCK', 'UNIQUE OFFICERS']  # our rows of the SETTINGS page
 SIZES = ['NORMAL', 'LARGE', 'HUGE', 'OFF', 'ON']
-EFFECTS = ['EFFECTS', 'SHADOWS', 'AMBIENT SHADE', 'LIGHTING', 'SURFACES', 'GLOW', 'SUNBEAMS', 'COLORS', 'ANTI-ALIASING', 'DEFAULT']  # the second page
+EFFECTS = ['EFFECTS', 'SHADOWS', 'AMBIENT OCCLUSION', 'LIGHTING', 'SURFACES', 'GLOW', 'SUNBEAMS', 'DEPTH OF FIELD', 'COLORS', 'ANTI-ALIASING', 'DEFAULT']  # the second page
 SWITCH = ['OFF', 'ON']
 SCREEN = ['RESOLUTION', 'UPSCALING', 'TEXTURE FILTER', 'ASPECT RATIO', 'VSYNC', 'FRAME SKIP', 'RENDERER', 'BUTTONS', 'DEFAULT']  # the third
 SCREEN_WORDS = ['OFF', 'ON', '4:3', '16:9', 'FSR', 'PS2', 'XBOX', 'DIRECTX', 'VULKAN']
@@ -403,6 +403,32 @@ def compose(alphabet, text, space=9, gap=2):
     return rows, end
 
 
+def narrower(line, first, last, width):
+    """One row of numbers with the columns `first` to `last` drawn together to `width`, as the game's own long words are."""
+    step, out = (last - first) / width, []
+    for x in range(width):
+        a, b, total = first + x * step, first + (x + 1) * step, 0.0
+        for k in range(int(a), min(int(b) + 1, len(line))):
+            total += line[k] * max(0.0, min(b, k + 1) - max(a, k))
+        out.append(total / step)
+    return out
+
+
+LABEL_ENDS = 214  # where a label has to end: the bars and choices beside it begin behind
+
+
+def fitted(rows, end):
+    """The rows of `compose`, narrower when the text is too long for its place."""
+    if end <= LABEL_ENDS:
+        return rows, end
+    last, width, out = len(rows[0]), LABEL_ENDS - 9 + len(rows[0]) - end, []
+    for row in rows:
+        alpha = narrower([a for _, a in row], 9, last, width)
+        bright = narrower([b * a for b, a in row], 9, last, width)
+        out.append([(0.0, 0.0)] * 9 + [(b / a if a > 0.02 else 0.0, a) for b, a in zip(bright, alpha)])
+    return out, LABEL_ENDS
+
+
 def nearest(palette, brightness, alpha, colour, full):
     """The palette entry for a pixel; `colour` is the palette's brightest colour, full its highest alpha."""
     if alpha <= 0.02:
@@ -468,7 +494,7 @@ def lettering(p, alphabet, styles, palette, labels, words):
     clear = next(k for k, v in enumerate(palette) if v[3] == 0)
     page, ends = [clear] * (PAGE_W * page_h), []
     for i, text in enumerate(labels):
-        rows, end = compose(alphabet, text)
+        rows, end = fitted(*compose(alphabet, text))
         ends.append(end)
         for y, line in enumerate(rows):
             for x, (b, a) in enumerate(line):

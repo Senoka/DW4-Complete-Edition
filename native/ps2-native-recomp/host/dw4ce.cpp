@@ -162,6 +162,13 @@ void check_sizes() {
     }
 }
 
+}  // namespace
+
+// The main menu: whatever was remembered of a battle goes. Also when it was left with Select + Start in the middle of it, where no end of a battle is ever seen.
+void battle_is_over() { far_people::forget(), hidden::forget(), far_models::forget(), squads::forget(); }
+
+namespace {
+
 // Before a battle makes its tables
 std::uint32_t battle_starts(Cpu &) {
     if (!g_modded) return 0;
@@ -731,6 +738,9 @@ constexpr Hook kHooks[] = {
     HOOK(0x205A40, crowd::target_kept),
     HOOK(0x2DCB20, crowd::target_new),
     HOOK(0x218FB0, crowd::player_near),
+    HOOK(0x1E2870, crowd::was_hit),
+    HOOK(0x1E2BE8, crowd::is_hit),
+    HOOK(0x1E4DF8, crowd::none_hit),
     HOOK(0x16F6B8, crowd::contact_soldier),
     HOOK(0x16F850, crowd::contact_other),
     HOOK(0x16F3BC, crowd::contact_line),
@@ -843,6 +853,7 @@ constexpr Hook kHooks[] = {
     HOOK(0x13E230, looks::body_asked),
     HOOK(0x1C8AD0, looks::model_asked),
     HOOK(0x153160, looks::face_sent),
+    HOOK(0x13D2B0, looks::face_of_character),
     HOOK(0x17E030, looks::face_speaks),
     HOOK(0x20F670, figures::parts_placed),
     HOOK(0x61F3C0, editor::file_shown),

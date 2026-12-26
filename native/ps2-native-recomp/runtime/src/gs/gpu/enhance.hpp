@@ -39,6 +39,7 @@ struct Job {  // one step between the drawing batches of a picture
     std::uint32_t frame[5] = {}, width = 640;  // where it is drawn (fmt_words), and how wide that is
     std::uint32_t first = 0, shapes = 0;       // the shape records of the scene: a word of the data buffer, and how many
     std::uint32_t land = 0;                    // how many of them are the land's; the people's follow
+    int keep = 0;                              // which of the two places its distances are kept in, when somebody wants them (kept)
 };
 
 bool start(const Card &c);   // drawing thread; true once everything is there. The first call begins the work in the background
@@ -46,6 +47,7 @@ bool failed();                  // this graphics chip cannot do it: the game goe
 extern std::atomic<bool> g_refused;  // the device complained; looked at while programs are being made
 void await();  // until everything begun by start() is there
 void stop();                    // nothing of it is in use any more: the resolution changes. start() begins anew
+WGPUTextureView kept(int place);  // the distances of a picture, Settings::distances; null: there are none yet
 WGPUBuffer marks();             // for every word of graphics memory and sample: the shape record that was drawn there last (gs.wgsl, "//G")
 // before the submit that holds them, when nothing is under way any more; setups: of each batch of a scene, where its set-ups start in the data buffer
 void prepare(const std::vector<Job> &jobs, const std::vector<std::uint32_t> &setups, std::uint32_t serial);

@@ -845,6 +845,36 @@ std::uint32_t sounds_sent(Cpu &c) {
     return 0;
 }
 
+// ---------------------------------------------------------------- whom an effect has hit
+// An arrow, a blast or a wave (0xA0 bytes, two pools of 64 and a counter each) hits everybody once: from +0x80 on it has a bit for each person, 256 of them, and
+// ends there. With more people than that the bits of the others went into the next effect's place, or behind the last one into the counter, and the game then wrote
+// all over its memory (2026-12-25: wild colours, bodies in pieces, seconds for a picture). Whoever comes behind the 256th has his bits here.
+constexpr std::uint32_t kHitRoom = 256, kMoreHits = 0x51B0000, kMoreBytes = 32, kEffectSize = 0xA0, kEffects = 64, kPoolSize = kEffects * kEffectSize + 16;
+
+std::uint32_t hits_of(std::uint32_t effect) {
+    const std::uint32_t off = effect - here().effects, pool = off / kPoolSize, place = off % kPoolSize / kEffectSize;
+    return pool < 2 && place < kEffects ? kMoreHits + (pool * kEffects + place) * kMoreBytes : 0;
+}
+
+// Has he (s2) been hit by this one (s4)? The game's own test is left out for him, which would look into the next effect
+std::uint32_t was_hit(Cpu &c) {
+    const std::uint32_t who = c.r[18].w[0] - kHitRoom, hits = hits_of(c.r[20].w[0]);
+    if (who >= kMoreBytes * 8) return 0;
+    const bool there = hits && ld32(hits + who / 32 * 4) >> who % 32 & 1;
+    return there ? here().hit_before : here().hit_first;
+}
+std::uint32_t is_hit(Cpu &c) {
+    const std::uint32_t who = c.r[18].w[0] - kHitRoom, hits = hits_of(c.r[20].w[0]);
+    if (who >= kMoreBytes * 8) return 0;
+    if (hits) st32(hits + who / 32 * 4, ld32(hits + who / 32 * 4) | 1u << who % 32);
+    return here().hit_noted;
+}
+// A new effect has hit nobody
+std::uint32_t none_hit(Cpu &c) {
+    if (const std::uint32_t hits = hits_of(c.r[20].w[0])) for (std::uint32_t i = 0; i < kMoreBytes; i += 4) st32(hits + i, 0);
+    return 0;
+}
+
 void every_frame() {
     allow_sounds();
     trace_frame();

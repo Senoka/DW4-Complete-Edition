@@ -79,13 +79,20 @@ std::uint64_t g_card_sheet_serial = ~0ull;  // the submit g_card_sheet_used is o
 std::vector<std::uint32_t> g_card_copies;    // the parameters of those unpacked and not copied yet
 std::uint64_t g_card_unpacked = 0;
 
+std::map<std::string, std::uint64_t> g_card_no_texture;  // PS2_CARD_STAT: why textures were not unpacked
+std::uint32_t card_no_texture(const char *why) {
+    static const bool stat = !os::env("PS2_CARD_STAT").empty();
+    if (stat) ++g_card_no_texture[why];
+    return kCardNo;
+}
 // The word a corner gets for this set-up's texture (vs_quick), or kCardNo; a texture that is not there yet is unpacked by a command before the batch
 std::uint32_t card_texture(const std::uint32_t *w, std::uint32_t setup_at, const std::uint32_t *mip, std::uint32_t mip_at, bool filtered) {
     if (!(w[0] & 2u)) return 0;
     const std::uint32_t tw = w[15] & 0xFFu, th = w[15] >> 8, bigger = std::max(tw, th);
-    if (bigger > 10 || ((w[7] >> 24) & 3u) == 3u || ((w[7] >> 26) & 3u) == 3u) return kCardNo;
+    if (bigger > 10 || ((w[7] >> 24) & 3u) == 3u || ((w[7] >> 26) & 3u) == 3u) return card_no_texture("repeats a part of itself");
     std::uint64_t ident;
-    if (!texture_id(w, ident) || (g_scale > 1 && rendered(pages(w[12], w[13], w[14], 0, 0, (1 << tw) - 1, (1 << th) - 1)))) return kCardNo;
+    if (!texture_id(w, ident)) return card_no_texture("no name for its bytes");
+    if (g_scale > 1 && rendered(pages(w[12], w[13], w[14], 0, 0, (1 << tw) - 1, (1 << th) - 1))) return card_no_texture("drawn by the game");
     std::uint32_t key[8];
     key_of(w, key);
     std::uint64_t name = kept_hash(key, palette_id(w), ident);
@@ -96,7 +103,7 @@ std::uint32_t card_texture(const std::uint32_t *w, std::uint32_t setup_at, const
         const std::uint32_t lw = tw > n ? tw - n : 0u, lh = th > n ? th - n : 0u;
         level[12] = mip[n] & 0x3FFFu, level[13] = (mip[n] >> 14) & 0x3Fu, level[15] = lw | lh << 8;
         fmt_words(level[14], level[12], level[13], level + 25);
-        if (!texture_id(level, ident) || (g_scale > 1 && rendered(pages(level[12], level[13], level[14], 0, 0, (1 << lw) - 1, (1 << lh) - 1)))) return kCardNo;
+        if (!texture_id(level, ident) || (g_scale > 1 && rendered(pages(level[12], level[13], level[14], 0, 0, (1 << lw) - 1, (1 << lh) - 1)))) return card_no_texture("a level without a name or drawn by the game");
         name = mix64(mix64(name, ident), level[15]);
     }
     if (filtered) name = mix64(name, 0xF117E5ull);  // with all smaller levels
@@ -111,12 +118,12 @@ std::uint32_t card_texture(const std::uint32_t *w, std::uint32_t setup_at, const
     std::uint32_t layer = 0;
     for (std::uint32_t i = 1; i < kept.size() && kept[layer].name; ++i)
         if (!kept[i].name || kept[i].used < kept[layer].used) layer = i;
-    if (kept[layer].name && kept[layer].used == g_serial) return kCardNo;  // all of them are wanted by this very submit
+    if (kept[layer].name && kept[layer].used == g_serial) return card_no_texture("no layer free");  // all of them are wanted by this very submit
     const std::uint32_t levels = filtered ? kCardLevels : top + 1;
     std::uint32_t words = 0;
     for (std::uint32_t n = 0; n < levels; ++n) words += std::max(64u, 64u << kind >> n) * (64u << kind >> n);
     if (g_card_sheet_serial != g_serial) g_card_sheet_serial = g_serial, g_card_sheet_used = 0;
-    if (g_card_sheet_used + words > kCardSheetWords) return kCardNo;
+    if (g_card_sheet_used + words > kCardSheetWords) return card_no_texture("the sheet is full");
     if (kept[layer].name) g_card_index.erase(kept[layer].name);
     kept[layer] = {name, g_serial};
     g_card_index.emplace(name, layer | kind << 10);
@@ -535,6 +542,8 @@ bool card_batch(std::uint32_t prims) {
             told = frame_count();
             std::fprintf(stderr, "[card] %llu batches with %llu shapes so far, %llu textures unpacked;", static_cast<unsigned long long>(g_card_batches), static_cast<unsigned long long>(g_card_shapes), static_cast<unsigned long long>(g_card_unpacked));
             for (const auto &[why, n] : kept) std::fprintf(stderr, " %s: %llu;", why.c_str(), static_cast<unsigned long long>(n));
+            std::fprintf(stderr, " textures not unpacked:");
+            for (const auto &[why, n] : g_card_no_texture) std::fprintf(stderr, " %s: %llu;", why.c_str(), static_cast<unsigned long long>(n));
             std::fprintf(stderr, "\n");
         }
     }
@@ -561,18 +570,6 @@ bool card_batch(std::uint32_t prims) {
     }
     for (std::uint32_t i = 0; i < prims; ++i)
         if ((b.prims[i * kPrimWords + 1] & kKindMask) > 1u) return no("lines and points");
-    drop_stream();
-    finish_tiles(false);
-    if (g_enhancing) {  // (enhance.wgsl reads the textures of the land in one piece, for the holes in the shadows of its leaves)
-        g_want_decodes = g_scene.stage == Scene::kLand && b.key != ~0ull;
-        plan_decodes(prims);
-    }
-    const std::uint32_t setup_offset = arena_append(b.setups.data(), b.setups.size() * 4);
-    const std::uint32_t mip_offset = mip ? arena_append(b.mips.data(), b.mips.size() * 4) : 0xFFFFFFFFu;
-    if (g_enhancing) {
-        for (const Decode &d : g_decodes) dispatch_linear(kDecode, d.words, push_params({setup_offset + d.setup * kSetupWords, d.offset, d.words, d.v0}));
-        if (g_scene.stage == Scene::kLand || g_scene.stage == Scene::kPeople) g_scene_setups.push_back(setup_offset);
-    }
     // Which way each shape goes, if its texture is one of the card's: triangles the quick way, upright rectangles (vs_card) too when vs_quick can do them, sprites never. A texture no quick shape
     // reads is not unpacked, and one that only rectangles read gets no smaller levels: menus with a film behind them have dozens of new ones for every picture.
     enum Way : std::uint8_t { kExact, kRectangle, kTriangle };
@@ -595,6 +592,18 @@ bool card_batch(std::uint32_t prims) {
         }
         ways[i] = way;
         uses[rec[0]] = std::max<std::uint8_t>(uses[rec[0]], way);
+    }
+    drop_stream();
+    finish_tiles(false);
+    if (g_enhancing) {  // (enhance.wgsl reads the textures of the land in one piece, for the holes in the shadows of its leaves)
+        g_want_decodes = g_scene.stage == Scene::kLand && b.key != ~0ull;
+        plan_decodes(prims);
+    }
+    const std::uint32_t setup_offset = arena_append(b.setups.data(), b.setups.size() * 4);
+    const std::uint32_t mip_offset = mip ? arena_append(b.mips.data(), b.mips.size() * 4) : 0xFFFFFFFFu;
+    if (g_enhancing) {
+        for (const Decode &d : g_decodes) dispatch_linear(kDecode, d.words, push_params({setup_offset + d.setup * kSetupWords, d.offset, d.words, d.v0}));
+        if (g_scene.stage == Scene::kLand || g_scene.stage == Scene::kPeople) g_scene_setups.push_back(setup_offset);
     }
     static std::vector<std::uint32_t> textures;
     textures.resize(setups);
@@ -643,7 +652,8 @@ bool card_batch(std::uint32_t prims) {
             ++k[0], k[1] += r.count;
             for (std::uint32_t i = r.first; i < r.first + r.count; ++i) {
                 const std::uint32_t *q = b.prims.data() + i * kPrimWords;
-                k[2] += static_cast<std::uint64_t>((q[3] & 0xFFFF) - (q[2] & 0xFFFF) + 1) * ((q[3] >> 16) - (q[2] >> 16) + 1);
+                const int wide = static_cast<int>(q[3] & 0xFFFFu) - static_cast<int>(q[2] & 0xFFFFu) + 1, high = static_cast<int>(q[3] >> 16) - static_cast<int>(q[2] >> 16) + 1;  // (none: it lies between two pixels)
+                if (wide > 0 && high > 0) k[2] += static_cast<std::uint64_t>(wide) * static_cast<std::uint64_t>(high);
             }
         }
         for (const auto &[text, k] : kinds) std::fprintf(stderr, "[card]   %5llu runs %6llu shapes, boxes %.1f pictures: %s\n", static_cast<unsigned long long>(k[0]), static_cast<unsigned long long>(k[1]), static_cast<double>(k[2]) / (640.0 * 448.0), text.c_str());
@@ -738,12 +748,13 @@ void card_plan(bool together) {
 }
 
 void card_targets(std::uint32_t width, std::uint32_t height) {
-    if (g_card_color && width <= g_card_width && height <= g_card_height) return;
+    if (g_card_color && width <= g_card_width && height <= g_card_height && !share::mistaken(g_card_width, g_card_height)) return;
     if (g_card_color) {
         wgpuTextureViewRelease(g_card_color_view), wgpuTextureViewRelease(g_card_depth_view), wgpuTextureRelease(g_card_color), wgpuTextureRelease(g_card_depth);
         wgpuBindGroupRelease(g_card_store_group);
     }
     g_card_width = std::max(g_card_width, width), g_card_height = std::max(g_card_height, height);
+    while (share::mistaken(g_card_width, g_card_height)) g_card_height += g_card_height / 4;
     WGPUTextureDescriptor td = WGPU_TEXTURE_DESCRIPTOR_INIT;
     td.usage = WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_TextureBinding;
     td.size = {g_card_width, g_card_height, 1};

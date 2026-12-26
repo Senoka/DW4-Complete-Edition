@@ -115,8 +115,8 @@ void note_unknown(int unit, std::uint32_t cmd) {
     if (n == 1) {
         float as_float;
         std::memcpy(&as_float, &cmd, 4);
-        std::fprintf(stderr, "[%s] lost the stream at word %llu: 0x%08X is not a command (as a float: %g). The commands before it, oldest first:\n",
-                     who, static_cast<unsigned long long>(now.at), cmd, static_cast<double>(as_float));
+        std::fprintf(stderr, "[%s] frame %llu: lost the stream at word %llu: 0x%08X is not a command (as a float: %g). The commands before it, oldest first:\n",
+                     who, static_cast<unsigned long long>(frame_count()), static_cast<unsigned long long>(now.at), cmd, static_cast<double>(as_float));
         const std::uint32_t before = std::min<std::uint32_t>(h.head - 1, 7u);
         for (std::uint32_t i = before; i >= 1; --i) {
             const Seen &s = h.last[(h.head - 1 - i) & 7u];
@@ -130,7 +130,7 @@ void note_unknown(int unit, std::uint32_t cmd) {
                          who, idx, chcr, (chcr >> 28) & 7u, dmac::read(base + 0x10), dmac::read(base + 0x20), dmac::read(base + 0x30));
         }
     } else if (n <= 5) {
-        std::fprintf(stderr, "[%s] unknown command 0x%08X at word %llu\n", who, cmd, static_cast<unsigned long long>(now.at));
+        std::fprintf(stderr, "[%s] frame %llu: unknown command 0x%08X at word %llu\n", who, static_cast<unsigned long long>(frame_count()), cmd, static_cast<unsigned long long>(now.at));
         if (n == 5) std::fprintf(stderr, "[%s] more unknown commands are counted, not printed\n", who);
     } else if (n == 100 || n == 10000 || n == 1000000 || n == 100000000) {
         std::fprintf(stderr, "[%s] %llu unknown commands so far\n", who, static_cast<unsigned long long>(n));
