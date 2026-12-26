@@ -19,6 +19,9 @@ struct CardJob {
     std::uint32_t fbp = 0, fbw = 0, fpsm = 0, zbp = 0, zpsm = 0;
     bool zwrite = false, depth = false;                // it writes the depth, looks at it or writes it
     bool marks = false, first_marks = false, last_marks = false;  // the enhanced graphics want to know what was drawn where
+    bool veil = false;                                 // for the depth of field of what leaves no depth
+    int hud = -1;                                      // displays: which of g_card_hud notes how much they cover
+    bool hud_first = false;
     bool load = true, store = true;                    // the picture comes from the console's memory before it, goes back after it (card_plan)
     std::uint32_t frame = 0, back = 0;                 // the parameters the first and the last of these go by
     std::uint32_t lx = 0, ly = 0, lw = 0, lh = 0;      // what of it comes
@@ -27,6 +30,8 @@ struct CardJob {
 // A pipeline: depth test (2 bits), depth written, minus, alpha kept, pixels without depth afterwards, mipmaps
 enum CardKey : std::uint32_t { kCardZTest = 3, kCardZWrite = 4, kCardMinus = 8, kCardKeepAlpha = 16, kCardSoft = 32, kCardMip = 64, kCardQuick = 128, kCardKeepColor = 256, kCardKeys = 512, kCardNever = 512, kCardFail = 3u << 10 };
 constexpr std::uint32_t kCardNo = ~0u;
+// Behind those pipelines, those that say how much a shape covers and how blurred it is (card_veil in card.wgsl)
+constexpr std::uint32_t kCardVeil = 512, kCardVeilKey = kCardZTest | kCardSoft | kCardMip | kCardQuick, kCardAll = kCardVeil + 256;
 
 bool g_card_on = false, g_card_group_stale = true;
 std::vector<CardJob> g_card_jobs;  // of the submit being built
@@ -39,7 +44,7 @@ WGPUBindGroup g_card_group = nullptr, g_card_store_group = nullptr;
 WGPUShaderModule g_card_module = nullptr;
 WGPURenderPipeline g_card_load = nullptr;
 WGPUComputePipeline g_card_store = nullptr;
-std::atomic<WGPURenderPipeline> g_card_pipelines[kCardKeys] = {};
+std::atomic<WGPURenderPipeline> g_card_pipelines[kCardAll] = {};
 std::atomic<bool> g_card_ready{false};
 WGPURenderPipeline g_card_mark[3] = {};  // quick; others; those with mipmaps
 WGPUComputePipeline g_card_store_marks = nullptr;
@@ -50,6 +55,16 @@ WGPUTexture g_card_marks = nullptr;
 WGPUTextureView g_card_marks_view = nullptr;
 std::uint32_t g_card_marks_width = 0, g_card_marks_height = 0;
 WGPUTexture g_card_color = nullptr, g_card_depth = nullptr;
+// What a second look at some shapes notes: how much of a place they cover (alpha), and how blurred it is there. As large as the picture they are drawn into
+struct CardCover {
+    WGPUTexture texture = nullptr;
+    WGPUTextureView view = nullptr;
+    std::uint32_t width = 0, height = 0;
+    bool renew();  // it was made anew: nothing is in it
+} g_card_veil, g_card_hud[2];
+bool g_card_veil_begun = false;  // something of the scene that is being drawn is in it
+bool g_hud_there = false;  // the picture being drawn has displays, in g_card_hud[g_kept_next]
+int g_hud_shown = -1;      // where those of the picture on the screen are, -1: it has none
 WGPUTextureView g_card_color_view = nullptr, g_card_depth_view = nullptr;
 std::uint32_t g_card_width = 0, g_card_height = 0;
 bool g_card_fma = false;
@@ -61,7 +76,7 @@ const char *g_card_why = "";  // what kept the last batch from the card (PS2_CAR
 // Here a texture is unpacked once, into a layer of one of five of the card's own (by its longer side), and stays until its bytes or its palette are others: the names the decode cache gives to
 // them (texture_id, palette_id) say so. Pictures the game drew itself, textures with levels and those that repeat a part of themselves are read as before.
 constexpr std::uint32_t kCardClasses = 5;
-constexpr std::uint32_t kCardLayers[kCardClasses] = {256, 256, 160, 32, 4};  // 4, 16, 40, 32 and 16 MB
+constexpr std::uint32_t kCardLayers[kCardClasses] = {256, 256, 160, 64, 16};  // 4, 16, 40, 64 and 64 MB
 struct CardTexture {
     std::uint64_t name = 0, used = 0;
 };
@@ -86,13 +101,26 @@ std::uint32_t card_no_texture(const char *why) {
     return kCardNo;
 }
 // The word a corner gets for this set-up's texture (vs_quick), or kCardNo; a texture that is not there yet is unpacked by a command before the batch
-std::uint32_t card_texture(const std::uint32_t *w, std::uint32_t setup_at, const std::uint32_t *mip, std::uint32_t mip_at, bool filtered) {
+// (reach: the lowest row of the texture its shapes read, asked for only when something is drawn further down in it)
+template <typename Reach> std::uint32_t card_texture(const std::uint32_t *w, std::uint32_t setup_at, const std::uint32_t *mip, std::uint32_t mip_at, bool filtered, Reach &&reach) {
     if (!(w[0] & 2u)) return 0;
     const std::uint32_t tw = w[15] & 0xFFu, th = w[15] >> 8, bigger = std::max(tw, th);
-    if (bigger > 10 || ((w[7] >> 24) & 3u) == 3u || ((w[7] >> 26) & 3u) == 3u) return card_no_texture("repeats a part of itself");
+    if (bigger > 10) return card_no_texture("too large");
+    // (a part of it that repeats: quick_part puts its texels together, when all of the part lies in the texture)
+    const bool part = ((w[7] >> 24) & 3u) == 3u || ((w[7] >> 26) & 3u) == 3u;
+    static const bool parts = os::env("PS2_CARD_PARTS") != "0";
+    if (part) {
+        const auto beside = [&](std::uint32_t shift, std::uint32_t region, std::uint32_t size) { return ((w[7] >> shift) & 3u) == 3u && ((region & 0xFFFFu) | (region >> 16)) >> size; };
+        if (!parts || (mip && mip[0]) || beside(24, w[18], tw) || beside(26, w[19], th)) return card_no_texture("repeats a part of itself");
+        filtered = false;
+    }
     std::uint64_t ident;
-    if (!texture_id(w, ident)) return card_no_texture("no name for its bytes");
-    if (g_scale > 1 && rendered(pages(w[12], w[13], w[14], 0, 0, (1 << tw) - 1, (1 << th) - 1))) return card_no_texture("drawn by the game");
+    std::uint32_t rows = 0;  // so many are there, 0: all
+    static const bool tops = os::env("PS2_CARD_TOPS") != "0";
+    if (!texture_id(w, ident)) {
+        if (!tops || part || (mip && mip[0]) || !((w[7] >> 26) & 3u) || !(rows = texture_top(w, ident)) || reach() >= rows) return card_no_texture("no name for its bytes");
+    }
+    if (g_scale > 1 && rendered(pages(w[12], w[13], w[14], 0, 0, (1 << tw) - 1, (rows ? static_cast<int>(rows) : 1 << th) - 1))) return card_no_texture("drawn by the game");
     std::uint32_t key[8];
     key_of(w, key);
     std::uint64_t name = kept_hash(key, palette_id(w), ident);
@@ -132,7 +160,7 @@ std::uint32_t card_texture(const std::uint32_t *w, std::uint32_t setup_at, const
     for (std::uint32_t n = 0; n < levels; ++n) {
         const std::uint32_t size = 64u << kind >> n, row = std::max(64u, size);  // (a row of a copy has 256 bytes at least)
         const std::uint32_t groups = std::max(1u, (8u << kind) >> n);
-        g_commands.push_back({kUnpack, groups, groups, push_params({0, 0, setup_at, g_card_sheet_used, row, std::min(n, top), mip_at, n > top, n, size, layer, kind, before, before_row})});
+        g_commands.push_back({kUnpack, groups, groups, push_params({0, 0, setup_at, g_card_sheet_used, row, std::min(n, top), mip_at, n > top, n, size, layer, kind, before, before_row, rows})});
         before = g_card_sheet_used, before_row = row;
         g_card_sheet_used += row * size;
     }
@@ -262,7 +290,7 @@ std::size_t card_constants(WGPUConstantEntry *constants, std::uint32_t key, bool
 std::mutex &g_card_mutex = *new std::mutex;
 std::condition_variable &g_card_wake = *new std::condition_variable;
 std::vector<std::uint32_t> &g_card_wanted = *new std::vector<std::uint32_t>;
-std::uint32_t g_card_asked[kCardKeys] = {};
+std::uint32_t g_card_asked[kCardAll] = {};
 std::uint32_t g_card_edition = 0;  // counts the resolutions there have been: the programs are made for one (under g_card_mutex)
 
 WGPURenderPipeline card_make(std::uint32_t key, bool load, bool marks = false);
@@ -301,6 +329,7 @@ int card_passes(std::uint32_t key, std::uint32_t *pass) {
 bool card_likely() { return g_card_on && g_card_ready.load(std::memory_order_acquire); }
 
 WGPURenderPipeline card_make(std::uint32_t key, bool load, bool marks) {
+    const bool veil = !load && !marks && key >= kCardVeil;
     WGPUConstantEntry constants[8], scale = WGPU_CONSTANT_ENTRY_INIT;
     scale.key = view("SCALE"), scale.value = static_cast<double>(g_scale);
     WGPUBlendState blend = WGPU_BLEND_STATE_INIT;
@@ -311,6 +340,11 @@ WGPURenderPipeline card_make(std::uint32_t key, bool load, bool marks) {
     color.format = WGPUTextureFormat_RGBA8Unorm;
     if (!load && !marks) color.blend = &blend;
     if (marks) color.format = WGPUTextureFormat_R32Uint;
+    if (veil) {  // one over the other, as in the picture
+        color.format = WGPUTextureFormat_RGBA8Unorm;
+        blend.color.operation = blend.alpha.operation = WGPUBlendOperation_Add;
+        blend.color.srcFactor = blend.alpha.srcFactor = WGPUBlendFactor_One, blend.color.dstFactor = blend.alpha.dstFactor = WGPUBlendFactor_OneMinusSrcAlpha;
+    }
     if (key & kCardKeepAlpha) color.writeMask &= ~WGPUColorWriteMask_Alpha;
     if (key & kCardKeepColor) color.writeMask &= WGPUColorWriteMask_Alpha;
     WGPUDepthStencilState depth = WGPU_DEPTH_STENCIL_STATE_INIT;
@@ -320,7 +354,7 @@ WGPURenderPipeline card_make(std::uint32_t key, bool load, bool marks) {
     depth.depthCompare = load || test == 1 ? WGPUCompareFunction_Always : test == 2 ? WGPUCompareFunction_GreaterEqual : WGPUCompareFunction_Greater;
     WGPUFragmentState fragment = WGPU_FRAGMENT_STATE_INIT;
     fragment.module = g_card_module;
-    fragment.entryPoint = view(load ? "fs_card_load" : key & kCardQuick ? (marks ? "fs_quick_marks" : "fs_quick") : marks ? "fs_card_marks" : "fs_card");
+    fragment.entryPoint = view(load ? "fs_card_load" : key & kCardQuick ? (marks ? "fs_quick_marks" : veil ? "fs_quick_veil" : "fs_quick") : marks ? "fs_card_marks" : veil ? "fs_card_veil" : "fs_card");
     fragment.constantCount = card_constants(constants, key, load), fragment.constants = constants;
     fragment.targetCount = 1, fragment.targets = &color;
     WGPURenderPipelineDescriptor rd = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT;
@@ -526,9 +560,49 @@ std::uint32_t card_key(const std::uint32_t *s) {
     return key;
 }
 
+// Two upright halves of one rectangle: the same box, and the corner that each lacks is opposite
+bool card_halves(const std::uint32_t *a, const std::uint32_t *b) {
+    if (a[0] != b[0] || (b[1] & kKindMask) || a[24] != b[24] || (b[25] | b[26]) << 1) return false;
+    float box[2][4];
+    int lacks[2] = {};
+    for (int k = 0; k < 2; ++k) {
+        float f[6];
+        std::memcpy(f, (k ? b : a) + 4, sizeof f);
+        box[k][0] = std::min({f[0], f[2], f[4]}), box[k][1] = std::min({f[1], f[3], f[5]}), box[k][2] = std::max({f[0], f[2], f[4]}), box[k][3] = std::max({f[1], f[3], f[5]});
+        int has = 0;
+        for (int c = 0; c < 6; c += 2) {
+            const bool left = f[c] == box[k][0], right = f[c] == box[k][2], up = f[c + 1] == box[k][1], low = f[c + 1] == box[k][3];
+            if (!(left || right) || !(up || low)) return false;
+            has |= 1 << ((right ? 1 : 0) + (low ? 2 : 0));
+        }
+        lacks[k] = 15 & ~has;
+    }
+    return !std::memcmp(box[0], box[1], sizeof box[0]) && std::popcount(static_cast<unsigned>(lacks[0])) == 1 && std::popcount(static_cast<unsigned>(lacks[1])) == 1 &&
+           ((lacks[0] | lacks[1]) == 9 || (lacks[0] | lacks[1]) == 6);
+}
+
+// PS2_CARD_RUNS=<file>: for every picture how many draw calls it took, for how many shapes, and why one ended: 0 a shape the quick way cannot do, 1 a texture that is not the card's own,
+// 2 another way of blending or testing, 3 another set-up where what fails the alpha test is drawn as well
+std::uint64_t *g_card_tell = nullptr;
+void card_tell(std::size_t runs, std::uint32_t shapes) {
+    static std::FILE *out = os::open(os::env("PS2_CARD_RUNS").c_str(), "w");
+    static std::uint64_t frame = 0, sum[7] = {};
+    if (frame_count() != frame) {
+        if (out) std::fprintf(out, "%llu batches %llu calls %llu shapes %llu ends %llu %llu %llu %llu\n", static_cast<unsigned long long>(frame), static_cast<unsigned long long>(sum[0]), static_cast<unsigned long long>(sum[1]),
+                              static_cast<unsigned long long>(sum[2]), static_cast<unsigned long long>(sum[3]), static_cast<unsigned long long>(sum[4]), static_cast<unsigned long long>(sum[5]), static_cast<unsigned long long>(sum[6])), std::fflush(out);
+        frame = frame_count();
+        std::fill(std::begin(sum), std::end(sum), 0);
+    }
+    ++sum[0], sum[1] += runs, sum[2] += shapes;
+    for (int i = 0; i < 4; ++i) sum[3 + i] += g_card_tell[i], g_card_tell[i] = 0;
+}
+
 // The open batch goes to the card, or not (false)
 bool card_batch(std::uint32_t prims) {
     Batch &b = g_batch;
+    static std::uint64_t told[4] = {};
+    static const bool tell = g_card_tell = os::env("PS2_CARD_RUNS").empty() ? nullptr : told;
+    static_cast<void>(tell);
     if (!g_card_on || (g_enhancing && !enhance::marks()) || !g_card_ready.load(std::memory_order_acquire)) return false;
     static const bool stat = !os::env("PS2_CARD_STAT").empty();
     static std::map<std::string, std::uint64_t> kept;
@@ -573,10 +647,24 @@ bool card_batch(std::uint32_t prims) {
     // Which way each shape goes, if its texture is one of the card's: triangles the quick way, upright rectangles (vs_card) too when vs_quick can do them, sprites never. A texture no quick shape
     // reads is not unpacked, and one that only rectangles read gets no smaller levels: menus with a film behind them have dozens of new ones for every picture.
     enum Way : std::uint8_t { kExact, kRectangle, kTriangle };
+    // Where a palette has no entry that fails the alpha test, what fails is nothing: such shapes need no second time, and their set-ups can share one draw call (soldiers and most of the land).
+    static std::vector<std::uint32_t> solid;  // the lowest alpha of a corner with which that is so, 256: never
+    solid.assign(setups, 256);
+    static const bool solids = os::env("PS2_CARD_SOLID") != "0";
+    for (std::size_t i = 0; solids && g_dec_on && i < setups; ++i) {
+        const std::uint32_t *w = b.setups.data() + i * kSetupWords, test = w[7] & 7u, function = (w[7] >> 20) & 3u;
+        if (!(keys[i] & kCardSoft) || (keys[i] & kCardNever) || (test != 5 && test != 6)) continue;
+        const std::uint32_t least = w[8] + (test == 6 ? 1 : 0);
+        if (!(w[0] & 2u) || !(w[0] & 8192u)) solid[i] = least + 1;  // the corners' own alpha (one more than needed, here and below: what lies between two corners or texels may be rounded down)
+        else if (const std::uint32_t a = palette_alpha(w); a > least && function < 2) solid[i] = function ? 0 : ((least + 1) * 128 + a - 1) / a;
+    }
     static std::vector<std::uint8_t> ways, uses;
     ways.resize(prims), uses.assign(setups, 0);
+    static const bool chance = os::env("PS2_CARD_CHANCE") != "0";
     for (std::uint32_t i = 0; i < prims; ++i) {
-        const std::uint32_t *rec = b.prims.data() + i * kPrimWords, *s = b.setups.data() + rec[0] * kSetupWords;
+        std::uint32_t *rec = b.prims.data() + i * kPrimWords;
+        const std::uint32_t *s = b.setups.data() + rec[0] * kSetupWords;
+        if (solid[rec[0]] < 256 && ((rec[1] & kKindMask) || std::min({rec[12] >> 24, rec[13] >> 24, rec[14] >> 24}) < solid[rec[0]])) solid[rec[0]] = 256;
         const auto same = [&](int x, int y) { return rec[x] == rec[y]; };
         Way way = kTriangle;
         if (rec[1] & (kKindMask | kUpscaledSource)) way = kExact;
@@ -589,10 +677,16 @@ bool card_batch(std::uint32_t prims) {
             const float w = s[0] & 16u ? 0.0625f : static_cast<float>(1u << (s[15] & 0xFFu)), h = s[0] & 16u ? 0.0625f : static_cast<float>(1u << (s[15] >> 8));
             const bool even = s[0] & 16u || (same(17, 20) && same(20, 23) && f[13] == 1.0f), straight = along(1) * h < 0.001f && across(0) * w < 0.001f, turned = along(0) * w < 0.001f && across(1) * h < 0.001f;
             way = !even || (!straight && !turned) || (mip && b.mips[rec[0] * kMipWords]) ? kExact : kRectangle;
+            // A soldier far away is made of triangles of a pixel or two: their corners stand in line by chance, and at one depth. Every such triangle ended a draw call and the next one began
+            // another (45,000 for one picture with everything at its largest). Half of a rectangle is only what has its other half beside it.
+            const bool small = std::max({f[0], f[2], f[4]}) - std::min({f[0], f[2], f[4]}) < 3.0f && std::max({f[1], f[3], f[5]}) - std::min({f[1], f[3], f[5]}) < 3.0f;  // (two of them side by side are no rarity)
+            if (way == kExact && chance && (small || (!(i && card_halves(rec, rec - kPrimWords)) && !(i + 1 < prims && card_halves(rec, rec + kPrimWords))))) way = kTriangle, rec[1] |= kByChance;
         }
         ways[i] = way;
         uses[rec[0]] = std::max<std::uint8_t>(uses[rec[0]], way);
     }
+    for (std::size_t i = 0; i < setups; ++i)
+        if (solid[i] < 256) keys[i] &= ~static_cast<std::uint32_t>(kCardSoft | kCardFail);  // (the program of the first of the two)
     drop_stream();
     finish_tiles(false);
     if (g_enhancing) {  // (enhance.wgsl reads the textures of the land in one piece, for the holes in the shadows of its leaves)
@@ -608,27 +702,79 @@ bool card_batch(std::uint32_t prims) {
     static std::vector<std::uint32_t> textures;
     textures.resize(setups);
     static const bool own = os::env("PS2_CARD_TEXTURES") != "0";
+    static std::vector<float> reaches;  // of every set-up, once one of them is asked for
+    reaches.clear();
+    const auto reach_of = [&](std::size_t setup) {
+        if (reaches.empty()) {
+            reaches.assign(setups, 0.0f);
+            for (std::uint32_t i = 0; i < prims; ++i) {
+                const std::uint32_t *rec = b.prims.data() + i * kPrimWords, *s = b.setups.data() + rec[0] * kSetupWords;
+                if (ways[i] == kExact || !(s[0] & 2u)) continue;
+                float f[9];
+                std::memcpy(f, rec + 15, sizeof f);
+                float &most = reaches[rec[0]];
+                for (int c = 0; c < 9; c += 3) {
+                    const float v = s[0] & 16u ? f[c + 1] / 16.0f : f[c + 2] > 0.0f ? f[c + 1] / f[c + 2] * static_cast<float>(1u << (s[15] >> 8)) : 1e9f;
+                    most = v < 1e9f ? std::max(most, v) : 1e9f;  // (also what is no number)
+                }
+            }
+        }
+        return static_cast<std::uint32_t>(std::min(reaches[setup], 1e6f)) + 2u;  // a smooth one reads the row after it
+    };
     for (std::size_t i = 0; i < setups; ++i)
         textures[i] = !own || !g_dec_on || uses[i] == kExact ? kCardNo : card_texture(b.setups.data() + i * kSetupWords, setup_offset + static_cast<std::uint32_t>(i * kSetupWords),
-                                                                     mip ? b.mips.data() + i * kMipWords : nullptr, mip_offset + static_cast<std::uint32_t>(i * kMipWords), g_filter && uses[i] == kTriangle);
+                                                                     mip ? b.mips.data() + i * kMipWords : nullptr, mip_offset + static_cast<std::uint32_t>(i * kMipWords), g_filter && uses[i] == kTriangle, [&] { return reach_of(i); });
     const std::uint32_t textures_offset = arena_append(textures.data(), textures.size() * 4);
     const auto key_of_shape = [&](std::uint32_t i) {
         const std::uint32_t setup = b.prims[i * kPrimWords], key = keys[setup];
         return ways[i] == kExact || textures[setup] == kCardNo ? key : (key & ~static_cast<std::uint32_t>(kCardMip)) | kCardQuick;
     };
     CardJob job;
+    struct Box {
+        std::uint32_t x0 = 0xFFFF, y0 = 0xFFFF, x1 = 0, y1 = 0;  // console pixels
+        void add(const std::uint32_t *rec) {
+            const std::uint32_t l = rec[2] & 0xFFFFu, t = rec[2] >> 16, r = rec[3] & 0xFFFFu, d = rec[3] >> 16;
+            if (r >= l && d >= t) x0 = std::min(x0, l), y0 = std::min(y0, t), x1 = std::max(x1, r), y1 = std::max(y1, d);
+        }
+        bool meets(const Box &o) const { return x0 <= o.x1 + 1 && o.x0 <= x1 + 1 && y0 <= o.y1 + 1 && o.y0 <= y1 + 1; }
+    };
+    static std::vector<Box> drawn;
+    static const bool share = os::env("PS2_CARD_SHARE") != "0";
     for (std::uint32_t i = 0; i < prims;) {
         const std::uint32_t *rec = b.prims.data() + i * kPrimWords;
         const std::uint32_t key = key_of_shape(i), from = i;
         const bool twice = key & kCardSoft;
-        const std::uint32_t setup = rec[0];
+        std::uint32_t setup = rec[0];
+        Box here;
+        if (twice) here.add(rec), drawn.clear();
         while (++i < prims) {
             const std::uint32_t *next = b.prims.data() + i * kPrimWords;
-            if (key_of_shape(i) != key || (twice && next[0] != setup)) break;
+            if (key_of_shape(i) != key) break;
+            if (!twice) continue;
+            if (next[0] == setup) {
+                here.add(next);
+                continue;
+            }
+            // Another set-up. First all of it that passes the test, then what fails: put together, what fails of the one would be drawn after what passes of the other. That is the same picture
+            // where they do not lie on one another, two soldiers side by side
+            drawn.push_back(here);
+            if (!share || drawn.size() > 64) break;
+            std::uint32_t end = i;
+            here = {}, setup = next[0];
+            for (; end < prims && b.prims.data()[end * kPrimWords] == setup && key_of_shape(end) == key; ++end) here.add(b.prims.data() + end * kPrimWords);
+            bool meets = false;
+            for (const Box &o : drawn) meets = meets || here.meets(o);
+            if (meets) break;
+            i = end - 1;
         }
         std::uint32_t pass[2];
         for (int k = 0, n = card_passes(key, pass); k < n; ++k) job.runs.push_back({from, i - from, pass[k]});
+        if (g_card_tell && i < prims) {  // why it ends here
+            const std::uint32_t next = key_of_shape(i);
+            ++g_card_tell[next == key ? 3 : ((next ^ key) & ~static_cast<std::uint32_t>(kCardQuick | kCardMip)) ? 2 : ways[i] == kExact || ways[from] == kExact ? 0 : 1];
+        }
     }
+    if (g_card_tell) card_tell(job.runs.size(), prims);
     job.width = b.fbw * 64 * g_scale, job.height = (b.maxy < 512 ? 512u : 2048u) * g_scale;
     job.x = static_cast<std::uint32_t>(b.minx) * g_scale, job.y = static_cast<std::uint32_t>(b.miny) * g_scale;
     job.w = static_cast<std::uint32_t>(b.maxx - b.minx + 1) * g_scale, job.h = static_cast<std::uint32_t>(b.maxy - b.miny + 1) * g_scale;
@@ -636,18 +782,32 @@ bool card_batch(std::uint32_t prims) {
     g_param_records[job.param][28] = job.width, g_param_records[job.param][29] = job.height;
     if (g_enhancing) g_param_records[job.param][16] = static_cast<std::uint32_t>(g_serial) & 0xFFu;
     job.marks = g_enhancing && b.zwrite;
+    if (g_enhancing && g_scene.stage == Scene::kLit && g_scene.veil && b.setups[1] == g_scene.frame) {
+        job.veil = true;
+        for (int i = 0; i < 3; ++i) g_param_records[job.param][30 + static_cast<std::size_t>(i)] = std::bit_cast<std::uint32_t>(g_scene.lens[i]);
+        for (const CardRun &r : job.runs) card_has(kCardVeil | (r.key & kCardVeilKey));
+    } else if (g_enhancing && g_scene.stage == Scene::kDone && g_scene.job.settings.distances && b.setups[1] == g_scene.frame) {
+        bool any = false;
+        for (std::uint32_t i = 0; i < prims && !any; ++i) any = b.prims.data()[i * kPrimWords + 24] >= kCardDisplays;
+        if (any) {
+            job.hud = g_kept_next, job.hud_first = !g_hud_there, g_hud_there = true;
+            g_param_records[job.param][31] = g_param_records[job.param][32] = std::bit_cast<std::uint32_t>(1.0f), g_param_records[job.param][33] = kCardDisplays;
+            for (const CardRun &r : job.runs) card_has(kCardVeil | (r.key & kCardVeilKey));
+        }
+    }
     g_param_records[job.param][20] = g_filter, g_param_records[job.param][21] = g_fine && b.zpsm == 0x3Au;
     g_param_records[job.param][26] = textures_offset, g_param_records[job.param][27] = b.setups[23];
     g_shape_params.push_back(job.param);
     note_raster(prims, 0, 0, 0);
-    if (static const std::uint64_t at = static_cast<std::uint64_t>(std::atoll(os::env("PS2_CARD_LIST").c_str())); at && frame_count() == at) {  // one line for each run of a batch
+    static const std::size_t over = static_cast<std::size_t>(std::atoll(os::env("PS2_CARD_LIST_OVER").c_str()));
+    if (static const std::uint64_t at = static_cast<std::uint64_t>(std::atoll(os::env("PS2_CARD_LIST").c_str())); (at && frame_count() == at) || (over && job.runs.size() > over)) {  // one line for each kind of run of a batch, in one picture or (PS2_CARD_LIST_OVER) whenever there are more runs than so many
         std::fprintf(stderr, "[card] batch of %u shapes, %zu set-ups, %zu runs, box %u x %u\n", prims, setups, job.runs.size(), job.w, job.h);
         std::map<std::string, std::array<std::uint64_t, 3>> kinds;
         for (const CardRun &r : job.runs) {
             const std::uint32_t *rec = b.prims.data() + r.first * kPrimWords, *s = b.setups.data() + rec[0] * kSetupWords;
-            char text[160];
-            std::snprintf(text, sizeof text, "key %02X alpha test %u ref %u fail %u%s, blend %u%u%u%u%s fix %u, texture %u", r.key, s[7] & 7, s[8], (s[7] >> 4) & 3, s[0] & 64 ? "" : " (off)", (s[7] >> 12) & 3, (s[7] >> 14) & 3, (s[7] >> 16) & 3,
-                          (s[7] >> 18) & 3, s[0] & 8 ? "" : " (off)", s[9], s[14]);
+            char text[240];
+            std::snprintf(text, sizeof text, "%s, key %02X alpha test %u ref %u fail %u%s, blend %u%u%u%u%s fix %u, texture %u, lowest alpha %u function %u tcc %u corners %u", (rec[1] & kKindMask) == 1u ? "sprite" : ways[r.first] == kExact ? "exact" : textures[rec[0]] == kCardNo ? "no texture" : "quick", r.key, s[7] & 7, s[8], (s[7] >> 4) & 3, s[0] & 64 ? "" : " (off)", (s[7] >> 12) & 3, (s[7] >> 14) & 3, (s[7] >> 16) & 3,
+                          (s[7] >> 18) & 3, s[0] & 8 ? "" : " (off)", s[9], s[14], palette_alpha(s), (s[7] >> 20) & 3, s[0] & 8192 ? 1 : 0, rec[12] >> 24);
             auto &k = kinds[text];
             ++k[0], k[1] += r.count;
             for (std::uint32_t i = r.first; i < r.first + r.count; ++i) {
@@ -769,6 +929,17 @@ void card_targets(std::uint32_t width, std::uint32_t height) {
     g_card_store_group = wgpuDeviceCreateBindGroup(g_device, &d);
 }
 
+bool CardCover::renew() {
+    if (texture && width == g_card_width && height == g_card_height) return false;
+    if (texture) wgpuTextureViewRelease(view), wgpuTextureRelease(texture);
+    WGPUTextureDescriptor td = WGPU_TEXTURE_DESCRIPTOR_INIT;
+    td.usage = WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_TextureBinding;
+    td.size = {width = g_card_width, height = g_card_height, 1};
+    td.format = WGPUTextureFormat_RGBA8Unorm;
+    texture = wgpuDeviceCreateTexture(g_device, &td), view = wgpuTextureCreateView(texture, nullptr);
+    return true;
+}
+
 void card_encode(WGPUCommandEncoder enc, const CardJob &job, int stamp = -1) {
     card_targets(job.width, job.height);
     if (g_card_group_stale) {
@@ -838,12 +1009,23 @@ void card_encode(WGPUCommandEncoder enc, const CardJob &job, int stamp = -1) {
         wgpuRenderPassEncoderSetBindGroup(pass, 0, g_card_group, 1, &offset);
         wgpuRenderPassEncoderSetBindGroup(pass, 1, g_card_textures_group[0], 0, nullptr);
         int current = -1;
+        std::uint32_t first = 0, count = 0;  // (what passed of one set-up and of the next is one piece here: what failed in between is left out)
+        const auto draw = [&] {
+            if (count) wgpuRenderPassEncoderDraw(pass, count * 6, 1, first * 6, 0);
+            count = 0;
+        };
         for (const CardRun &r : job.runs) {
             if (!(r.key & kCardZWrite) || (r.key & (kCardKeepAlpha | kCardKeepColor)) == (kCardKeepAlpha | kCardKeepColor)) continue;
             const int want = r.key & kCardQuick ? 0 : r.key & kCardMip ? 2 : 1;
+            if (want == current && count && r.first == first + count) {
+                count += r.count;
+                continue;
+            }
+            draw();
             if (want != current) wgpuRenderPassEncoderSetPipeline(pass, g_card_mark[current = want]);
-            wgpuRenderPassEncoderDraw(pass, r.count * 6, 1, r.first * 6, 0);
+            first = r.first, count = r.count;
         }
+        draw();
         wgpuRenderPassEncoderEnd(pass);
         wgpuRenderPassEncoderRelease(pass);
         if (job.last_marks) {
@@ -856,6 +1038,29 @@ void card_encode(WGPUCommandEncoder enc, const CardJob &job, int stamp = -1) {
             wgpuComputePassEncoderEnd(keep);
             wgpuComputePassEncoderRelease(keep);
         }
+    }
+    if (job.veil || job.hud >= 0) {
+        CardCover &cover = job.veil ? g_card_veil : g_card_hud[job.hud];
+        const bool anew = cover.renew() || (job.veil ? !g_card_veil_begun : job.hud_first);
+        color.view = cover.view, color.loadOp = anew ? WGPULoadOp_Clear : WGPULoadOp_Load, color.clearValue = {0, 0, 0, 0};
+        depth.depthLoadOp = WGPULoadOp_Load;
+        rd.timestampWrites = nullptr;
+        if (job.veil) g_card_veil_begun = true;
+        pass = wgpuCommandEncoderBeginRenderPass(enc, &rd);
+        wgpuRenderPassEncoderSetViewport(pass, 0.0f, 0.0f, static_cast<float>(job.width), static_cast<float>(job.height), 0.0f, 1.0f);
+        wgpuRenderPassEncoderSetScissorRect(pass, job.x, job.y, job.w, job.h);
+        wgpuRenderPassEncoderSetBindGroup(pass, 0, g_card_group, 1, &offset);
+        wgpuRenderPassEncoderSetBindGroup(pass, 1, g_card_textures_group[0], 0, nullptr);
+        std::uint32_t current = kCardNo;
+        for (const CardRun &r : job.runs) {
+            const std::uint32_t want = kCardVeil | (r.key & kCardVeilKey);
+            const WGPURenderPipeline p = r.key & kCardKeepColor ? nullptr : g_card_pipelines[want].load(std::memory_order_acquire);
+            if (!p) continue;
+            if (want != current) wgpuRenderPassEncoderSetPipeline(pass, p), current = want;
+            wgpuRenderPassEncoderDraw(pass, r.count * 6, 1, r.first * 6, 0);
+        }
+        wgpuRenderPassEncoderEnd(pass);
+        wgpuRenderPassEncoderRelease(pass);
     }
     if (!job.store) return;
     WGPUComputePassDescriptor cd = WGPU_COMPUTE_PASS_DESCRIPTOR_INIT;

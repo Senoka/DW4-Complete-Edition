@@ -75,7 +75,7 @@ constexpr std::uint32_t kPrimWords = 28;
 static_assert(kPrimWords == tiles::kPrimWords, "the tile lists (tiles.cpp) read the shape records");
 // word 1 of a shape: its kind (0 triangle, 1 sprite, 2 line, 3 point) in the low byte, and kUpscaledSource when its texture is an
 // upscaled picture the GS drew (gs.wgsl reads both)
-constexpr std::uint32_t kKindMask = 0xFFu, kUpscaledSource = 0x100u;
+constexpr std::uint32_t kKindMask = 0xFFu, kUpscaledSource = 0x100u, kByChance = 0x2000u;  // (0x200 to 0x1000: enhance.hpp; kByChance: card.inl, a triangle that only looks like half of a rectangle)
 static_assert(kKindMask == tiles::kKindMask, "the tile lists (tiles.cpp) read the shape records");
 constexpr std::uint32_t kSetupWords = 40;  // 25 fields, then the texture, frame and depth formats as the shader needs them (fmt_words)
 constexpr std::uint32_t kMipWords = 8;     // the mipmap words of a setup, in a table beside the setups (Batch::mips, make_mip)
@@ -1354,6 +1354,15 @@ struct ClutWhole {
 };
 std::vector<ClutWhole> g_clut_whole;
 
+// The lowest alpha of the palettes: where all of it passes the alpha test nothing has to be drawn a second time for what fails (card.inl). For each block the number it had when a small 32-bit picture
+// was put there, and the lowest alpha of its first two rows (a palette of 16) and of all of it (a quarter of one of 256); for the palette slots of each 16 entries. 0: not known.
+struct BlockAlpha {
+    std::uint64_t id = 0;
+    std::uint8_t top = 0, all = 0;
+};
+std::vector<BlockAlpha> g_block_alpha;
+std::vector<std::array<std::uint8_t, 32>> g_clut_alpha;
+
 std::uint64_t fresh_id() { return mix64(0xF7E5Bull, ++g_id.fresh) | 1; }
 
 inline std::uint64_t block_id(std::uint32_t b, bool &drawn) {
@@ -1391,11 +1400,12 @@ void everything_fresh() {
     for (auto &s : g_id.slot)
         for (auto &g : s) g = fresh_id();
     for (ClutWhole &w : g_clut_whole) w = {fresh_id(), fresh_id(), 0, w.serial};
+    for (auto &s : g_clut_alpha) s.fill(0);
 }
 
 // A host-to-local upload (`rec` as queue_upload builds it: dbp, dbw, dpsm, dsax, dsay, rrw, done, pixels, offset, lead bits, bits per pixel) of
 // bytes whose number is `content`. Returns true when any cell's block identity changed.
-bool id_upload(const std::uint32_t *rec, std::uint64_t content) {
+bool id_upload(const std::uint32_t *rec, std::uint64_t content, const std::uint8_t *bytes) {
     const std::uint32_t rrw = rec[5], done = rec[6], pixels = rec[7], psm = rec[2];
     if (!rrw || !pixels) return false;
     const std::uint32_t x0 = rec[3], x1 = rec[3] + rrw - 1, y0 = rec[4] + done / rrw, y1 = rec[4] + (done + pixels - 1) / rrw;
@@ -1411,6 +1421,13 @@ bool id_upload(const std::uint32_t *rec, std::uint64_t content) {
     std::uint32_t f[5];
     fmt_words(psm, rec[0], rec[1], f);
     bool changed = false;
+    const bool palette = psm == PSMCT32 && !done && !rec[9] && pixels <= 16384 && !g_block_alpha.empty();
+    const auto lowest = [&](std::uint32_t x, std::uint32_t y, std::uint32_t rows) {
+        std::uint8_t least = 255;
+        for (std::uint32_t r = 0; r < rows; ++r)
+            for (std::uint32_t c = 0; c < 8; ++c) least = std::min(least, bytes[((y + r - y0) * rrw + (x + c - x0)) * 4 + 3]);
+        return least;
+    };
     for_cells(f, x0, y0, x1, y1, [&](std::uint32_t b, std::uint32_t cx0, std::uint32_t cy0, std::uint32_t cx1, std::uint32_t cy1) {
         const bool full = whole_words && cx0 >= x0 && cx1 <= x1 && cy0 >= full0 && cy1 < full_end;
         bool drawn = false;
@@ -1420,6 +1437,10 @@ bool id_upload(const std::uint32_t *rec, std::uint64_t content) {
         g_id.block[b] = next;
         g_id.block_seq[b] = ++g_id.seq;
         g_id.touched[b >> 5] = g_id.block_write[b >> 5] = g_id.seq;
+        if (palette && cx0 >= x0 && cx0 + 7 <= x1 && cy0 >= y0 && cy0 + 1 < full_end) {
+            const std::uint8_t top = lowest(cx0, cy0, 2);
+            g_block_alpha[b] = {next, top, full ? lowest(cx0, cy0, 8) : std::uint8_t{0}};
+        }
     });
     return changed;
 }
@@ -1491,6 +1512,23 @@ void id_clut(const std::uint32_t *rec, std::uint64_t h, const ClutWhole &whole) 
         for (std::uint32_t g = 0; g < 16; ++g) next[g] = mix64(h, g);
     else next[csa & 15u] = h;
     g_id.slot[rec[1] % kClutSlots] = next;
+    std::array<std::uint8_t, 32> alpha = g_clut_alpha[rec[0] % kClutSlots];
+    std::uint8_t least = 0;
+    if (rec[3] == PSMCT32 && !csm) {
+        std::uint32_t f[5];
+        fmt_words(rec[3], rec[2], 1u, f);
+        least = 255;
+        for_cells(f, 0, 0, entries == 256 ? 15 : 7, entries == 256 ? 15 : 1, [&](std::uint32_t b, std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t) {
+            bool drawn = false;
+            const BlockAlpha &a = g_block_alpha[b];
+            least = std::min(least, a.id && a.id == block_id(b, drawn) ? (entries == 256 ? a.all : a.top) : std::uint8_t{0});
+        });
+    }
+    if (csm)
+        for (std::uint32_t g = 0; g < entries / 16; ++g) alpha[(csa + g) & 31u] = 0;
+    else if (entries == 256) std::fill_n(alpha.begin(), 16, least);
+    else alpha[csa & 15u] = least;
+    g_clut_alpha[rec[1] % kClutSlots] = alpha;
     g_clut_whole[rec[1] % kClutSlots] = whole;
     g_clut_whole[rec[1] % kClutSlots].serial = g_serial + 1;
 }
@@ -1524,6 +1562,15 @@ std::uint64_t palette_id(const std::uint32_t *w) {
     std::uint64_t h = 8;
     for (std::uint32_t g = 0; g < 16; ++g) h = mix64(h, s[g]);
     return known = h;
+}
+
+// The lowest alpha those entries have, 0: not known
+std::uint32_t palette_alpha(const std::uint32_t *w) {
+    const std::uint32_t psm = w[14];
+    const std::array<std::uint8_t, 32> &s = g_clut_alpha[w[22] % kClutSlots];
+    if (psm == 0x14 || psm == 0x24 || psm == 0x2C) return s[w[17] & 15u];
+    if (psm != 0x13 && psm != 0x1B) return 0;
+    return *std::min_element(s.begin(), s.begin() + 16);
 }
 
 // The folded numbers of the blocks a texture's texels lie in (2^tw x 2^th from its base); false when one of them holds a picture. A texture asked for
@@ -1574,6 +1621,55 @@ bool texture_id(const std::uint32_t *w, std::uint64_t &ident) {
     g_dec_count.picture_walks += drawn;
     g_dec_count.cells += (1ull << (tw + th)) * 32 / ((1ull << (f[3] & 15u)) << ((f[3] >> 4) & 15u));
     return !drawn;
+}
+
+// The same for the rows of a texture above the first that holds a picture. The console's textures have a power of two for their height, and a taller one than they need reaches into memory that is
+// drawn on (the soldiers' 256 x 768 texels are called 256 x 1024). Only the pages of those rows are looked at: 0 rows when there are none.
+struct TexTop {
+    std::uint64_t ident = 0, seq = 0;
+    std::uint32_t rows = 0;
+    std::vector<std::uint16_t> pages;
+};
+std::unordered_map<std::uint64_t, TexTop> g_tex_tops;
+
+std::uint32_t texture_top(const std::uint32_t *w, std::uint64_t &ident) {
+    const std::uint64_t key = mix64(mix64(mix64(w[12], w[13]), w[14]), w[15]);
+    auto it = g_tex_tops.find(key);
+    if (it != g_tex_tops.end() && it->second.rows) {
+        bool valid = true;
+        for (std::uint16_t p : it->second.pages) valid = valid && g_id.touched[p] <= it->second.seq;
+        if (valid) {
+            ident = it->second.ident;
+            return it->second.rows;
+        }
+    } else if (it == g_tex_tops.end()) {
+        if (g_tex_tops.size() >= 1024) g_tex_tops.clear();
+        it = g_tex_tops.emplace(key, TexTop{}).first;
+    }
+    TexTop &m = it->second;
+    m.pages.clear();
+    m.seq = g_id.seq, m.rows = 0;
+    std::uint64_t h = mix64(key, 0x70Bull);
+    const std::uint32_t wide = 1u << (w[15] & 0xFFu), high = 1u << (w[15] >> 8);
+    for (std::uint32_t y = 0; y < high; y += 64) {  // (no page is less than 32 rows high, most have 64)
+        bool drawn = false;
+        std::uint64_t next = h;
+        const std::size_t pages_before = m.pages.size();
+        for_cells(w + 25, 0, y, wide - 1, std::min(high, y + 64) - 1, [&](std::uint32_t b, std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t) {
+            next = mix64(next, block_id(b, drawn));
+            const std::uint16_t p = static_cast<std::uint16_t>(b >> 5);
+            if (m.pages.size() == pages_before || m.pages.back() != p) m.pages.push_back(p);
+        });
+        if (drawn) {
+            m.pages.resize(pages_before);
+            break;
+        }
+        h = next, m.rows = std::min(high, y + 64);
+    }
+    std::sort(m.pages.begin(), m.pages.end());
+    m.pages.erase(std::unique(m.pages.begin(), m.pages.end()), m.pages.end());
+    m.ident = ident = mix64(h, m.rows);
+    return m.rows;
 }
 
 // The decoded textures kept, and the free space of the kept part (a buddy allocator: a free block of 2^k words at an offset that is a multiple of it).
@@ -1647,7 +1743,8 @@ void dec_reset() {
     for (auto &list : g_space) list.clear();
     g_space[kCachedOrder].push_back(0);
     g_tex_memo.clear();
-    if (g_id.slot.empty()) g_id.slot.assign(kClutSlots, {}), g_clut_whole.assign(kClutSlots, {});
+    g_tex_tops.clear();
+    if (g_id.slot.empty()) g_id.slot.assign(kClutSlots, {}), g_clut_whole.assign(kClutSlots, {}), g_clut_alpha.assign(kClutSlots, {}), g_block_alpha.assign(16384, {});
     everything_fresh();
 }
 
@@ -3478,6 +3575,9 @@ struct Scene {
     enum Stage { kNone, kLand, kPeople, kLit, kDone } stage = kNone;
     enhance::Job job;
     std::uint32_t shapes_from = 0;   // in g_shapes
+    bool veil = false;               // what comes behind the people and before the displays gets the depth of field too
+    float lens[3] = {};              // for that: enhance::lens_depths
+    bool displays = false;           // behind the scene: the last shape was a display
     std::uint32_t frame = 0;         // the base of what is drawn into
     std::uint32_t box_x = 0, box_y = 0;  // the set-up's scissor words
     std::uint64_t serial = 0;        // the submit its shapes belong to
@@ -3709,16 +3809,19 @@ void enhance_light() {
         mark_rendered(pages(sc.frame, static_cast<std::uint32_t>(sc.job.width) / 64, 0, sc.job.x0, sc.job.y0, sc.job.x1, sc.job.y1));
     }
     sc.stage = Scene::kLit;
+    static const bool veil = os::env("PS2_VEIL") != "0";  // tests: depth of field of the land and the people only, as up to 1.9
+    sc.veil = veil && j.settings.lens && enhance::lens_depths(j, sc.lens);
 }
 
 // And its effects too: glow, colours and smooth edges, before the displays come
 void enhance_finish() {
     Scene &sc = g_scene;
-    sc.stage = Scene::kDone;
     sc.job.settings = ps2::enhance::get();
     const auto &s = sc.job.settings;
-    if (!s.finished() && !s.distances) return;
-    flush_all();
+    const bool nothing = !s.finished() && !s.distances && !s.lens;
+    if (!nothing) flush_all();
+    sc.stage = Scene::kDone;
+    if (nothing) return;
     sc.job.what = enhance::Job::kFinish;
     sc.job.keep = g_kept_next;
     if (s.distances) {
@@ -3733,12 +3836,32 @@ void enhance_finish() {
 }
 
 constexpr std::uint32_t kDisplays = 0xFFBF;  // depths from here on are displays (host/dw4ce_wide.cpp)
+constexpr std::uint32_t kCardDisplays = 0xFFC0;  // what really is one: 0xFFBF is what darkens or colours the whole picture
 
 // Before a shape joins its batch, while a picture gets the enhanced graphics. Answers with the bits for its record, or ~0: it is not to be drawn
 std::uint32_t enhance_watch(std::uint32_t prim, const std::uint32_t *setup, const Vertex *v, int count, int ofx, int ofy) {
     Scene &sc = g_scene;
     const std::uint32_t flags = setup[0];
     const bool body = prim >= 3 && prim <= 5 && (flags & 2u) && (flags & 512u) && !(flags & 32u) && !((flags & 64u) && (setup[7] & 7u) == 0u);  // textured, and it leaves its depth
+    static const std::uint64_t list = static_cast<std::uint64_t>(std::atoll(os::env("PS2_AFTER_LIST").c_str()));  // tests: of this picture, all that comes behind the people
+    if (list && frame_count() == list) {
+        static std::uint32_t kept[6] = {}, n = 0;
+        static float z0 = 0, z1 = 0, x0 = 0, x1 = 0, y0 = 0, y1 = 0;
+        const std::uint32_t now[6] = {static_cast<std::uint32_t>(sc.stage), prim, flags, setup[7], setup[12], setup[1]};
+        float a0 = 1e9f, a1 = -1e9f, b0 = 1e9f, b1 = -1e9f, c0 = 1e9f, c1 = -1e9f;
+        for (int i = 0; i < count; ++i) {
+            const float x = static_cast<float>(v[i].x) / 16.0f - static_cast<float>(ofx) / 16.0f, y = static_cast<float>(v[i].y) / 16.0f - static_cast<float>(ofy) / 16.0f, z = static_cast<float>(v[i].z);
+            a0 = std::min(a0, x), a1 = std::max(a1, x), b0 = std::min(b0, y), b1 = std::max(b1, y), c0 = std::min(c0, z), c1 = std::max(c1, z);
+        }
+        if (n && std::memcmp(kept, now, sizeof now)) {
+            std::fprintf(stderr, "[after] stage %u prim %u flags %04X tests %08X tex %08X into %u: %u shapes, x %.0f to %.0f, y %.0f to %.0f, z %.0f to %.0f\n", kept[0], kept[1], kept[2], kept[3], kept[4], kept[5], n, static_cast<double>(x0), static_cast<double>(x1),
+                         static_cast<double>(y0), static_cast<double>(y1), static_cast<double>(z0), static_cast<double>(z1));
+            n = 0;
+        }
+        if (!n) x0 = a0, x1 = a1, y0 = b0, y1 = b1, z0 = c0, z1 = c1;
+        x0 = std::min(x0, a0), x1 = std::max(x1, a1), y0 = std::min(y0, b0), y1 = std::max(y1, b1), z0 = std::min(z0, c0), z1 = std::max(z1, c1), ++n;
+        std::memcpy(kept, now, sizeof now);
+    }
     if (sc.stage == Scene::kPeople && !body) enhance_light();
     if (sc.stage == Scene::kLit) {
         // the discs the game lays under its people are their shadows; the sun does that now
@@ -3748,12 +3871,18 @@ std::uint32_t enhance_watch(std::uint32_t prim, const std::uint32_t *setup, cons
         if (!other) return 0;
         sc.stage = Scene::kNone;  // another view begins: the second player's
     }
+    if (sc.stage == Scene::kDone && sc.job.settings.distances && setup[1] == sc.frame && (v[0].z >= kCardDisplays) != sc.displays) {
+        // Displays get batches of their own (card_batch notes what they cover): a haze in one batch with them reads the picture it is drawn on, and that is nothing for the card
+        sc.displays = !sc.displays;
+        emit_all();
+    }
     if (!body) return 0;
     const bool flat = v[0].q == 1.0f && v[1].q == 1.0f && v[2].q == 1.0f;
     if (sc.stage == Scene::kDone) {
         // The second player's half comes behind the first one's displays: the same width, right below it. Nothing else opens a picture again
         const bool below = !sc.job.y0 && sc.job.y1 && setup[1] == sc.frame && setup[10] == sc.box_x && static_cast<int>(setup[11] & 0xFFFFu) == sc.job.y1 + 1;
         if (!below || (flat && v[0].z == 0 && v[1].z == 0 && v[2].z == 0)) return 0;
+        if (sc.job.settings.distances) emit_all();  // while it is known that they are displays (card_batch)
         sc.stage = Scene::kNone;
     }
     if (sc.stage == Scene::kNone) {
@@ -4130,7 +4259,7 @@ std::uint64_t queue_upload(const std::uint8_t *bytes, std::size_t size, std::uin
     op.image = im.id;
     const Range pal_range_of_upload = op.range;
     queue_pre(op);
-    const bool upload_changed = g_dec_on ? id_upload(op.rec, source ? mix64(g_cache_uid, 0xCAC4Eull) : n < kCacheMinBytes ? bytes_id(bytes, n) : fresh_id()) : true;  // after queue_pre, as hwcache below
+    const bool upload_changed = g_dec_on ? id_upload(op.rec, source ? mix64(g_cache_uid, 0xCAC4Eull) : n < kCacheMinBytes ? bytes_id(bytes, n) : fresh_id(), bytes) : true;  // after queue_pre, as hwcache below
     if (g_tex_overrides_enabled || g_tex_dump_enabled) {
         if (op.range.lo < op.range.hi) {
             const std::uint32_t b0 = static_cast<std::uint32_t>(op.range.lo >> 8) & 0x3FFFu;
@@ -4478,16 +4607,17 @@ void encode_present(WGPUCommandEncoder enc, WGPUTextureView view, const WGPUPass
 }
 
 // The distances of the picture that encode_present shows, for ReShade (depth_share.hpp)
-void share_depth(WGPUCommandEncoder enc) {
+void share_depth(WGPUCommandEncoder enc, WGPUTextureView window) {
     share::Picture p;
     p.distances = enhance::kept(g_kept_shown);
+    p.displays = g_hud_shown >= 0 ? g_card_hud[g_hud_shown].view : nullptr;
     for (int i = 0; i < 4 && g_kept_shown >= 0; ++i) p.box[i] = static_cast<float>(g_kept_box[g_kept_shown][i]) * static_cast<float>(g_scale);
     p.width = post::g_blit[0], p.height = post::g_blit[1];
     if (post::g_blit[4] & 2u) p.lower = 0.5f * static_cast<float>(post::g_blit[4] >> 8) / static_cast<float>(std::max(post::g_blit[1], 1u));  // (blit.wgsl)
     p.window_w = g_surface_width, p.window_h = g_surface_height;
     const float w = static_cast<float>(g_surface_width), h = static_cast<float>(g_surface_height), aspect = picture_wide() ? 16.0f / 9.0f : 4.0f / 3.0f;
     p.w = std::min(w, h * aspect), p.h = p.w / aspect, p.x = (w - p.w) * 0.5f, p.y = (h - p.h) * 0.5f;
-    share::encode(g_device, g_queue, enc, p);
+    share::encode(g_device, g_queue, enc, p, window, g_surface_format);
 }
 
 // PS2_WINDOW_SHOT=<frame>:<width>x<height>:<file>.ppm, for tests: the picture as a window of that size shows it, enlarged and all
@@ -4654,7 +4784,8 @@ void profile_submit(WGPUTextureView present_view, const std::vector<enhance::Job
         const Command &c = g_commands[i];
         if (c.pipeline == kEnhance) {
             if (i < n) stamp(enc, g_profile_queries, i * 2, true);
-            enhance::encode(enc, g_data, jobs, c.x);
+            enhance::encode(enc, g_data, jobs, c.x, g_card_veil_begun ? g_card_veil.view : nullptr);
+            g_card_veil_begun = false;
             if (i < n) stamp(enc, g_profile_queries, i * 2 + 1, false);
             continue;
         }
@@ -4957,7 +5088,8 @@ void submit(WGPUTextureView present_view, int line) {
         if (c.pipeline == kEnhance) {  // steps with programs of their own, in passes of their own
             ++command_index;
             if (pass) wgpuComputePassEncoderEnd(pass), wgpuComputePassEncoderRelease(pass), pass = nullptr;
-            enhance::encode(enc, g_data, jobs, c.x);
+            enhance::encode(enc, g_data, jobs, c.x, g_card_veil_begun ? g_card_veil.view : nullptr);
+            g_card_veil_begun = false;
             continue;
         }
         if (c.pipeline == kUnpack) {
@@ -5014,8 +5146,8 @@ void submit(WGPUTextureView present_view, int line) {
     if (!part) probes_copy(enc);  // (what the scene asked for has not been worked out yet)
     if (present_view) {
         wt::Scope s(wt::kRenderPass);
-        if (share::wanted()) share_depth(enc);
         encode_present(enc, present_view, nullptr);
+        if (share::wanted()) share_depth(enc, present_view);
     }
     if (measure) {
         stamp(enc, g_queries, 1, false);
@@ -6624,6 +6756,7 @@ void draw(const State &st, const Vertex *v, int count) {
     std::uint32_t scene_bits = 0;
     if (setup[1] != g_picture_target) {
         if (g_enhancing && g_scene.stage == Scene::kLit) enhance_finish();  // a picture without displays
+        if (g_enhancing && g_scene.stage == Scene::kDone && g_scene.job.settings.distances) flush_all();  // while it is known that they are displays (card_batch)
         static const bool log = !os::env("PS2_ENHANCE_LOG").empty();
         if (log && !setup[1] && g_picture_target)
             std::fprintf(stderr, "[enhance] picture over: %s, stage %d\n", !g_enhancing ? "not enhanced" : g_scene.stage == Scene::kDone || g_scene.stage == Scene::kLit ? "lit" : g_scene.stage == Scene::kNone ? "no scene" : "LEFT UNLIT", static_cast<int>(g_scene.stage));
@@ -6631,6 +6764,7 @@ void draw(const State &st, const Vertex *v, int count) {
             static const bool wait = !os::env("PS2_ENHANCE_WAIT").empty();  // tests: the first picture has to have them already
             if (!setup[1]) {  // it goes to the screen, and its distances with it
                 g_kept_shown = g_kept_there ? g_kept_next : -1;
+                g_hud_shown = g_kept_there && g_hud_there ? g_kept_next : -1, g_hud_there = false;
                 if (g_kept_there) g_kept_next = 1 - g_kept_next;
                 g_kept_there = false;
             }

@@ -206,7 +206,7 @@ std::uint32_t far_asked(Cpu &c) {
     const std::uint32_t back = c.r[31].w[0];
     const bool soldiers = back == 0x1CB098 || back == 0x1CB208;
     const bool level = back == 0x188D8C || back == 0x190FA4 || back == 0x21AF24 || back == 0x21B004 || back == 0x21B270 || back == 0x21BF98;
-    const float more = soldiers ? static_cast<float>(settings().troop_view) : level ? level_view() : 1.0f;
+    const float more = soldiers ? static_cast<float>(people_view()) : level ? level_view() : 1.0f;
     if (more <= 1.0f) return 0;
     c.f[0] = std::bit_cast<std::uint32_t>(ldf(kFog + c.r[4].w[0] * kFogSize) * more);
     return kReturn | back;

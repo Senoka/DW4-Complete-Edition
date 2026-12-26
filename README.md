@@ -44,9 +44,11 @@ At first the game plays as it did on the PlayStation 2, apart from Unique Office
 
 - **One game:** all modes of the three games from one main menu, with one memory card. It starts right in the menu. No disc swapping, no "load original".
 - **Bigger battles:** up to 384 soldiers on screen, squads of up to 20, and whole armies that join the fight at once.
-- **Picture:** true 16:9, a field of view up to 90 degrees, a higher camera, more view distance, sharper resolution, a texture filter, anti-aliasing, FSR upscaling, vsync on or off, frame skip for slow PCs.
+- **Picture:** true 16:9, a field of view up to 90 degrees, a higher camera, more view distance, a detail distance for soldiers, sharper resolution, a texture filter, anti-aliasing, FSR upscaling, vsync on or off, frame skip for slow PCs.
 - **Enhanced graphics:** shadows, ambient occlusion, lighting, surfaces, glow, sunbeams, depth of field, colors and anti-aliasing, together or one by one.
 - **ReShade:** effects that need depth (ambient occlusion, depth of field, outlines) find a depth buffer in battles, with ReShade's own settings for it.
+  To keep the life bars, the map and the messages in front of the effects: copy `DW4CE_HUD.fx` from the folder `reshade` of the download into ReShade's `reshade-shaders\Shaders`,
+  switch on **DW4CE HUD 1: remember** and **DW4CE HUD 2: put back** in the game, and drag the first to the top of the list and the second to the bottom. No add-on is needed.
 - **Officer Edit:** the whole editor of Empires in Xtreme Legends' own: six models with portraits and the game's own two, twelve voices, the motions of all 42 characters and the two of Fu Xi and Nu Wa,
   room for 52 officers, and the same ones in every mode.
 - **Unique Officers:** over a hundred of the better known generic officers have weapons that suit them, and the most famous a look and portrait of their own.

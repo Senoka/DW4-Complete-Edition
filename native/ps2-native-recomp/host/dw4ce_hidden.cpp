@@ -20,6 +20,7 @@
 #include "ps2/enhance.hpp"
 #include "ps2/generated.hpp"
 #include "ps2/memory.hpp"
+#include "ps2/system.hpp"
 
 #include <algorithm>
 #include <array>
@@ -28,6 +29,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <string>
 #include <vector>
 
 namespace dw4ce::hidden {
@@ -307,7 +309,23 @@ std::uint32_t person_listed(Cpu &c) {
     if (kind > 1) return 0;
     const std::uint32_t man = ld32(here().characters) + static_cast<std::uint32_t>(static_cast<std::int16_t>(ld16(place + 0x398))) * here().character_size;
     const std::uint32_t i = ld8_wide(man + 0x196);
-    if (i >= kMost || g_views[g_drawing].frames[i] < kPatience) return ++g_drawn, 0;
+    if (i >= kMost || g_views[g_drawing].frames[i] < kPatience) {
+        if (static const bool tell = std::getenv("DW4_FOG") != nullptr; tell) {  // for tests: how far from the player those drawn are, in steps of 1,000
+            static std::array<unsigned, 32> far{};  // 1,000 each
+            static std::uint32_t last = 0;
+            const auto at = [](std::uint32_t a) { return std::bit_cast<float>(ld32(a)); };
+            const std::uint32_t me = ld32(here().characters);
+            if (last != g_turn) {
+                std::string line;
+                for (std::size_t k = 0; k < far.size(); ++k)
+                    if (far[k]) line += " " + std::to_string(k) + ":" + std::to_string(far[k]);
+                std::fprintf(stderr, "[drawn] frame %llu:%s\n", static_cast<unsigned long long>(frame_count()), line.c_str());
+                far.fill(0), last = static_cast<std::uint32_t>(g_turn);
+            }
+            ++far[std::min<std::size_t>(31, static_cast<std::size_t>(std::hypot(at(man + 0xF0) - at(me + 0xF0), at(man + 0xF8) - at(me + 0xF8)) / 1000))];
+        }
+        return ++g_drawn, 0;
+    }
     ++g_left_out;
     return mode() == 2 ? 0 : here().person_left_out;
 }

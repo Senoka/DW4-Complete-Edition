@@ -138,7 +138,7 @@ fn vs_quick(@builtin(vertex_index) i: u32) -> QuickCorner {
     var x = array<f32, 3>(fat(p + 4u), fat(p + 6u), fat(p + 8u));
     var y = array<f32, 3>(fat(p + 5u), fat(p + 7u), fat(p + 9u));
     let flags = data[s];
-    if (SCALE > 1u && (flags & F_TME) != 0u && fat(p + 25u) == 0.0 && fat(p + 26u) == 0.0 &&
+    if (SCALE > 1u && (data[p + 1u] & 0x2000u) == 0u && (flags & F_TME) != 0u && fat(p + 25u) == 0.0 && fat(p + 26u) == 0.0 &&
         (y[0] == y[1] || y[1] == y[2] || y[2] == y[0]) && (x[0] == x[1] || x[1] == x[2] || x[2] == x[0])) {
         let inv = fat(p + 10u);
         let v0 = vertex_tex(p, 0u);
@@ -188,6 +188,32 @@ var<private> quick_own: vec4<f32>;
 var<private> quick_dx: vec2<f32>;  // how far the place on the texture (as a part of it) moves from one sample to the next
 var<private> quick_dy: vec2<f32>;
 
+fn quick_load(class_: u32, layer: u32, x: i32, y: i32) -> vec4<f32> {
+    switch class_ {
+        case 0u { return textureLoad(card_64, vec2<i32>(x, y), layer, 0); }
+        case 1u { return textureLoad(card_128, vec2<i32>(x, y), layer, 0); }
+        case 2u { return textureLoad(card_256, vec2<i32>(x, y), layer, 0); }
+        case 3u { return textureLoad(card_512, vec2<i32>(x, y), layer, 0); }
+        default { return textureLoad(card_1024, vec2<i32>(x, y), layer, 0); }
+    }
+}
+
+// A texture of which a part repeats (soldiers): the card cannot go round within a part, so the four texels are found one by one
+fn quick_part(s: Setup, at: vec2<f32>, class_: u32, layer: u32, mu: u32, mv: u32) -> u32 {
+    let smooth_ = has(s, F_BILINEAR);
+    let place = select(at, at - 0.5, smooth_);
+    let first = floor(place);
+    let x = wrap_coord(i32(first.x), 1 << s.tw, mu, quick.y & 0xFFFFu, quick.y >> 16u);
+    let y = wrap_coord(i32(first.y), 1 << s.th, mv, quick.z & 0xFFFFu, quick.z >> 16u);
+    if (!smooth_) {
+        return pack4x8unorm(quick_load(class_, layer, x, y));
+    }
+    let x1 = wrap_coord(i32(first.x) + 1, 1 << s.tw, mu, quick.y & 0xFFFFu, quick.y >> 16u);
+    let y1 = wrap_coord(i32(first.y) + 1, 1 << s.th, mv, quick.z & 0xFFFFu, quick.z >> 16u);
+    let f = place - first;
+    return pack4x8unorm(mix(mix(quick_load(class_, layer, x, y), quick_load(class_, layer, x1, y), f.x), mix(quick_load(class_, layer, x, y1), quick_load(class_, layer, x1, y1), f.x), f.y));
+}
+
 fn quick_texel(s: Setup, u_in: f32, v_in: f32, q: f32) -> u32 {
     let what = quick.x;
     let layer = what & 0x3FFu;
@@ -195,6 +221,11 @@ fn quick_texel(s: Setup, u_in: f32, v_in: f32, q: f32) -> u32 {
     let size = f32(64u << class_);
     var at = clamp(vec2<f32>(u_in, v_in), quick_own.xz, quick_own.yw);
     var smooth_ = has(s, F_BILINEAR);
+    let mu = mode(s, 24u, 2u);
+    let mv = mode(s, 26u, 2u);
+    if (mu == 3u || mv == 3u) {
+        return quick_part(s, at, class_, layer, mu, mv);
+    }
     var lod = 0.0;
     if (s.mip != 0u) {
         let p = mip_pick(s, q);
@@ -206,8 +237,6 @@ fn quick_texel(s: Setup, u_in: f32, v_in: f32, q: f32) -> u32 {
     if (!smooth_) {
         at = (floor(at / step) + 0.5) * step;
     }
-    let mu = mode(s, 24u, 2u);
-    let mv = mode(s, 26u, 2u);
     if (mu == 1u) {
         at.x = clamp(at.x, 0.5 * step, max(whole.x - 0.5 * step, 0.5 * step));
     } else if (mu == 2u) {
@@ -251,6 +280,10 @@ struct CardPixel {
 // What gs.wgsl's plot (here plot_quick: its texture comes from quick_texel) needs of a set-up
 @fragment
 fn fs_quick(in: QuickCorner) -> CardPixel {
+    return quick_pixel(in);
+}
+
+fn quick_pixel(in: QuickCorner) -> CardPixel {
     var s: Setup;
     let size = vec2<f32>(f32(16u << ((in.a.w >> 16u) & 15u)), f32(16u << ((in.a.w >> 20u) & 15u)));
     let spot = select(in.tex.xy / in.tex.z, in.tex.xy / size, (in.a.x & F_FST) != 0u);
@@ -283,6 +316,10 @@ fn fs_quick(in: QuickCorner) -> CardPixel {
 
 @fragment
 fn fs_card(in: CardCorner) -> CardPixel {
+    return card_pixel(in);
+}
+
+fn card_pixel(in: CardCorner) -> CardPixel {
     let sx = u32(in.at.x);
     let sy = u32(in.at.y);
     let x = i32(sx / SCALE);
@@ -298,6 +335,39 @@ fn fs_card(in: CardCorner) -> CardPixel {
         discard;
     }
     return card_blend(s, card_whole(card_z));
+}
+
+// ---- What is drawn over the land and the people, once more for the depth of field (e_veil_first in enhance.wgsl): how much of a place it covers, and how blurred it is there.
+// And the displays, for programs like ReShade (depth_share.cpp): how much of a place they cover. Only what lies from a depth on (prm 33) counts
+struct CardVeil {
+    @location(0) veil: vec4<f32>,
+    @builtin(frag_depth) depth: f32,
+}
+
+fn card_veil(p: CardPixel) -> CardVeil {
+    let light = max(p.color.x, max(p.color.y, p.color.z));  // of what only adds to what is there: as much as it is bright
+    let cover = clamp(max(1.0 - p.under.x, light * p.under.x), 0.0, 1.0);
+    let z = p.depth * 16777216.0;
+    if (z < f32(prm(33u))) {
+        discard;
+    }
+    let near = (z - bitcast<f32>(prm(30u))) / bitcast<f32>(prm(31u));  // one through its distance
+    var blur = 0.0;
+    if (near > 1.0e-7) {
+        let x = clamp((1.0 - bitcast<f32>(prm(32u)) * near) * 1.3, 0.0, 1.0);  // (e_blur_of)
+        blur = x * x * (3.0 - 2.0 * x);
+    }
+    return CardVeil(vec4<f32>(blur * cover, 0.0, 0.0, cover), p.depth);
+}
+
+@fragment
+fn fs_quick_veil(in: QuickCorner) -> CardVeil {
+    return card_veil(quick_pixel(in));
+}
+
+@fragment
+fn fs_card_veil(in: CardCorner) -> CardVeil {
+    return card_veil(card_pixel(in));
 }
 
 // ---- Which shape every sample shows, for the enhanced graphics (enhance.cpp): the shapes that wrote depth once more, against the depth they left behind

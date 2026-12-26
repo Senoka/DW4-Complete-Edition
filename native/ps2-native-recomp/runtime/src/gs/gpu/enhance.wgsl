@@ -1528,3 +1528,118 @@ fn e_lens_mix(@builtin(global_invocation_id) gid: vec3<u32>) {
         e_write(at, e_shown(mix(e_linear(textureLoad(e_colour, at, 0).xyz), s.xyz / s.w, part)));
     }
 }
+
+// What the game draws over the land and the people: dust, fire, trails, water, names and life bars. It leaves no depth behind, but its corners have one.
+// So the card draws them once more into a picture of their own (e_veil, card.wgsl): how much of a place they cover, and how blurred that is. What they
+// changed is what the picture has now and did not have before them (e_before); that gets the blur and is added again, however it was mixed in.
+@group(1) @binding(20) var e_before: texture_2d<f32>;
+@group(1) @binding(21) var e_veil: texture_2d<f32>;  // x: e_blur_of times w; w: how much is covered
+
+fn e_veil_part(veil: vec4<f32>) -> f32 {
+    return smoothstep(0.2, 1.1, veil.x / max(veil.w, 1.0e-3) * e.lens.y);
+}
+
+// What the effects changed, without what is sharp; w: how wide its spot is, in rows of dots, or less than 0: how much of the place something sharp has
+@compute @workgroup_size(8, 8)
+fn e_veil_first(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let to = e_lens_place(gid.xy);
+    if (to.x * 2u >= e.area.z || to.y >= e.area.w) {
+        return;
+    }
+    var sum = vec3<f32>(0.0);
+    var wide = 0.0;
+    var sharp = 0.0;
+    for (var i = 0u; i < 2u; i = i + 1u) {
+        let at = vec2<u32>(min(to.x * 2u + i, e.area.z - 1u), to.y);
+        let veil = textureLoad(e_veil, at, 0);
+        let part = e_veil_part(veil);
+        if (veil.w > 0.004 && part > 0.0) {
+            sum = sum + (e_linear(textureLoad(e_colour, at, 0).xyz) - e_linear(textureLoad(e_before, at, 0).xyz)) * min(part * 4.0, 1.0);
+            wide = max(wide, veil.x / max(veil.w, 1.0e-3) * e.lens.y);
+        }
+        let seen = textureLoad(e_distance, at, 0).x;
+        sharp = sharp + max(veil.w * (1.0 - part), select(0.0, 1.0, seen > 0.0 && e_blur_of(seen) * e.lens.y < 0.2)) * 0.5;
+    }
+    textureStore(e_small_out, to, vec4<f32>(sum * 0.5, select(-sharp, max(wide, 0.5), wide > 0.0)));
+}
+
+// Every dot of it is spread over its spot: seen from the place it falls on, the sum of all whose spot reaches here, each as thin as its spot is large.
+// w: how much of the surroundings has something soft. Where something sharp stands in front, what is behind it is not known; it is left out, or a wide thing like water would get a dark rim there.
+@compute @workgroup_size(8, 8)
+fn e_veil_blur(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let to = e_lens_place(gid.xy);
+    if (to.x * 2u >= e.area.z || to.y >= e.area.w) {
+        return;
+    }
+    let low = vec2<i32>(e_lens_place(vec2<u32>(0u)));
+    let high = vec2<i32>(i32((e.area.z + 1u) / 2u), i32(e.area.w)) - 1;
+    let own = textureLoad(e_small, to, 0);
+    var reach = max(own.w, 0.0);
+    for (var i = 0u; i < 16u; i = i + 1u) {  // does anything around reach as far as here
+        let r = select(0.5, 1.0, (i & 1u) == 1u) * e.lens.y;
+        let turn = f32(i) * E_PI * 0.125;
+        let s = textureLoad(e_small, clamp(vec2<i32>(to) + vec2<i32>(round(vec2<f32>(cos(turn) * e.lens.z, sin(turn)) * r)), low, high), 0).w;
+        reach = max(reach, select(0.0, s, s + 1.0 >= r));
+    }
+    if (reach <= 0.0) {
+        textureStore(e_small_out, to, vec4<f32>(0.0));
+        return;
+    }
+    let count = u32(e.lens.w);
+    let all = f32(count + 1u);
+    var way = vec2<f32>(1.0, 0.0);
+    var sum = vec4<f32>(own.xyz, 1.0) * select(0.0, min(reach * reach / max(own.w * own.w, 1.0), f32(count)), own.w > 0.0);
+    var hidden = 0.0;
+    for (var i = 0u; i < count; i = i + 1u) {
+        way = vec2<f32>(way.x * -0.7373688 - way.y * 0.6754903, way.x * 0.6754903 + way.y * -0.7373688);
+        let r = sqrt((f32(i) + 0.5) / f32(count)) * reach;
+        let s = textureLoad(e_small, clamp(vec2<i32>(to) + vec2<i32>(round(way * vec2<f32>(e.lens.z, 1.0) * r)), low, high), 0);
+        if (s.w > 0.0) {
+            if (r <= s.w + 0.5) {
+                sum = sum + vec4<f32>(s.xyz, 1.0) * (reach * reach / max(s.w * s.w, 1.0));
+            }
+        } else if (own.w > 0.0 && r <= own.w + 0.5) {
+            hidden = hidden - s.w * (reach * reach / max(own.w * own.w, 1.0));
+        }
+    }
+    textureStore(e_small_out, to, sum / max(all - hidden, all * 0.1));
+}
+
+// The gaps between those places are closed
+@compute @workgroup_size(8, 8)
+fn e_veil_fill(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let to = e_lens_place(gid.xy);
+    if (to.x * 2u >= e.area.z || to.y >= e.area.w) {
+        return;
+    }
+    let low = vec2<i32>(e_lens_place(vec2<u32>(0u)));
+    let high = vec2<i32>(i32((e.area.z + 1u) / 2u), i32(e.area.w)) - 1;
+    var sum = vec4<f32>(0.0);
+    for (var y = -1; y <= 1; y = y + 1) {
+        for (var x = -1; x <= 1; x = x + 1) {
+            sum = sum + textureLoad(e_small, clamp(vec2<i32>(to) + vec2<i32>(x, y), low, high), 0) * select(1.0, 0.7, x != 0 && y != 0);
+        }
+    }
+    textureStore(e_small_out, to, sum / 7.8);
+}
+
+@compute @workgroup_size(8, 8)
+fn e_veil_mix(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let at = gid.xy + e.area.xy;
+    if (at.x >= e.area.z || at.y >= e.area.w) {
+        return;
+    }
+    let veil = textureLoad(e_veil, at, 0);
+    // Of what the effects changed here the sharp part stays. What gets soft comes from all around, as much as this place is out of focus itself: what covers
+    // it, and as far as that does not, the land or the people there. So nothing falls on what is sharp and in front.
+    let own = select(0.0, e_veil_part(veil), veil.w > 0.004);
+    let part = mix(smoothstep(0.2, 1.1, e_blur_of(textureLoad(e_distance, at, 0).x) * e.lens.y), own, veil.w);
+    let soft = e_lens_at((vec2<f32>(at) + 0.5) * vec2<f32>(0.5, 1.0)) * part;
+    if (own <= 0.0 && all(abs(soft.xyz) < vec3<f32>(2.0e-4))) {
+        return;  // it stays what it is, to the last bit
+    }
+    let before = e_linear(textureLoad(e_before, at, 0).xyz);
+    let changed = e_linear(textureLoad(e_colour, at, 0).xyz) - before;
+    // (a gap in something soft, reeds before the water: what is thin and in front of both is in what comes from around already)
+    e_write(at, e_shown(before + changed * (1.0 - max(own, min(soft.w, 1.0))) + soft.xyz));
+}

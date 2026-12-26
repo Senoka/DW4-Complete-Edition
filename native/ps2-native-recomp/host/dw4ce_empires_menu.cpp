@@ -58,7 +58,7 @@ constexpr std::uint32_t kFirstSprite = 50, kSpriteRoom = 50;  // those of the bu
 constexpr std::uint32_t kPictures = 26, kLabels = 10, kWords = 14, kIcons = 15, kRowNames = 8, kChoices = 22, kChoicesLit = 23, kBar = 17, kBarLit = 18;
 
 // ---------------------------------------------------------------- ours: the file, then what has to stay with a saved state
-constexpr std::uint32_t kFile = 0x3E00000, kFileRoom = 0x20000, kMagic = 0x45344544, kVersion = 11;
+constexpr std::uint32_t kFile = 0x3E00000, kFileRoom = 0x20000, kMagic = 0x45344544, kVersion = 12;
 constexpr std::uint32_t kReady = kFile + kFileRoom, kPhase = kReady + 4, kStep = kReady + 8, kRow = kReady + 12, kTex0 = kReady + 16;
 constexpr std::uint32_t kGuests = kReady + 0x40, kGuestsPhase = kGuests + 4, kGuestsStep = kGuests + 8, kGuestsRow = kGuests + 12, kGuestsSay = kGuests + 16;  // our rows on another page: which page
 constexpr std::uint32_t kPageTexture = 0x3100;  // in video memory, between the background (its last page ends at 0x30CC) and the font (0x34C0): on the sheet of the weapons (weapon_sheet)
@@ -107,13 +107,15 @@ struct Box {
 };
 constexpr int kNames = 50, kNameW = 160, kValues = 222, kValueW = 368, kBoxH = 20, kTop = 107, kLast = 335;
 constexpr Box kFrame{53, 115, 534, 266}, kSaid{kValues, 335, kValueW, 50}, kSaidBelow{232, 341, 358, 50};
-constexpr int kWordRow = 32;    // the row of the page's picture with LARGE and HUGE; the names of all rows are above it, and four more pairs of words below
+constexpr int kNamesOfPages = graphics::kAllRows - graphics::kPages;  // the names of the GRAPHICS pages in the page's picture (PAGE in build_menu_emp.py); then SQUAD SIZE, MASS BATTLES, UNIQUE OFFICERS, SOUNDS AT ONCE
+constexpr int kWordRow = kNamesOfPages + 4;    // the row of that picture with LARGE and HUGE; the names of all rows are above it, and four more pairs of words below
 constexpr int row_y(int row) {  // the last one stands apart
     const int page = graphics::page_of(row), at = row - graphics::first_of(page);
     return graphics::resets(row) ? kLast : kTop - 3 + at * 23;
 }
 constexpr int name_row(int row) {  // where its name is in the page's picture: as the rows follow one another, without the DEFAULTs
-    return row == graphics::sounds_at_once ? 30 : row == graphics::unique_officers ? 29 : row - graphics::page_of(row < graphics::kAllRows ? row : 0) - (row >= graphics::kAllRows ? graphics::kPages : 0);
+    if (row < graphics::kAllRows) return row - graphics::page_of(row);
+    return kNamesOfPages + (row == graphics::sounds_at_once ? 3 : row == graphics::unique_officers ? 2 : row - graphics::squad_size);
 }
 
 void put(std::uint32_t at, Box b) { st16(at, static_cast<std::uint16_t>(b.x)), st16(at + 2, static_cast<std::uint16_t>(b.y)), st16(at + 4, static_cast<std::uint16_t>(b.w)), st16(at + 6, static_cast<std::uint16_t>(b.h)); }
@@ -209,7 +211,7 @@ void show(const Cpu &c) {
         const auto bar_of = [&](int r, int at, int steps) { p.grey = off(r), bar(p, row_y(r), at, steps, 26); };  // the rows stand close
         const auto pair = [&](int r, int words, bool second) { p.grey = off(r), word(p, 244, row_y(r), true, 0, 24 * (kWordRow + words), !second), word(p, 328, row_y(r), true, 80, 24 * (kWordRow + words), second); };
         if (page == 2) {
-            bar_of(resolution, scale(), 4), bar_of(texture_filter, s.filter + 1, kFilters + 1);
+            bar_of(resolution, scale(), 4), bar_of(texture_filter, s.filter + 1, kFilters + 1), bar_of(detail_distance, s.detail, 5);
             pair(aspect, 1, wide()), pair(renderer, 2, s.vulkan), pair(upscaling, 3, s.upscaling != 0), pair(buttons, 4, s.xbox);
             p.grey = false, on_or_off(p, 244, row_y(vsync), s.vsync), on_or_off(p, 244, row_y(frame_skip), s.frame_skip);
         } else if (page == 1)

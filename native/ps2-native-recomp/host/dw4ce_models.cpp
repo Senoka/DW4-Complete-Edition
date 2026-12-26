@@ -9,7 +9,13 @@
 // draw: +8 the model, +0x398 whose. How far away he is comes from the matrix of the view: the place has a distance too (+0x396), but in the first
 // picture of somebody new it is the number he was ranked by, thousands for a man right in front of the camera.
 //
-// Tests: DW4_THIN=0 switches it off, DW4_THIN=1, 2 or 3 gives everybody but the players that copy.
+// From one copy to the next he changes softly: for a fifth of a second both are drawn, first the new one appearing over the old one, then the old one
+// fading over the new one. The game itself can draw a person half transparent (+0x39E of his place, 0 to 128: somebody who disappears); the second body
+// gets such a value of its own. For that his list of parts is a longer one for this picture: the parts of the first, his 15 quadwords of constants
+// once more with the other transparency, his bones, the start of the program that reads both, the parts of the second, and the constants as they were.
+//
+// Tests: DW4_THIN=0 switches it off, DW4_THIN=1, 2 or 3 gives everybody but the players that copy. DW4_SOFT=0: from one to the next at once, as up to 1.9;
+// DW4_SOFT=2: everybody far away twice with the same body, which must not be seen.
 
 #include "dw4ce.hpp"
 #include "dw4ce_addresses.hpp"
@@ -39,6 +45,11 @@ namespace {
 
 // Two halves used in turn: what a loaded state still has under way refers to the one it was saved with (the first word tells which)
 constexpr std::uint32_t kRoom = 0x3200000, kHalf = 0x600000;
+// At the end of each half: the lists of those who are changing, for four pictures in turn (the vector unit reads them one picture later)
+constexpr std::uint32_t kLists = 4, kListRoom = 0x18000;
+constexpr int kSoft = 12;  // pictures a change takes
+constexpr int kMostSoft = 12;  // and how many may be changing at once: where a whole crowd does, nobody looks at a single one
+constexpr std::uint32_t kConstants = 15, kParity = 0x70003FF0;
 constexpr std::array kShares{0.5f, 0.25f, 0.14f};
 // From how far on a copy is used; the height of a man in the picture is about 146,000 lines (of 448) divided by this
 constexpr std::array<float, 3> kFrom{1300, 2600, 5200};
@@ -59,10 +70,15 @@ std::vector<Entry> g_entries;
 std::uint32_t g_generation = 0, g_next = 0, g_end = 0;
 std::array<std::uint32_t, 4> g_used{};
 
-struct Last { std::uint32_t place = 0, owner = 0; int level = 0; std::uint64_t frame = 0; };
+struct Last { std::uint32_t place = 0, owner = 0; int level = 0, from = 0, step = 0; std::uint64_t frame = 0; };  // step: of the change from `from` to `level`, 0: none
 std::array<Last, 1024> g_last;
 // Distance ahead of the camera = x, y, z times the first three plus the fourth; all zero when it is not a battle's view
 std::array<float, 4> g_ahead{};
+std::uint64_t g_list_frame = 0;
+std::uint32_t g_list = 0, g_list_end = 0;
+std::uint32_t g_soft = 0, g_soft_left_out = 0;
+int g_soft_now = 0, g_soft_before = 0;  // how many are changing in this picture and in the last one
+std::uint64_t g_soft_frame = 0;
 
 // The thread and what it shares with the game's
 struct Workshop {
@@ -80,6 +96,8 @@ int mode() {
     static const int m = [] { const char *v = std::getenv("DW4_THIN"); return v ? std::atoi(v) : -1; }();
     return m;
 }
+
+bool mode_forced() { return mode() > 0; }
 
 void work() {
     Workshop &s = shop();
@@ -158,6 +176,38 @@ void take(Job &job) {
     }
 }
 
+int soft() {
+    static const int v = [] { const char *e = std::getenv("DW4_SOFT"); return e ? std::atoi(e) : 1; }();
+    return v;
+}
+
+// The body `first` as it is and over it `second`, `alpha` of 128: one model for this picture, 0 when that cannot be
+std::uint32_t both(const Cpu &c, std::uint32_t record, std::uint32_t first, std::uint32_t second, std::uint32_t alpha) {
+    const std::uint32_t place = c.r[21].w[0], bones = c.r[22].w[0], half = ld32(kRoom) & 1u;
+    const std::uint32_t block = ld32(place + (ld32(kParity) & 1u) * 4), number = ld16(record + 0x1E), quads = number * 4 + (number > 64 ? 2 : 1);
+    if (!in_memory(block, kConstants * 16) || !number || number > 120 || !in_memory(bones, quads * 16)) return 0;
+    if (g_list_frame != frame_count() || !g_list) {
+        g_list_frame = frame_count();
+        g_list = kRoom + (half + 1) * kHalf - kLists * kListRoom + static_cast<std::uint32_t>(g_list_frame % kLists) * kListRoom, g_list_end = g_list + kListRoom;
+    }
+    const std::uint32_t one = ld8(first + 0x70), two = ld8(second + 0x70), parts = one + two + 6;
+    const std::uint32_t model = g_list, list = model + 0x80, constants = list + parts * 16, start = constants + kConstants * 16;
+    if (!one || !two || one > 32 || two > 32 || start + 16 > g_list_end) return ++g_soft_left_out, 0;
+    std::memset(g_ram + model, 0, 0x80);
+    st32(model + 0xC, list), st8(model + 0x70, static_cast<std::uint8_t>(parts));
+    std::memcpy(g_ram + list, g_ram + ld32(first + 0xC), one * 16);
+    const auto part = [&](std::uint32_t n, std::uint32_t size, std::uint32_t at) { st32(list + n * 16, 1), st32(list + n * 16 + 4, size), st32(list + n * 16 + 8, at), st32(list + n * 16 + 12, 0); };
+    part(one, kConstants, constants), part(one + 1, quads, bones), part(one + 2, 1, start);
+    std::memcpy(g_ram + list + (one + 3) * 16, g_ram + ld32(second + 0xC), two * 16);
+    part(one + two + 3, kConstants, block), part(one + two + 4, quads, bones), part(one + two + 5, 1, start);  // and all as it was: his weapon is drawn with it too
+    std::memcpy(g_ram + constants, g_ram + block, kConstants * 16);
+    st32(constants + 0x40, 0x5000D), st32(constants + 0x44, 0);  // the alpha test of somebody who is transparent (0x1DE828)
+    st32(constants + 0xEC, alpha);
+    st32(start, 0x14000000), st32(start + 4, 0), st32(start + 8, 0), st32(start + 12, 0);  // MSCAL 0, as the game puts it behind the bones
+    g_list = start + 16;
+    return ++g_soft, model;
+}
+
 }  // namespace
 
 // A battle begins or a state was loaded: other models may lie at the same places
@@ -167,7 +217,7 @@ void forget() {
     ++g_generation;
     const std::uint32_t half = (ld32(kRoom) ^ 1u) & 1u;
     st32(kRoom, half);
-    g_next = kRoom + 16 + half * kHalf, g_end = kRoom + (half + 1) * kHalf;
+    g_next = kRoom + 16 + half * kHalf, g_end = kRoom + (half + 1) * kHalf - kLists * kListRoom, g_list = 0;
 }
 
 // Once per frame
@@ -205,25 +255,27 @@ std::uint32_t model_drawn(Cpu &c) {
     const std::uint32_t owner = ld16(place + 0x398);
     if (owner < 2) return 0;
     int level = 0;
+    Last &last = g_last[(place / 0x3A0) % g_last.size()];
+    const bool known = last.place == place && last.owner == owner && last.frame + 2 >= frame_count();  // he was in the picture before this one too
     if (mode() > 0) {
         level = std::min(mode(), 3);
     } else {
-        Last &last = g_last[(place / 0x3A0) % g_last.size()];
-        if (last.place != place || last.owner != owner) last = {place, owner, 0};
+        if (last.place != place || last.owner != owner) last = {place, owner};
         if (g_ahead[0] != 0 || g_ahead[1] != 0 || g_ahead[2] != 0) {
             const std::uint32_t man = ld32(here().characters) + owner * here().character_size;
             float at[3];
             std::memcpy(at, g_ram + man, sizeof at);
             const float away = at[0] * g_ahead[0] + at[1] * g_ahead[1] + at[2] * g_ahead[2] + g_ahead[3];
-            for (int k = 0; k < 3; ++k)
-                if (away > kFrom[k] * (last.level > k ? 0.93f : 1.0f)) level = k + 1;  // who has the thinner one keeps it a bit longer
-            last.level = level;
+            for (int k = 0; k < 3 && s.detail < 5; ++k)
+                if (away > kFrom[k] * static_cast<float>(s.detail) * (last.level > k ? 0.93f : 1.0f)) level = k + 1;  // who has the thinner one keeps it a bit longer
         } else if (last.frame + 2 < frame_count()) last.level = 0;
         else level = last.level;  // the pause screen: as he was. Only somebody who has been there without a gap: whoever left the battle with Select + Start for the editor found his officer
                                   // in the body of a soldier who had stood far away (2026-12-25)
         last.frame = frame_count();
     }
-    if (!level) return ++g_used[0], 0;
+    if (!known || ld8(place + 0x39E) < 0x80) last.step = 0;  // (who is transparent already changes at once)
+    if (last.step) level = last.level;                       // first this change
+    if (!level && !last.level && !last.step) return ++g_used[0], 0;
     if (!g_end) forget();
     Entry *found = nullptr;
     for (Entry &e : g_entries)
@@ -239,13 +291,31 @@ std::uint32_t model_drawn(Cpu &c) {
         e.looks = looks_of(e.address);
         g_entries.push_back(e);
         order(e, record);
-        return ++g_used[0], 0;
+        return last.level = 0, ++g_used[0], 0;
     }
-    if (!same(*found)) return found->model = 0, found->ready = false, ++g_used[0], 0;  // another one has come to the same place since the last look (every_frame only looks in battles)
-    if (const std::uint32_t copy = found->copies[static_cast<std::size_t>(level - 1)]) {
-        ++g_used[static_cast<std::size_t>(level)];
-        c.r[17].sd[0] = static_cast<std::int32_t>(copy);
-    } else ++g_used[0];
+    if (!same(*found)) return last.level = last.step = 0, found->model = 0, found->ready = false, ++g_used[0], 0;  // another one has come to the same place since the last look (every_frame only looks in battles)
+    const auto body = [&](int k) { return k ? found->copies[static_cast<std::size_t>(k - 1)] : model; };
+    if (!body(level)) level = 0;
+    if (level != last.level && !last.step) {
+        if (known && soft() == 1 && !mode_forced() && body(last.level) && std::max(g_soft_now, g_soft_before) < kMostSoft) last.from = last.level, last.step = 1;
+        last.level = level;
+    }
+    ++g_used[static_cast<std::size_t>(level)];
+    std::uint32_t drawn = body(level);
+    if (g_soft_frame != frame_count()) g_soft_before = g_soft_frame + 1 == frame_count() ? g_soft_now : 0, g_soft_now = 0, g_soft_frame = frame_count();
+    if (last.step) {
+        ++g_soft_now;
+        const std::uint32_t man = ld32(here().characters) + owner * here().character_size, record = drawing_records() + ld8_wide(man + 0x196) * kDrawingSize;
+        const int way = last.step * 2 * 128 / (kSoft + 1);  // 0 to 256
+        const std::uint32_t old = body(last.from), two = old ? way < 128 ? both(c, record, old, drawn, static_cast<std::uint32_t>(way)) : both(c, record, drawn, old, static_cast<std::uint32_t>(std::max(256 - way, 1))) : 0;
+        if (two) drawn = two;
+        if (++last.step > kSoft) last.step = 0;
+    }
+    else if (soft() == 2 && level) {
+        const std::uint32_t man = ld32(here().characters) + owner * here().character_size, record = drawing_records() + ld8_wide(man + 0x196) * kDrawingSize;
+        if (const std::uint32_t two = both(c, record, drawn, drawn, 64)) drawn = two;
+    }
+    if (drawn != model) c.r[17].sd[0] = static_cast<std::int32_t>(drawn);
     return 0;
 }
 
@@ -254,6 +324,8 @@ void report() {
     for (const Entry &e : g_entries) ready += e.copies[2] != 0;
     std::fprintf(stderr, "[thin] drawn in full %u, half %u, quarter %u, seventh %u; %u models, %zu asked for, %u KB\n", g_used[0], g_used[1], g_used[2], g_used[3], ready, g_entries.size(),
                  g_end ? (g_next - (g_end - kHalf)) / 1024 : 0);
+    std::fprintf(stderr, "[thin] two bodies %u times, %u without room\n", g_soft, g_soft_left_out);
+    g_soft = g_soft_left_out = 0;
     g_used.fill(0);
     for (const Entry &e : g_entries)
         if (!e.copies[2]) std::fprintf(stderr, "[thin] without copies: model %X, %u parts at %X, first %u quadwords at %X, %s\n", e.model, e.parts, e.list, e.quads, e.address, e.ready ? "came back" : "not back");

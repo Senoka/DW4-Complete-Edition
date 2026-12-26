@@ -21,7 +21,7 @@ namespace {
 // kFar: the distance that is shown as 1000, the far end of what ReShade's own header reckons with. A person is 180 high here, so one of its units is
 // a hundred of the game's, about a metre.
 constexpr const char *kShader = R"(
-struct Shown { size: vec2<f32>, lower: f32, known: f32, place: vec4<f32>, box: vec4<f32> };
+struct Shown { size: vec2<f32>, lower: f32, known: f32, place: vec4<f32>, box: vec4<f32>, displays: vec4<f32> };
 @group(0) @binding(0) var distances: texture_2d<f32>;
 @group(0) @binding(1) var<uniform> u: Shown;
 
@@ -71,11 +71,34 @@ fn fs(@builtin(position) at: vec4<f32>) -> @builtin(frag_depth) f32 {
     let part = clamp(d / kFar, 0.0, 1.0);
     return (1.0 - part) / (1.0 + part * 999.0);
 }
+
+@group(0) @binding(2) var cover: texture_2d<f32>;
+
+// Into the window's alpha: how much of it is a display. A picture without a scene, a menu, is nothing else
+@fragment
+fn fs_displays(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
+    var uv = (at.xy - u.place.xy) / u.place.zw;
+    uv.y = uv.y - u.lower;
+    if (u.known < 0.5) {
+        return vec4<f32>(1.0);
+    }
+    if (u.displays.x < 0.5 || any(uv < vec2<f32>(0.0)) || any(uv > vec2<f32>(1.0))) {
+        return vec4<f32>(0.0);
+    }
+    let most = min(u.size, vec2<f32>(textureDimensions(cover))) - 1.0;
+    let p = clamp(uv * u.size - 0.5, vec2<f32>(0.0), most);
+    let first = floor(p);
+    let f = p - first;
+    let q = vec2<i32>(first);
+    let r = vec2<i32>(min(first + 1.0, most));
+    let four = vec4<f32>(textureLoad(cover, q, 0).w, textureLoad(cover, vec2<i32>(r.x, q.y), 0).w, textureLoad(cover, vec2<i32>(q.x, r.y), 0).w, textureLoad(cover, r, 0).w);
+    return vec4<f32>(0.0, 0.0, 0.0, mix(mix(four.x, four.y, f.x), mix(four.z, four.w, f.x), f.y));
+}
 )";
 
-struct Words { float size[2], lower, known, place[4], box[4]; };
+struct Words { float size[2], lower, known, place[4], box[4], displays[4]; };
 
-WGPURenderPipeline g_pipeline = nullptr;
+WGPURenderPipeline g_pipeline = nullptr, g_displays = nullptr;
 bool g_failed = false;
 WGPUBuffer g_words = nullptr;
 WGPUTexture g_depth = nullptr, g_none = nullptr;
@@ -84,7 +107,7 @@ std::uint32_t g_w = 0, g_h = 0;
 
 WGPUStringView text(const char *s) { return {s, std::strlen(s)}; }
 
-bool make(WGPUDevice device) {
+bool make(WGPUDevice device, WGPUTextureFormat format) {
     if (g_pipeline || g_failed) return g_pipeline != nullptr;
     WGPUShaderSourceWGSL source = WGPU_SHADER_SOURCE_WGSL_INIT;
     source.code = text(kShader);
@@ -102,6 +125,11 @@ bool make(WGPUDevice device) {
         rd.depthStencil = &ds;
         rd.primitive.topology = WGPUPrimitiveTopology_TriangleList;
         g_pipeline = wgpuDeviceCreateRenderPipeline(device, &rd);
+        WGPUColorTargetState alpha = WGPU_COLOR_TARGET_STATE_INIT;
+        alpha.format = format, alpha.writeMask = WGPUColorWriteMask_Alpha;
+        fs.entryPoint = text("fs_displays"), fs.targetCount = 1, fs.targets = &alpha;
+        rd.depthStencil = nullptr;
+        g_displays = wgpuDeviceCreateRenderPipeline(device, &rd);
         wgpuShaderModuleRelease(module);
     }
     WGPUBufferDescriptor bd = WGPU_BUFFER_DESCRIPTOR_INIT;
@@ -110,7 +138,7 @@ bool make(WGPUDevice device) {
     WGPUTextureDescriptor td = WGPU_TEXTURE_DESCRIPTOR_INIT;
     td.usage = WGPUTextureUsage_TextureBinding, td.size = {1, 1, 1}, td.format = WGPUTextureFormat_R32Float;
     g_none = wgpuDeviceCreateTexture(device, &td), g_none_view = wgpuTextureCreateView(g_none, nullptr);
-    g_failed = !g_pipeline || !g_words || !g_none_view;
+    g_failed = !g_pipeline || !g_displays || !g_words || !g_none_view;
     std::fprintf(stderr, "[share] %s\n", g_failed ? "the depth buffer could not be made" : "ReShade is there: it gets a depth buffer of the window's size");
     return !g_failed;
 }
@@ -138,8 +166,8 @@ bool mistaken(std::uint32_t width, std::uint32_t height) {
     return by < 0.12 && by > -0.12;  // it takes all within 0.1
 }
 
-void encode(WGPUDevice device, WGPUQueue queue, WGPUCommandEncoder enc, const Picture &p) {
-    if (!p.window_w || !p.window_h || !make(device)) return;
+void encode(WGPUDevice device, WGPUQueue queue, WGPUCommandEncoder enc, const Picture &p, WGPUTextureView window, WGPUTextureFormat format) {
+    if (!p.window_w || !p.window_h || !make(device, format)) return;
     if (g_w != p.window_w || g_h != p.window_h) {
         if (g_depth_view) wgpuTextureViewRelease(g_depth_view);
         if (g_depth) wgpuTextureRelease(g_depth);
@@ -153,7 +181,7 @@ void encode(WGPUDevice device, WGPUQueue queue, WGPUCommandEncoder enc, const Pi
     }
     if (!g_depth_view) return;
     const bool known = p.distances && p.width && p.height;
-    const Words words = {{static_cast<float>(p.width), static_cast<float>(p.height)}, p.lower, known ? 1.0f : 0.0f, {p.x, p.y, p.w, p.h}, {p.box[0], p.box[1], p.box[2], p.box[3]}};
+    const Words words = {{static_cast<float>(p.width), static_cast<float>(p.height)}, p.lower, known ? 1.0f : 0.0f, {p.x, p.y, p.w, p.h}, {p.box[0], p.box[1], p.box[2], p.box[3]}, {known && p.displays ? 1.0f : 0.0f, 0, 0, 0}};
     wgpuQueueWriteBuffer(queue, g_words, 0, &words, sizeof words);
     WGPUBindGroupEntry e[2] = {WGPU_BIND_GROUP_ENTRY_INIT, WGPU_BIND_GROUP_ENTRY_INIT};
     e[0].binding = 0, e[0].textureView = known ? p.distances : g_none_view;
@@ -169,6 +197,21 @@ void encode(WGPUDevice device, WGPUQueue queue, WGPUCommandEncoder enc, const Pi
     WGPURenderPassEncoder rp = wgpuCommandEncoderBeginRenderPass(enc, &rd);
     wgpuRenderPassEncoderSetViewport(rp, p.x, p.y, p.w, p.h, 0.0f, 1.0f);
     wgpuRenderPassEncoderSetPipeline(rp, g_pipeline);
+    wgpuRenderPassEncoderSetBindGroup(rp, 0, group, 0, nullptr);
+    wgpuRenderPassEncoderDraw(rp, 6, 64, 0, 0);
+    wgpuRenderPassEncoderEnd(rp);
+    wgpuRenderPassEncoderRelease(rp);
+    wgpuBindGroupRelease(group);
+
+    e[0].binding = 2, e[0].textureView = known && p.displays ? p.displays : g_none_view;
+    d.layout = wgpuRenderPipelineGetBindGroupLayout(g_displays, 0);
+    group = wgpuDeviceCreateBindGroup(device, &d);
+    wgpuBindGroupLayoutRelease(d.layout);
+    WGPURenderPassColorAttachment color = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
+    color.view = window, color.loadOp = WGPULoadOp_Load, color.storeOp = WGPUStoreOp_Store;
+    rd.depthStencilAttachment = nullptr, rd.colorAttachmentCount = 1, rd.colorAttachments = &color;
+    rp = wgpuCommandEncoderBeginRenderPass(enc, &rd);
+    wgpuRenderPassEncoderSetPipeline(rp, g_displays);
     wgpuRenderPassEncoderSetBindGroup(rp, 0, group, 0, nullptr);
     wgpuRenderPassEncoderDraw(rp, 6, 64, 0, 0);
     wgpuRenderPassEncoderEnd(rp);

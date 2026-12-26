@@ -9,9 +9,9 @@
 //   e_map_moves    gpu.cpp keeps them; and the land's part of the maps is kept from picture to picture
 //   e_occlusion_*  where little light gets in, and the light that comes back from what is near
 //   e_light        all of it together
-//   e_lens_*       depth of field. Here and not at the end: fire, trails and the names over heads have no distance of their own, they would get the
-//                  blur of what is behind them
-//   e_finish_*     later, behind the effects and before the displays: glow, colours, smooth edges
+//   e_lens_*       depth of field of the land and the people
+//   e_veil_*       later, behind the effects and before the displays: depth of field of dust, fire, trails, water, names and life bars
+//   e_finish_*     then glow, colours, smooth edges
 //
 // Without anything that changes the light only the distances are worked out (e_distances).
 //
@@ -112,9 +112,10 @@ constexpr std::uint32_t kWeldWords = kWelds * 4 + 262144 / 32 + kField * kField 
 constexpr std::size_t kMostJobs = 8;      // in one submit
 constexpr std::uint32_t kMostBatches = 65536;
 
-enum Step { kWeldClear, kWeldAdd, kGrass, kFieldBlur, kSurfaces, kOcclusion, kOcclusionBlur, kAir, kAirBlur, kLighting, kRead, kGlowFirst, kGlowDown, kGlowUp, kFinishing, kDistances, kKeep, kLensFirst, kLensBlur, kLensFill, kLensMix, kSteps };
+enum Step { kWeldClear, kWeldAdd, kGrass, kFieldBlur, kSurfaces, kOcclusion, kOcclusionBlur, kAir, kAirBlur, kLighting, kRead, kGlowFirst, kGlowDown, kGlowUp, kFinishing, kDistances, kKeep, kLensFirst, kLensBlur, kLensFill, kLensMix, kVeilFirst, kVeilBlur, kVeilFill, kVeilMix, kSteps };
 const char *const kEntries[kSteps] = {"e_weld_clear", "e_weld_add", "e_grass", "e_field_blur", "e_surfaces", "e_occlusion", "e_occlusion_blur", "e_air_light", "e_air_blur", "e_light",
-                                      "e_finish_read", "e_glow_first", "e_glow_down", "e_glow_up", "e_finish", "e_distances", "e_keep", "e_lens_first", "e_lens_blur", "e_lens_fill", "e_lens_mix"};
+                                      "e_finish_read", "e_glow_first", "e_glow_down", "e_glow_up", "e_finish", "e_distances", "e_keep", "e_lens_first", "e_lens_blur", "e_lens_fill", "e_lens_mix",
+                                      "e_veil_first", "e_veil_blur", "e_veil_fill", "e_veil_mix"};
 
 Card g_c;
 std::atomic<int> g_state{0};  // 0 nothing yet, 1 being made, 2 there, 3 it cannot be done
@@ -150,7 +151,7 @@ struct Texture {
     }
 };
 constexpr int kGlows = 6;
-Texture g_surface, g_distance, g_colour, g_field, g_ambient[2], g_air[2], g_glow[kGlows], g_raised[kGlows], g_maps, g_land[2], g_lens[2], g_seen[2];
+Texture g_surface, g_distance, g_colour, g_field, g_ambient[2], g_air[2], g_glow[kGlows], g_raised[kGlows], g_maps, g_land[2], g_lens[2], g_seen[2], g_before;
 WGPUTextureView g_map_views[kMaps] = {};
 
 // What the land's maps hold: where they lay in the last picture. Two of them, for the halves of two players
@@ -277,6 +278,8 @@ Eye take_apart(const Job &j) {
 void put(float (&to)[4], const V3 &v, double w = 0) { to[0] = static_cast<float>(v.x), to[1] = static_cast<float>(v.y), to[2] = static_cast<float>(v.z), to[3] = static_cast<float>(w); }
 void put(float (&to)[4], double a, double b, double c, double d) { to[0] = static_cast<float>(a), to[1] = static_cast<float>(b), to[2] = static_cast<float>(c), to[3] = static_cast<float>(d); }
 
+constexpr double kLens[4][3] = {{1, 0, 0}, {20, 0.0026, 20}, {15, 0.0039, 32}, {11, 0.0054, 48}};  // depth of field: from how many persons away on; the spot; places looked at
+
 std::uint32_t map_size(int shadows) { return shadows >= 3 ? 3072u : shadows == 2 ? 2048u : 1536u; }
 
 void fill(Uniform &u, const Job &j, std::uint32_t serial) {
@@ -350,7 +353,6 @@ void fill(Uniform &u, const Job &j, std::uint32_t serial) {
     const auto &tone = kTone[std::clamp(s.colour, 0, 3)];
     put(u.tone, tone[0], tone[1], tone[2], s.colour ? 1 : 0);
     // Depth of field. The spot is as large on the screen at every resolution, and larger when the camera looks through a longer lens
-    static constexpr double kLens[4][3] = {{1, 0, 0}, {20, 0.0026, 20}, {15, 0.0039, 32}, {11, 0.0054, 48}};  // from how many persons away on; the spot; places looked at
     const auto &lens = kLens[std::clamp(s.lens, 0, 3)];
     const double wide = std::sqrt(dot(e.ray_x, e.ray_x)), high = std::sqrt(dot(e.ray_y, e.ray_y));
     if (wide > 0 && high > 0) put(u.lens, lens[0] * person, std::min(lens[1] / high * scale, 0.02 * (j.y1 - j.y0 + 1) * scale), high / (2 * wide), lens[2]);
@@ -410,6 +412,18 @@ void encode_lens(WGPUComputePassEncoder pass, const Job &j, WGPUBuffer uniform, 
     run(pass, kLensBlur, {}, {{0, uniform}, {10, nullptr, nullptr, g_smooth}, {14, nullptr, g_lens[1].view}, {15, nullptr, g_lens[0].view}}, x, y);
     run(pass, kLensFill, {}, {{0, uniform}, {14, nullptr, g_lens[0].view}, {15, nullptr, g_lens[1].view}}, x, y);
     run(pass, kLensMix, {{0, g_c.vram}, {1, g_c.tables}}, {{0, uniform}, {5, nullptr, g_distance.view}, {6, nullptr, g_colour.view}, {10, nullptr, nullptr, g_smooth}, {15, nullptr, g_lens[0].view}}, (aw + 7) / 8, y);
+    g_before.need(g_colour.w, g_colour.h, WGPUTextureFormat_RGBA16Float, both);
+    run(pass, kRead, {{0, g_c.vram}, {1, g_c.tables}}, {{0, uniform}, {3, nullptr, g_before.view}}, (aw + 7) / 8, y);
+}
+
+// And what the game drew over it since then, each by its own distance (veil: from card_encode)
+void encode_veil(WGPUComputePassEncoder pass, WGPUTextureView veil, WGPUBuffer uniform, std::uint32_t aw, std::uint32_t ah) {
+    const std::uint32_t x = (aw / 2 + 8) / 8, y = (ah + 7) / 8;
+    run(pass, kRead, {{0, g_c.vram}, {1, g_c.tables}}, {{0, uniform}, {3, nullptr, g_colour.view}}, (aw + 7) / 8, y);
+    run(pass, kVeilFirst, {}, {{0, uniform}, {5, nullptr, g_distance.view}, {6, nullptr, g_colour.view}, {14, nullptr, g_lens[0].view}, {20, nullptr, g_before.view}, {21, nullptr, veil}}, x, y);
+    run(pass, kVeilBlur, {}, {{0, uniform}, {14, nullptr, g_lens[1].view}, {15, nullptr, g_lens[0].view}}, x, y);
+    run(pass, kVeilFill, {}, {{0, uniform}, {14, nullptr, g_lens[0].view}, {15, nullptr, g_lens[1].view}}, x, y);
+    run(pass, kVeilMix, {{0, g_c.vram}, {1, g_c.tables}}, {{0, uniform}, {5, nullptr, g_distance.view}, {6, nullptr, g_colour.view}, {10, nullptr, nullptr, g_smooth}, {15, nullptr, g_lens[0].view}, {20, nullptr, g_before.view}, {21, nullptr, veil}}, (aw + 7) / 8, y);
 }
 
 void encode_light(WGPUCommandEncoder enc, WGPUBuffer data, const Job &j, std::size_t which) {
@@ -517,7 +531,7 @@ void encode_light(WGPUCommandEncoder enc, WGPUBuffer data, const Job &j, std::si
     wgpuComputePassEncoderRelease(pass);
 }
 
-void encode_finish(WGPUCommandEncoder enc, WGPUBuffer data, const Job &j, std::size_t which) {
+void encode_finish(WGPUCommandEncoder enc, WGPUBuffer data, const Job &j, std::size_t which, WGPUTextureView veil) {
     const WGPUBuffer uniform = g_uniforms[which];
     const std::uint32_t w = static_cast<std::uint32_t>(j.x1 + 1) * g_c.scale, h = static_cast<std::uint32_t>(j.y1 + 1) * g_c.scale;
     const std::uint32_t aw = static_cast<std::uint32_t>(j.x1 - j.x0 + 1) * g_c.scale, ah = static_cast<std::uint32_t>(j.y1 - j.y0 + 1) * g_c.scale;
@@ -535,6 +549,8 @@ void encode_finish(WGPUCommandEncoder enc, WGPUBuffer data, const Job &j, std::s
         g_seen[j.keep].need(g_distance.w, g_distance.h, WGPUTextureFormat_R32Float, both);
         run(pass, kKeep, {}, {{0, uniform}, {2, nullptr, g_seen[j.keep].view}, {5, nullptr, g_distance.view}}, (aw + 7) / 8, (ah + 7) / 8);
     }
+    if (j.settings.lens && veil && !g_shown && g_before.texture && g_before.w == g_colour.w && g_before.h == g_colour.h && g_distance.w == g_colour.w && g_distance.h == g_colour.h && g_lens[0].texture)
+        encode_veil(pass, veil, uniform, aw, ah);
     if (!j.settings.finished()) {
         wgpuComputePassEncoderEnd(pass);
         wgpuComputePassEncoderRelease(pass);
@@ -601,7 +617,7 @@ void stop() {
         if (u) wgpuBufferRelease(u), u = nullptr;
     if (g_compare) wgpuSamplerRelease(g_compare), g_compare = nullptr;
     if (g_smooth) wgpuSamplerRelease(g_smooth), g_smooth = nullptr;
-    for (Texture *t : {&g_surface, &g_distance, &g_colour, &g_ambient[0], &g_ambient[1], &g_air[0], &g_air[1], &g_lens[0], &g_lens[1], &g_seen[0], &g_seen[1]}) t->w = 0;  // made anew when they are needed
+    for (Texture *t : {&g_surface, &g_distance, &g_colour, &g_ambient[0], &g_ambient[1], &g_air[0], &g_air[1], &g_lens[0], &g_lens[1], &g_seen[0], &g_seen[1], &g_before}) t->w = 0;  // made anew when they are needed
     ps2::enhance::g_working.store(false);
     g_state.store(0);
 }
@@ -610,6 +626,12 @@ WGPUBuffer marks() { return g_marks; }
 WGPUTextureView kept(int place) { return place >= 0 && g_seen[place].w ? g_seen[place].view : nullptr; }
 std::atomic<bool> g_refused{false};
 bool failed() { return g_state.load() == 3; }
+
+bool lens_depths(const Job &j, float (&to)[3]) {
+    const Eye e = take_apart(j);
+    to[0] = static_cast<float>(e.far_z), to[1] = static_cast<float>(e.near_z), to[2] = static_cast<float>(kLens[std::clamp(j.settings.lens, 0, 3)][0] * static_cast<double>(j.view.size));
+    return e.fine;
+}
 
 void prepare(const std::vector<Job> &jobs, const std::vector<std::uint32_t> &setups, std::uint32_t serial) {
     for (std::size_t i = 0; i < jobs.size() && i < kMostJobs; ++i) {
@@ -621,14 +643,14 @@ void prepare(const std::vector<Job> &jobs, const std::vector<std::uint32_t> &set
     if (!setups.empty()) wgpuQueueWriteBuffer(g_c.queue, g_setups, 0, setups.data(), std::min<std::size_t>(setups.size(), kMostBatches) * 4);
 }
 
-void encode(WGPUCommandEncoder enc, WGPUBuffer data, const std::vector<Job> &jobs, std::size_t which) {
+void encode(WGPUCommandEncoder enc, WGPUBuffer data, const std::vector<Job> &jobs, std::size_t which, WGPUTextureView veil) {
     if (which >= jobs.size() || which >= kMostJobs || g_state.load() != 2) return;
     const Job &j = jobs[which];
     if (j.what == Job::kLight && j.shapes) {
         encode_light(enc, data, j, which);
         ++g_pictures;
     }
-    if (j.what == Job::kFinish) encode_finish(enc, data, j, which);
+    if (j.what == Job::kFinish) encode_finish(enc, data, j, which, veil);
 }
 
 }

@@ -14,7 +14,7 @@ import sys
 BASE = 0x05300000
 WORD_DROP = 0  # how much lower the choices' words stand in their cells
 MAGIC = 0x4D344544  # "DE4M"
-VERSION = 15         # dw4ce_menu.cpp knows it too
+VERSION = 16         # dw4ce_menu.cpp knows it too
 ARCHIVE = 178       # the pictures of the Option menu in LINKDATA
 SELECT_ARCHIVE, SELECT_MODEL = 21, 13  # those of the character select screen; SELECT MODEL among them
 OFFICERS = 0x80     # where in the header the address of SELECT OFFICER is; behind it that of the second page's letters, and their height
@@ -30,7 +30,7 @@ SETTINGS = ['ORIGINAL GAME', 'SQUAD SIZE', 'MASS BATTLES', 'TURN LOCK', 'UNIQUE 
 SIZES = ['NORMAL', 'LARGE', 'HUGE', 'OFF', 'ON']
 EFFECTS = ['EFFECTS', 'SHADOWS', 'AMBIENT OCCLUSION', 'LIGHTING', 'SURFACES', 'GLOW', 'SUNBEAMS', 'DEPTH OF FIELD', 'COLORS', 'ANTI-ALIASING', 'DEFAULT']  # the second page
 SWITCH = ['OFF', 'ON']
-SCREEN = ['RESOLUTION', 'UPSCALING', 'TEXTURE FILTER', 'ASPECT RATIO', 'VSYNC', 'FRAME SKIP', 'RENDERER', 'BUTTONS', 'DEFAULT']  # the third
+SCREEN = ['RESOLUTION', 'UPSCALING', 'TEXTURE FILTER', 'DETAIL DISTANCE', 'ASPECT RATIO', 'VSYNC', 'FRAME SKIP', 'RENDERER', 'BUTTONS', 'DEFAULT']  # the third
 SCREEN_WORDS = ['OFF', 'ON', '4:3', '16:9', 'FSR', 'PS2', 'XBOX', 'DIRECTX', 'VULKAN']
 WIDE_WORDS, WIDE_CELL = ('DIRECTX', 'VULKAN'), 124  # drawn narrower, like the game's own BEGINNER
 GAME_WORDS = {'NORMAL': (96, 0), 'OFF': (96, 32), 'ON': (0, 32)}  # their cells in the pictures of the choices

@@ -18,6 +18,7 @@ constexpr int kMostSounds = 8;
 struct Settings {
     int level_view = 1;    // how far the level and the fog reach, 1 to 5 times the original distance
     int troop_view = 1;    // how far soldiers are drawn and squads are made, 1 to 5 times
+    int detail = 1;        // up to where people far away keep all of their triangles, 1 to 4 times the distance dw4ce_models.cpp begins at, 5: everywhere
     int troops = 24;       // soldiers drawn at once, 24 to 384
     int squad = 0;         // people in a squad, leader included; 0: the original 4 to 6
     int power = 1;         // how many times the console's speed the emulated processor may have, 1 to 4
@@ -43,6 +44,7 @@ struct Settings {
 };
 Settings &chosen();          // what the player has set: what the menus change and the file holds
 const Settings &settings();  // what the game runs with: that, or the original game's while ORIGINAL GAME is on
+int people_view();           // how many times farther than in the original people are drawn, never beyond the end of the fog
 void settings_from_environment();               // DW4_LEVEL_VIEW, DW4_TROOP_VIEW, DW4_TROOPS, DW4_SQUAD, DW4_POWER, DW4_CROWDED, DW4_FOV, for tests: they win
 void open_settings(const std::string &path);  // reads them from this file, where the Graphics page saves them from now on
 
@@ -143,7 +145,7 @@ void every_frame();                        // at every vertical blank, on the em
 namespace graphics {
 enum Row { original_game, level_view, troop_view, soldiers, field_of_view, camera_height, turn_camera, center_camera, attack_centering, cpu_power, defaults,                   // the battle
            effects, fx_shadows, fx_shade, fx_light, fx_surfaces, fx_glow, fx_sunbeams, fx_lens, fx_colors, fx_edges, fx_defaults,                        // the effects
-           resolution, upscaling, texture_filter, aspect, vsync, frame_skip, renderer, buttons, screen_defaults,                                            // the screen
+           resolution, upscaling, texture_filter, detail_distance, aspect, vsync, frame_skip, renderer, buttons, screen_defaults,                           // the screen
            squad_size, mass_battles, turn_lock, unique_officers, sounds_at_once };
 constexpr int kPages = 3, kAllRows = squad_size, kMostRows = effects > resolution - effects ? effects : resolution - effects;  // of all pages, and of the longest one
 constexpr int page_of(int row) { return row >= resolution ? 2 : row >= effects ? 1 : 0; }

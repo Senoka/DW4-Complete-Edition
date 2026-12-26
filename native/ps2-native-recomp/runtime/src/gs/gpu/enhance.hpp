@@ -49,9 +49,11 @@ void await();  // until everything begun by start() is there
 void stop();                    // nothing of it is in use any more: the resolution changes. start() begins anew
 WGPUTextureView kept(int place);  // the distances of a picture, Settings::distances; null: there are none yet
 WGPUBuffer marks();             // for every word of graphics memory and sample: the shape record that was drawn there last (gs.wgsl, "//G")
+// Depth of field of what leaves no depth: the depth value of what is endlessly far away, what comes on top of it at distance 1, and from how far away on. False: not known
+bool lens_depths(const Job &j, float (&to)[3]);
 // before the submit that holds them, when nothing is under way any more; setups: of each batch of a scene, where its set-ups start in the data buffer
 void prepare(const std::vector<Job> &jobs, const std::vector<std::uint32_t> &setups, std::uint32_t serial);
-void encode(WGPUCommandEncoder enc, WGPUBuffer data, const std::vector<Job> &jobs, std::size_t which);  // between two compute passes
+void encode(WGPUCommandEncoder enc, WGPUBuffer data, const std::vector<Job> &jobs, std::size_t which, WGPUTextureView veil);  // between two compute passes; veil: g_card_veil, or null
 
 // PS2_ENHANCE_TRACE=<picture>[,<pictures>]: what is drawn from that picture on, in order, one line for each run of shapes with the same settings
 extern bool g_tracing;

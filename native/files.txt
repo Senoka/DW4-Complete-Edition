@@ -429,3 +429,4 @@ native/rebuild.sh
 native/setup.py
 native/setup.sh
 recomplauncher.json
+reshade/DW4CE_HUD.fx

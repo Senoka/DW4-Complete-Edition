@@ -23,6 +23,10 @@ fn card_unpack(@builtin(global_invocation_id) gid: vec3<u32>) {
         s.mip_at = prm(6u);
         s = level_setup(s, prm(5u));
     }
-    let c = fetch_at(s, gid.x & ((1u << s.tw) - 1u), gid.y & ((1u << s.th) - 1u), 0u);
+    var row_ = gid.y & ((1u << s.th) - 1u);
+    if (prm(14u) != 0u) {  // below these rows lies something else: the last of them goes on
+        row_ = min(row_, prm(14u) - 1u);
+    }
+    let c = fetch_at(s, gid.x & ((1u << s.tw) - 1u), row_, 0u);
     card_into[place] = c;
 }

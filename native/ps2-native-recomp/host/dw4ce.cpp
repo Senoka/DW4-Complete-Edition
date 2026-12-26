@@ -571,7 +571,7 @@ void apply_settings() {
     st16(kVars + 0x42, s.crowded);
     st16(kVars + 0x44, big || s.crowded);
     stf(kLevelFactor, static_cast<float>(s.level_view));
-    stf(kTroopFactor, static_cast<float>(s.troop_view));
+    stf(kTroopFactor, static_cast<float>(people_view()));
     g_applied.level = s.level_view > 1;
     g_applied.troop = s.troop_view > 1;
     g_applied.squad = big;
@@ -621,18 +621,50 @@ std::uint32_t fog_curve_menu(Cpu &c) {
     set(c, 4, 3);
     return enter(c, 0x12C95C, 0xFA12C);
 }
+// The fog of a view, 36 bytes for each: how much of a thing's own colour is left where it begins and at the end (255: all), where it begins, how far one sees, ..., its colour
+constexpr std::uint32_t kFog = 0x490C10, kFogSize = 36;
+void tell_fog(std::uint32_t view) {  // DW4_FOG=1: whenever it changes, for tests
+    static const bool on = std::getenv("DW4_FOG") != nullptr;
+    static std::array<std::uint32_t, 5> told[8]{};
+    if (view > 7) return;
+    if (static const char *end = std::getenv("DW4_FOG_END"); end && ldf(kFog + view * kFogSize + 12) > static_cast<float>(std::atof(end)))  // tests: the fog is complete there already
+        stf(kFog + view * kFogSize + 8, static_cast<float>(std::atof(end)) * 0.27f), stf(kFog + view * kFogSize + 12, static_cast<float>(std::atof(end)));
+    if (!on) return;
+    const std::uint32_t at = kFog + view * kFogSize, man = character(0);
+    const std::array<std::uint32_t, 5> now{ld32(at), ld32(at + 4), ld32(at + 8), ld32(at + 12), ld32(at + 32) & 0xFFFFFF};
+    if (now == told[view]) return;
+    told[view] = now;
+    std::fprintf(stderr, "[fog] frame %llu stage %u view %u: left %.0f to %.0f from %.0f to %.0f, colour %u %u %u; the player at %.0f %.0f\n", static_cast<unsigned long long>(frame_count()), ld8(0x362300), view, static_cast<double>(ldf(at)),
+                 static_cast<double>(ldf(at + 4)), static_cast<double>(ldf(at + 8)), static_cast<double>(ldf(at + 12)), now[4] & 255, (now[4] >> 8) & 255, now[4] >> 16, man ? static_cast<double>(ldf(man + 0xF0)) : 0.0, man ? static_cast<double>(ldf(man + 0xF8)) : 0.0);
+}
 std::uint32_t fog_curve_view(Cpu &c) {
+    tell_fog(c.r[4].w[0] < 8 ? c.r[16].w[0] : 0);
     if (!g_applied.level) return 0;
     c.r[4].d[0] = c.r[16].d[0];
     return enter(c, 0x12CAA4, 0xFA12C);
 }
+void tell_beyond(Cpu &c, std::uint32_t view) {  // DW4_FOG=1: how many are drawn beyond the fog, and how far the farthest is
+    static const bool tell = std::getenv("DW4_FOG") != nullptr;
+    if (!tell) return;
+    static std::uint64_t frame = 0;
+    static int n = 0;
+    static float most = 0;
+    if (frame != frame_count()) {
+        if (n) std::fprintf(stderr, "[fog] beyond %d in frame %llu, the farthest at %.0f\n", n, static_cast<unsigned long long>(frame), static_cast<double>(most));
+        frame = frame_count(), n = 0, most = 0;
+    }
+    const float away = std::bit_cast<float>(c.f[21]), ends = ldf(kFog + view * kFogSize + 12) * static_cast<float>(settings().level_view), x = std::bit_cast<float>(ld32(c.r[16].w[0]));
+    if (away > ends && away < ends * static_cast<float>(settings().troop_view) && std::fabs(x) < std::bit_cast<float>(c.f[23])) ++n, most = std::max(most, away);
+}
 std::uint32_t troop_far_a(Cpu &c) {
     if (!g_applied.troop) return 0;
+    tell_beyond(c, c.r[18].w[0]);
     c.r[4].d[0] = c.r[18].d[0];
     return enter(c, 0x1CC9F4, 0xFA800);
 }
 std::uint32_t troop_far_b(Cpu &c) {
     if (!g_applied.troop) return 0;
+    tell_beyond(c, c.r[17].w[0]);
     c.r[4].d[0] = c.r[17].d[0];
     return enter(c, 0x1CCB5C, 0xFA800);
 }
@@ -971,6 +1003,14 @@ Settings &chosen() {
     static Settings s;
     return s;
 }
+// The land and the fog end at one distance, which the game sets for every place (Hu Lao Gate: 3,000 in the snow, 5,000 and 8,000 elsewhere). In the original people end there too; only squads are made within a
+// fixed one, 3,000. Drawn farther than the fog reaches, people were nothing but shapes in its colour. The squads there are made all the same and come out of the fog.
+int people_view() {
+    static const std::uint64_t from = std::getenv("DW4_FOG_CAP") ? std::strtoull(std::getenv("DW4_FOG_CAP"), nullptr, 10) : 0;  // tests: only from this frame on, before it as up to 1.9
+    const Settings &s = settings();
+    return frame_count() < from ? s.troop_view : std::min(s.troop_view, s.level_view);
+}
+
 const Settings &settings() {
     static constexpr Settings kOriginal = [] {
         Settings o;
@@ -984,7 +1024,7 @@ const Settings &settings() {
 void settings_from_environment() {
     const auto number = [](const char *name, int &value) { if (const char *v = std::getenv(name)) value = std::atoi(v); };
     Settings &s = chosen();
-    number("DW4_HEIGHT", s.height), number("DW4_LEVEL_VIEW", s.level_view), number("DW4_TROOP_VIEW", s.troop_view), number("DW4_TROOPS", s.troops), number("DW4_SQUAD", s.squad), number("DW4_POWER", s.power), number("DW4_SOUNDS", s.sounds), number("DW4_FOV", s.fov);
+    number("DW4_HEIGHT", s.height), number("DW4_LEVEL_VIEW", s.level_view), number("DW4_TROOP_VIEW", s.troop_view), number("DW4_DETAIL", s.detail), number("DW4_TROOPS", s.troops), number("DW4_SQUAD", s.squad), number("DW4_POWER", s.power), number("DW4_SOUNDS", s.sounds), number("DW4_FOV", s.fov);
     if (on("DW4_CROWDED")) s.crowded = true;
 }
 
