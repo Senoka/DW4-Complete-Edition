@@ -79,14 +79,6 @@ struct Addresses {
     std::uint32_t person_left_out;
     int listed_place;                 // a register
     std::uint32_t effects, hit_before, hit_first, hit_noted;  // two pools of effects; where the game goes on about somebody one of them meets
-    // horses (dw4ce_whistle.cpp)
-    std::uint32_t horses;             // the pointer to their table; behind it how many there can be, and the number the first has as a character
-    std::uint32_t last_horse;         // the place of the horse each player rode last, 0x30 bytes apart
-    std::uint32_t horse_made;         // (which, place, place, angles): its number, 0xFF: no room
-    std::uint32_t horse_gone;         // (number)
-    std::uint32_t horse_cries;        // (3, sound, place)
-    std::uint32_t motion_begins;      // (from which picture of it, motion, number)
-    std::uint32_t pads;               // the buttons held on each controller, 0x1C0 bytes apart; 4 behind them those pressed just now
     // the log
     std::uint32_t stage, names;       // 0: not known
 };

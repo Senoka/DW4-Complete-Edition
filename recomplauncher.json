@@ -47,6 +47,14 @@
   ],
   "settings": [
     {
+      "id": "original_game",
+      "label": "Original Game",
+      "group": "Game",
+      "help": "Plays the games as they came on the disc. Your other settings are kept for later.",
+      "choices": [{"label": "Off", "set": {"original_game": "0"}}, {"label": "On", "set": {"original_game": "1"}}],
+      "defaults": {"original_game": "0"}
+    },
+    {
       "id": "soldiers",
       "label": "Soldiers",
       "group": "Game",
@@ -63,7 +71,8 @@
         {"label": "320", "set": {"soldiers": "320"}},
         {"label": "384", "set": {"soldiers": "384"}}
       ],
-      "defaults": {"soldiers": "24"}
+      "defaults": {"soldiers": "24"},
+      "when": {"original_game": "0"}
     },
     {
       "id": "squad_size",
@@ -75,7 +84,8 @@
         {"label": "10", "set": {"squad_size": "10"}},
         {"label": "20", "set": {"squad_size": "20"}}
       ],
-      "defaults": {"squad_size": "0"}
+      "defaults": {"squad_size": "0"},
+      "when": {"original_game": "0"}
     },
     {
       "id": "mass_battles",
@@ -83,7 +93,8 @@
       "group": "Game",
       "help": "On: every squad joins the fight at once, instead of waiting behind the front line.",
       "choices": [{"label": "Off", "set": {"mass_battles": "0"}}, {"label": "On", "set": {"mass_battles": "1"}}],
-      "defaults": {"mass_battles": "0"}
+      "defaults": {"mass_battles": "0"},
+      "when": {"original_game": "0"}
     },
     {
       "id": "turn_lock",
@@ -91,7 +102,8 @@
       "group": "Game",
       "help": "Off: your attacks go where you steer, as in Empires. For Xtreme Legends.",
       "choices": [{"label": "On", "set": {"turn_lock": "1"}}, {"label": "Off", "set": {"turn_lock": "0"}}],
-      "defaults": {"turn_lock": "1"}
+      "defaults": {"turn_lock": "1"},
+      "when": {"original_game": "0"}
     },
     {
       "id": "unique_officers",
@@ -99,15 +111,8 @@
       "group": "Game",
       "help": "Well known officers without a face of their own fight with weapons and moves that suit them. Off: plain ones, as in the original.",
       "choices": [{"label": "On", "set": {"unique_officers": "1"}}, {"label": "Off", "set": {"unique_officers": "0"}}],
-      "defaults": {"unique_officers": "0"}
-    },
-    {
-      "id": "horse_whistle",
-      "label": "Horse Whistle",
-      "group": "Game",
-      "help": "Your horse comes when you call it in battle. Hold the button to get on as well. With D-Pad Up, that direction no longer walks.",
-      "choices": [{"label": "L3", "set": {"horse_whistle": "1"}}, {"label": "D-Pad Up", "set": {"horse_whistle": "2"}}, {"label": "Off", "set": {"horse_whistle": "0"}}],
-      "defaults": {"horse_whistle": "1"}
+      "defaults": {"unique_officers": "0"},
+      "when": {"original_game": "0"}
     },
     {
       "id": "turn_camera",
@@ -115,7 +120,8 @@
       "group": "Game",
       "help": "On: the right stick turns the camera around you, up and down too.",
       "choices": [{"label": "Off", "set": {"turn_camera": "0"}}, {"label": "On", "set": {"turn_camera": "1"}}],
-      "defaults": {"turn_camera": "0"}
+      "defaults": {"turn_camera": "0"},
+      "when": {"original_game": "0"}
     },
     {
       "id": "center_camera",
@@ -123,7 +129,8 @@
       "group": "Game",
       "help": "On: guarding (L1 or LB) brings the camera behind you while you run as well.",
       "choices": [{"label": "Off", "set": {"center_camera": "0"}}, {"label": "On", "set": {"center_camera": "1"}}],
-      "defaults": {"center_camera": "0"}
+      "defaults": {"center_camera": "0"},
+      "when": {"original_game": "0"}
     },
     {
       "id": "attack_centering",
@@ -131,7 +138,8 @@
       "group": "Game",
       "help": "On: L1 or LB brings the camera behind you in the middle of an attack.",
       "choices": [{"label": "Off", "set": {"attack_centering": "0"}}, {"label": "On", "set": {"attack_centering": "1"}}],
-      "defaults": {"attack_centering": "0"}
+      "defaults": {"attack_centering": "0"},
+      "when": {"original_game": "0"}
     },
     {
       "id": "cpu_power",
@@ -144,7 +152,8 @@
         {"label": "3x", "set": {"cpu_power": "3"}},
         {"label": "4x", "set": {"cpu_power": "4"}}
       ],
-      "defaults": {"cpu_power": "1"}
+      "defaults": {"cpu_power": "1"},
+      "when": {"original_game": "0"}
     },
     {
       "id": "sounds_at_once",
@@ -161,7 +170,8 @@
         {"label": "7x", "set": {"sounds_at_once": "7"}},
         {"label": "8x", "set": {"sounds_at_once": "8"}}
       ],
-      "defaults": {"sounds_at_once": "1"}
+      "defaults": {"sounds_at_once": "1"},
+      "when": {"original_game": "0"}
     },
     {
       "id": "window",
@@ -215,7 +225,8 @@
         {"label": "Anisotropic 8x", "set": {"texture_filter": "8"}},
         {"label": "Anisotropic 16x", "set": {"texture_filter": "16"}}
       ],
-      "defaults": {"texture_filter": "0"}
+      "defaults": {"texture_filter": "0"},
+      "when": {"original_game": "0"}
     },
     {
       "id": "view_distance",
@@ -229,7 +240,8 @@
         {"label": "4x", "set": {"view_distance": "4"}},
         {"label": "5x", "set": {"view_distance": "5"}}
       ],
-      "defaults": {"view_distance": "1"}
+      "defaults": {"view_distance": "1"},
+      "when": {"original_game": "0"}
     },
     {
       "id": "troop_distance",
@@ -243,7 +255,8 @@
         {"label": "4x", "set": {"troop_distance": "4"}},
         {"label": "5x", "set": {"troop_distance": "5"}}
       ],
-      "defaults": {"troop_distance": "1"}
+      "defaults": {"troop_distance": "1"},
+      "when": {"original_game": "0"}
     },
     {
       "id": "detail_distance",
@@ -257,7 +270,8 @@
         {"label": "4x", "set": {"detail_distance": "4"}},
         {"label": "Everywhere", "set": {"detail_distance": "5"}}
       ],
-      "defaults": {"detail_distance": "1"}
+      "defaults": {"detail_distance": "1"},
+      "when": {"original_game": "0"}
     },
     {
       "id": "scenery_detail",
@@ -272,7 +286,8 @@
         {"label": "4x", "set": {"scenery_detail": "4"}},
         {"label": "Everywhere", "set": {"scenery_detail": "5"}}
       ],
-      "defaults": {"scenery_detail": "0"}
+      "defaults": {"scenery_detail": "0"},
+      "when": {"original_game": "0"}
     },
     {
       "id": "field_of_view",
@@ -291,7 +306,8 @@
         {"label": "85", "set": {"field_of_view": "85"}},
         {"label": "90", "set": {"field_of_view": "90"}}
       ],
-      "defaults": {"field_of_view": "45"}
+      "defaults": {"field_of_view": "45"},
+      "when": {"original_game": "0"}
     },
     {
       "id": "camera_height",
@@ -304,7 +320,8 @@
         {"label": "Higher", "set": {"camera_height": "2"}},
         {"label": "Highest", "set": {"camera_height": "3"}}
       ],
-      "defaults": {"camera_height": "0"}
+      "defaults": {"camera_height": "0"},
+      "when": {"original_game": "0"}
     },
     {
       "id": "vulkan",
@@ -336,7 +353,8 @@
       "group": "Picture",
       "help": "The buttons the games show in their help lines.",
       "choices": [{"label": "PS2", "set": {"xbox_buttons": "0"}}, {"label": "Xbox", "set": {"xbox_buttons": "1"}}],
-      "defaults": {"xbox_buttons": "0"}
+      "defaults": {"xbox_buttons": "0"},
+      "when": {"original_game": "0"}
     },
     {
       "id": "effects",
@@ -361,7 +379,8 @@
           "set": {"shadows": "3", "ambient_occlusion": "3", "lighting": "2", "surfaces": "2", "glow": "1", "sunbeams": "1", "colors": "1", "anti_aliasing": "3"}
         }
       ],
-      "defaults": {"shadows": "0", "ambient_occlusion": "0", "lighting": "0", "surfaces": "0", "glow": "0", "sunbeams": "0", "colors": "0", "anti_aliasing": "0"}
+      "defaults": {"shadows": "0", "ambient_occlusion": "0", "lighting": "0", "surfaces": "0", "glow": "0", "sunbeams": "0", "colors": "0", "anti_aliasing": "0"},
+      "when": {"original_game": "0"}
     },
     {
       "id": "shadows",
@@ -375,6 +394,7 @@
         {"label": "High", "set": {"shadows": "3"}}
       ],
       "defaults": {"shadows": "0"},
+      "when": {"original_game": "0"},
       "advanced": true
     },
     {
@@ -389,6 +409,7 @@
         {"label": "High", "set": {"ambient_occlusion": "3"}}
       ],
       "defaults": {"ambient_occlusion": "0"},
+      "when": {"original_game": "0"},
       "advanced": true
     },
     {
@@ -403,6 +424,7 @@
         {"label": "High", "set": {"lighting": "3"}}
       ],
       "defaults": {"lighting": "0"},
+      "when": {"original_game": "0"},
       "advanced": true
     },
     {
@@ -417,6 +439,7 @@
         {"label": "High", "set": {"surfaces": "3"}}
       ],
       "defaults": {"surfaces": "0"},
+      "when": {"original_game": "0"},
       "advanced": true
     },
     {
@@ -431,6 +454,7 @@
         {"label": "High", "set": {"glow": "3"}}
       ],
       "defaults": {"glow": "0"},
+      "when": {"original_game": "0"},
       "advanced": true
     },
     {
@@ -440,6 +464,7 @@
       "help": "Sunlight in the air.",
       "choices": [{"label": "Off", "set": {"sunbeams": "0"}}, {"label": "On", "set": {"sunbeams": "1"}}],
       "defaults": {"sunbeams": "0"},
+      "when": {"original_game": "0"},
       "advanced": true
     },
     {
@@ -454,6 +479,7 @@
         {"label": "High", "set": {"depth_of_field": "3"}}
       ],
       "defaults": {"depth_of_field": "0"},
+      "when": {"original_game": "0"},
       "advanced": true
     },
     {
@@ -468,6 +494,7 @@
         {"label": "Like a film", "set": {"colors": "3"}}
       ],
       "defaults": {"colors": "0"},
+      "when": {"original_game": "0"},
       "advanced": true
     },
     {
@@ -482,6 +509,7 @@
         {"label": "High", "set": {"anti_aliasing": "3"}}
       ],
       "defaults": {"anti_aliasing": "0"},
+      "when": {"original_game": "0"},
       "advanced": true
     }
   ],

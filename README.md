@@ -40,7 +40,7 @@ takes 4 GB more for each.
 
 ## What is new
 
-At first the game plays as it did on the PlayStation 2; only the horse whistle is on already. The rest is up to you, in the game's own option menus:
+At first the game plays as it did on the PlayStation 2. The rest is up to you, in the game's own option menus:
 
 - **One game:** all modes of the three games from one main menu, with one memory card. It starts right in the menu. No disc swapping, no "load original".
 - **Bigger battles:** up to 384 soldiers on screen, squads of up to 20, and whole armies that join the fight at once.
@@ -54,11 +54,10 @@ At first the game plays as it did on the PlayStation 2; only the horse whistle i
 - **Unique Officers:** over a hundred of the better known generic officers get weapons that suit them, and the most famous a look and portrait of their own. In story cutscenes they keep the weapons they always had.
 - **Additional Officers:** the generic officers of every kingdom are playable, with the moves Empires has for them.
 - **Sound:** many more sounds at once, so big fights do not cut each other off.
-- **Horse whistle:** L3, or up on the D-pad if you prefer it, calls your horse: the one of your harness, else the one you rode last, else a plain one. Hold the button and you get on as soon as it is there.
 - **Turn lock:** off lets you turn your attacks the way Empires does.
 - **Camera:** turn it with the right stick, or bring it behind you with L1, in the middle of an attack too.
 - **Buttons:** the pictures of a PlayStation or an Xbox controller.
-- **As it was:** everything above is a setting of its own. With all of them off a battle plays as it does on the disc. (Up to 1.13 there was a switch ORIGINAL GAME for that; whoever had it on starts with everything off.)
+- **ORIGINAL GAME:** one switch that turns all of this off.
 
 ## Keys
 

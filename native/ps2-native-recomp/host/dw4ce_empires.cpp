@@ -159,7 +159,6 @@ constexpr Hook kHooks[] = {
     HOOK(0x1686AC, squad_made),
     // the same as in Xtreme Legends
     HOOK(0x1DDEE8, player_input),
-    HOOK(0x1CE6B0, whistle::horse_moves),
     HOOK(0x168380, squads::kept),
     HOOK(0x15F394, squads::wanted),
     HOOK(0x15F440, squads::wanted_again),

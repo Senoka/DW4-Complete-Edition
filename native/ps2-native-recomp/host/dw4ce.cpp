@@ -165,7 +165,7 @@ void check_sizes() {
 }  // namespace
 
 // The main menu: whatever was remembered of a battle goes. Also when it was left with Select + Start in the middle of it, where no end of a battle is ever seen.
-void battle_is_over() { far_people::forget(), hidden::forget(), far_models::forget(), objects::forget(), squads::forget(), whistle::forget(); }
+void battle_is_over() { far_people::forget(), hidden::forget(), far_models::forget(), objects::forget(), squads::forget(); }
 
 namespace {
 
@@ -381,7 +381,6 @@ std::uint32_t player_input(Cpu &c) {
         last[who] = in;
     }
     camera::input(c, c.r[16].w[0], ld32(c.r[17].w[0]) & 0x10, ld32(c.r[17].w[0]) & 0x10000, ld8(c.r[18].w[0] + 4));  // L1: bit 4 just now, bit 16 still
-    whistle::input(c, c.r[16].w[0], c.r[17].w[0], c.r[18].w[0]);
     if (c.r[16].w[0] != character(0)) return 0;
     ++g_updates;
     if (const std::uint64_t gap = frame_count() - g_speed.last; gap <= 6) ++g_speed.moves, g_speed.refreshes += gap;
@@ -743,7 +742,6 @@ constexpr Hook kHooks[] = {
     HOOK(0x1BA4FC, pairs_cleared_s3),
     HOOK(0x1CF324, pairs_cleared_s2),
     HOOK(0x1E0178, player_input),
-    HOOK(0x1D0080, whistle::horse_moves),
     HOOK(0x1C0090, attack_turns),
     HOOK(0x1598F0, fog_far),
     HOOK(0x18DEC8, level_matrices),
@@ -979,7 +977,7 @@ void on_program(const std::string &name) {
     use_hooks(name.empty() ? g_boot_game : name == kEmpiresProgram ? Game::Empires : Game::Other);
     g_applied = {};
     g_speed = {};
-    far_people::forget(), hidden::forget(), far_models::forget(), objects::forget(), squads::forget(), whistle::forget();
+    far_people::forget(), hidden::forget(), far_models::forget(), objects::forget(), squads::forget();
     if (g_running == Game::Empires) empires::starts();
     if (g_running != Game::Other) edited::starts(g_running == Game::Empires);
     playlog::program(g_running == Game::Empires ? "Empires" : g_running == Game::Xl ? "Xtreme Legends" : "another");
@@ -1022,7 +1020,6 @@ const Settings &settings() {
     static constexpr Settings kOriginal = [] {
         Settings o;
         o.unique = false;
-        o.whistle = 0;
         return o;
     }();
     const Settings &s = chosen();
@@ -1034,7 +1031,6 @@ void settings_from_environment() {
     Settings &s = chosen();
     number("DW4_HEIGHT", s.height), number("DW4_LEVEL_VIEW", s.level_view), number("DW4_TROOP_VIEW", s.troop_view), number("DW4_DETAIL", s.detail), number("DW4_SCENERY", s.objects), number("DW4_TROOPS", s.troops), number("DW4_SQUAD", s.squad), number("DW4_POWER", s.power), number("DW4_SOUNDS", s.sounds), number("DW4_FOV", s.fov);
     if (on("DW4_CROWDED")) s.crowded = true;
-    if (on("DW4_ORIGINAL")) s.original = true, hold_widescreen(true);  // to compare with: nothing of ours, whatever the settings say. A row of the menus up to 1.13
 }
 
 Game running() { return g_running; }
@@ -1045,7 +1041,7 @@ void start_xl() { request_program("", 0, true); }
 
 void install(const std::string &program) {
     g_options.on_input = every_frame;
-    g_options.on_loaded = [] { check_sizes(), bring_kinds(), far_people::forget(), hidden::forget(), far_models::forget(), objects::forget(), playlog::forget(), squads::forget(), edited::forget(), whistle::forget(); };
+    g_options.on_loaded = [] { check_sizes(), bring_kinds(), far_people::forget(), hidden::forget(), far_models::forget(), objects::forget(), playlog::forget(), squads::forget(), edited::forget(); };
     g_options.on_report = playlog::marked;
     g_options.on_program = on_program;
     playlog::start("");

@@ -165,7 +165,7 @@ std::string name_of(std::uint32_t number) {
 
 std::string settings_text() {
     const Settings &s = settings();
-    if (chosen().original) return "DW4_ORIGINAL is on, resolution " + std::to_string(static_cast<int>(video_scale())) + "x";
+    if (chosen().original) return "ORIGINAL GAME is on, resolution " + std::to_string(static_cast<int>(video_scale())) + "x";
     char text[260];
     std::snprintf(text, sizeof text, "view distance %d, troop distance %d, soldiers %d, squad size %s, mass battles %s, CPU power %d, camera height %d, resolution %dx", s.level_view, s.troop_view, s.troops,
                   s.squad <= 0 ? "normal" : std::to_string(s.squad).c_str(), s.crowded ? "on" : "off", s.power, s.height, static_cast<int>(video_scale()));

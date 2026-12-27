@@ -109,7 +109,6 @@ native/ps2-native-recomp/host/dw4ce_thin.cpp
 native/ps2-native-recomp/host/dw4ce_thin.hpp
 native/ps2-native-recomp/host/dw4ce_unique.cpp
 native/ps2-native-recomp/host/dw4ce_unique.inc
-native/ps2-native-recomp/host/dw4ce_whistle.cpp
 native/ps2-native-recomp/host/dw4ce_wide.cpp
 native/ps2-native-recomp/host/dw4ce_wide_rests.hpp
 native/ps2-native-recomp/host/keymap.cpp

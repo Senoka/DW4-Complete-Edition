@@ -33,7 +33,6 @@ struct Settings {
     int shadows = 0, shade = 0, light = 0, surfaces = 0, glow = 0, colors = 0, sunbeams = 0, lens = 0, edges = 0;
     bool turn_lock = true; // an attack turns to the one it hits, whatever the stick says. Off: as in Empires, where the stick comes first (Xtreme Legends only)
     int upscaling = 0;     // how a picture smaller than the screen is enlarged: 0 plainly, 1 with AMD's FSR 1 (ps2/video.hpp)
-    int whistle = 1;       // HORSE WHISTLE: the player's horse comes (dw4ce_whistle.cpp). 0 off, 1 with L3, 2 with up on the D-pad
     bool unique = false;   // the better known officers have the weapons and moves of characters that suit them (dw4ce_unique.cpp)
     bool turn = false;     // the right stick turns the camera
     bool center_attack = false;  // L1 brings the camera behind the player while he attacks
@@ -42,7 +41,7 @@ struct Settings {
     bool frame_skip = false;  // a computer that is too slow leaves pictures out and keeps the speed of the game, instead of going slower
     bool vsync = true;     // every picture waits for the screen's refresh. Off: it is shown at once, which may tear
     bool vulkan = false;   // which interface of the graphics card draws, from the next start on: Vulkan, or Direct3D 12
-    bool original = false; // tests (DW4_ORIGINAL=1): none of the above counts
+    bool original = false; // ORIGINAL GAME: none of the above counts
     bool operator==(const Settings &) const = default;
 };
 Settings &chosen();          // what the player has set: what the menus change and the file holds
@@ -154,10 +153,10 @@ void every_frame();                        // at every vertical blank, on the em
 
 // The rows of our settings, in both games (dw4ce_menu.cpp): those of the two GRAPHICS pages, the others stand on the games' own pages
 namespace graphics {
-enum Row { level_view, troop_view, soldiers, field_of_view, camera_height, turn_camera, center_camera, attack_centering, cpu_power, defaults,                   // the battle
+enum Row { original_game, level_view, troop_view, soldiers, field_of_view, camera_height, turn_camera, center_camera, attack_centering, cpu_power, defaults,                   // the battle
            effects, fx_shadows, fx_shade, fx_light, fx_surfaces, fx_glow, fx_sunbeams, fx_lens, fx_colors, fx_edges, fx_defaults,                        // the effects
            resolution, upscaling, texture_filter, detail_distance, scenery_detail, aspect, vsync, frame_skip, renderer, buttons, screen_defaults,                           // the screen
-           squad_size, mass_battles, turn_lock, unique_officers, horse_whistle, sounds_at_once };
+           squad_size, mass_battles, turn_lock, unique_officers, sounds_at_once };
 constexpr int kPages = 3, kAllRows = squad_size, kMostRows = effects > resolution - effects ? effects : resolution - effects;  // of all pages, and of the longest one
 constexpr int page_of(int row) { return row >= resolution ? 2 : row >= effects ? 1 : 0; }
 constexpr int first_of(int page) { return page >= 3 ? static_cast<int>(squad_size) : page == 2 ? static_cast<int>(resolution) : page ? static_cast<int>(effects) : 0; }
@@ -178,10 +177,10 @@ constexpr int kHeights = 3;       // how many steps the camera can go up
 constexpr int kFov = 45, kFovStep = 5, kFovMost = 90;
 int troop_step(), troop_steps(), fov_step(), fov_steps(), squad_step(), scale();  // where the settings stand
 bool wide();                      // the picture is 16:9
-bool off(int row);                // DW4_ORIGINAL=1 (tests) and the row has no say: drawn in grey
+bool off(int row);                // ORIGINAL GAME is on and the row has no say: drawn in grey
 bool change(int row, int step);   // whether there was anything to change
 bool set_defaults(int row);       // those of the GRAPHICS page with this DEFAULT; the first two not while ORIGINAL GAME is on, like the next two
-void set_battle_defaults();       // those of the rows on the games' own SETTINGS page
+void set_battle_defaults();       // those of squad size and mass battles
 void set_sound_defaults();        // that of sounds at once
 std::string description(int row);
 void measure_descriptions(const std::function<int(const std::string &)> &width, int most);  // a test
@@ -242,13 +241,6 @@ std::uint32_t people();                            // how many characters there 
 std::uint32_t character_of(std::uint32_t member);  // the number of a member's character; kNobody: not a member
 std::uint32_t people_room(bool two_players, bool both_sides);  // how many may be on the field, of one side or of both
 std::uint32_t player_input(ps2::Cpu &);            // a hook: a player in control
-
-// L3 calls the player's horse (dw4ce_whistle.cpp)
-namespace whistle {
-void input(const ps2::Cpu &c, std::uint32_t man, std::uint32_t buttons, std::uint32_t player_record);  // a player in control
-std::uint32_t horse_moves(ps2::Cpu &);  // a hook: one horse is about to be moved on
-void forget();                          // a battle is over, or a state was loaded
-}
 
 // How often the game itself has moved on while somebody was in control, and the frame it did so last
 void game_moves(std::uint64_t &moves, std::uint64_t &last);
