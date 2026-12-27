@@ -193,6 +193,8 @@ constexpr Hook kHooks[] = {
     HOOK(0x1DBB90, hidden::people_begin),
     HOOK(0x1DBCB8, hidden::person_listed),
     HOOK(0x1DCB58, far_models::model_drawn),
+    HOOK(0x187628, objects::decided_empires),
+    HOOK(0x185668, objects::how_solid),
     // the GRAPHICS page
     HOOK(0x6A51F0, option_pictures),
     HOOK(0x6A53BC, option_pictures_sent),

@@ -29,9 +29,12 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <functional>
 #include <iterator>
 #include <numeric>
+#include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace dw4ce {
@@ -64,7 +67,7 @@ int troop_steps() { return static_cast<int>(std::size(kTroops)); }
 int fov_steps() { return (kFovMost - kFov) / kFovStep + 1; }
 int fov_step() { return (settings().fov - kFov) / kFovStep; }
 bool wide() { return widescreen_wanted() && !settings_held(); }
-bool off(int row) { return settings_held() && row != original_game && (page_of(row) != 2 || row >= kAllRows || row == texture_filter || row == detail_distance || row == aspect || row == buttons); }  // how the picture gets to the screen is not the game's
+bool off(int row) { return settings_held() && row != original_game && (page_of(row) != 2 || row >= kAllRows || row == texture_filter || row == detail_distance || row == scenery_detail || row == aspect || row == buttons); }  // how the picture gets to the screen is not the game's
 int squad_step() { return settings().squad <= 0 ? 0 : settings().squad < 20 ? 1 : 2; }
 int scale() { return static_cast<int>(video_scale()); }
 
@@ -133,8 +136,8 @@ std::string effects_text() {
 
 void save() {
     const Settings &s = chosen();
-    std::fprintf(stderr, "[graphics] %sview distance %d, troop distance %d, soldiers %d, squad size %d, mass battles %s, CPU power %d, resolution %d, %s, field of view %d, camera height %d, sounds at once %d, texture filter %u, detail distance %d\n",
-                 s.original ? "ORIGINAL GAME is on; kept for later: " : "", s.level_view, s.troop_view, s.troops, s.squad, s.crowded ? "on" : "off", s.power, scale(), widescreen_wanted() ? "16:9" : "4:3", s.fov, s.height, s.sounds, filter_places(s.filter), s.detail);
+    std::fprintf(stderr, "[graphics] %sview distance %d, troop distance %d, soldiers %d, squad size %d, mass battles %s, CPU power %d, resolution %d, %s, field of view %d, camera height %d, sounds at once %d, texture filter %u, detail distance %d, scenery detail %d\n",
+                 s.original ? "ORIGINAL GAME is on; kept for later: " : "", s.level_view, s.troop_view, s.troops, s.squad, s.crowded ? "on" : "off", s.power, scale(), widescreen_wanted() ? "16:9" : "4:3", s.fov, s.height, s.sounds, filter_places(s.filter), s.detail, s.objects);
     std::fprintf(stderr, "[graphics] %s\n", effects_text().c_str());
     if (g_file.empty()) return;
     std::FILE *f = os::open(g_file, "w");
@@ -147,6 +150,7 @@ void save() {
                     "view_distance = %d\ntroop_distance = %d\nsoldiers = %d\nfield_of_view = %d\n# How far the camera behind the player is raised, 0 to 3.\ncamera_height = %d\n# 1: the right stick turns the camera.\nturn_camera = %d\n# 1: guarding (L1) brings the camera behind the player also while running.\ncenter_camera = %d\n# 1: L1 does that in the middle of an attack.\nattack_centering = %d\ncpu_power = %d\n"
                     "# How textures are read: 0 as in the original, 1 trilinear, 2, 4, 8 or 16 for anisotropic filtering.\ntexture_filter = %u\n"
                     "# Up to where soldiers are drawn in full detail: 1 the usual distance, 2, 3 or 4 times that, 5 everywhere.\ndetail_distance = %d\n"
+                    "# Houses, fences and trees far away have a simpler model: 0 as in the original, 1 the change to it is a soft one, 2, 3 or 4 also that many times as far away, 5 never.\nscenery_detail = %d\n"
                     "# From the SETTINGS page: people in a squad (0: 4 to 6 as in the original), and whether every squad joins the fight at once.\nsquad_size = %d\nmass_battles = %d\n"
                     "# 0: the stick turns you while you attack, as in Empires. 1: attacks turn to the enemy, as in the original Xtreme Legends.\nturn_lock = %d\n"
                     "# 1: the better known officers have weapons and moves that suit them. 0: plain ones, as in the original.\nunique_officers = %d\n"
@@ -157,7 +161,7 @@ void save() {
                     "# 1: a computer that cannot draw every picture in time leaves some out, and the game keeps its speed. 0: the game goes slower.\nframe_skip = %d\n"
                     "# How a picture smaller than the screen is enlarged: 0 plainly, 1 with AMD FSR.\nupscaling = %d\n"
                     "# 1: the games show the buttons of an Xbox controller.\nxbox_buttons = %d\n",
-                 s.original ? 1 : 0, s.level_view, s.troop_view, s.troops, s.fov, s.height, s.turn ? 1 : 0, s.center ? 1 : 0, s.center_attack ? 1 : 0, s.power, filter_places(s.filter), s.detail, s.squad, s.crowded ? 1 : 0, s.turn_lock ? 1 : 0, s.unique ? 1 : 0, s.sounds, s.shadows, s.shade, s.light, s.surfaces, s.glow, s.colors, s.sunbeams, s.lens, s.edges, s.vulkan ? 1 : 0, s.vsync ? 1 : 0, s.frame_skip ? 1 : 0, s.upscaling, s.xbox ? 1 : 0);
+                 s.original ? 1 : 0, s.level_view, s.troop_view, s.troops, s.fov, s.height, s.turn ? 1 : 0, s.center ? 1 : 0, s.center_attack ? 1 : 0, s.power, filter_places(s.filter), s.detail, s.objects, s.squad, s.crowded ? 1 : 0, s.turn_lock ? 1 : 0, s.unique ? 1 : 0, s.sounds, s.shadows, s.shade, s.light, s.surfaces, s.glow, s.colors, s.sunbeams, s.lens, s.edges, s.vulkan ? 1 : 0, s.vsync ? 1 : 0, s.frame_skip ? 1 : 0, s.upscaling, s.xbox ? 1 : 0);
     std::fclose(f);
 }
 
@@ -200,22 +204,66 @@ static std::string about(int row) {
     case troop_view: return "How far away soldiers appear.\n" + times(s.troop_view);
     case soldiers: return "Soldiers on screen at once.\n" + (s.troops <= 24 ? std::string("Up to 24, the original number.") : "Up to " + std::to_string(s.troops) + ", originally 24.");
     case squad_size: return "Soldiers in each squad.\n" + (s.squad <= 0 ? std::string("4 to 6, as in the original.") : std::to_string(s.squad) + ", originally 4 to 6.");
-    case mass_battles: return off(row) ? "All squads fight at once." : s.crowded ? "Every squad joins the fight at once." : "Squads wait behind the front line, as in the original.";
+    case mass_battles: return off(row) ? "All squads fight at once." : s.crowded ? "Every squad joins\nthe fight at once." : "Squads wait behind the front\nline, as in the original.";
     case unique_officers: return s.unique ? "Well known officers fight with\nweapons that suit them." : "Officers fight with plain\nweapons, as in the original.";
     case turn_lock: return s.turn_lock ? "Attacks turn to the enemy,\nas in the original." : "Attacks go where you steer,\nas in Empires.";
     case resolution: return "Sharpness of the picture.\n" + (scale() <= 1 ? std::string("As in the original.") : std::to_string(scale()) + " times the original.");
     case texture_filter: return "Clear ground in the distance.\n" + (s.filter <= 0 ? std::string("As in the original.") : s.filter == 1 ? "Trilinear: smooth." : "Anisotropic, " + std::to_string(filter_places(s.filter)) + "x.");
     case detail_distance:
         return "How far soldiers keep full detail.\n" + (s.troops <= 24 && s.troop_view <= 1 ? std::string("All of them, as in the original.") : s.detail >= 5 ? "All of them, however far." : s.detail <= 1 ? "Farther away they are simpler." : std::to_string(s.detail) + " times the usual distance.");
+    case scenery_detail:
+        return "Houses and trees far away.\n" + (s.objects <= 0 ? std::string("As in the original.") : s.objects == 1 ? "They lose detail softly." : s.objects >= 5 ? "Full detail, however far." : "Full detail " + std::to_string(s.objects) + " times as far.");
     case aspect: return wide() ? "Shape of the picture.\nWide: you see more at the sides." : "Shape of the picture.\nAs in the original.";
     case field_of_view: return "How wide the view is in battle.\n" + (s.fov <= kFov ? std::string("45 degrees, as in the original.") : std::to_string(s.fov) + " degrees, originally 45.");
     case camera_height: return "How high the camera is in battle.\n" + (s.height <= 0 ? std::string("As in the original.") : s.height == 1 ? "A little higher." : s.height == 2 ? "Higher." : "Highest.");
     case turn_camera: return s.turn ? "The right stick turns the camera\naround you, up and down too." : "The right stick does nothing,\nas in the original.";
-    case center_camera: return std::string(s.xbox ? "LB" : "L1") + " brings the camera behind you.\n" + (s.center ? "While you run, too." : "Not while you run, as in the original.");
+    case center_camera: return std::string(s.xbox ? "LB" : "L1") + " puts the camera behind you.\n" + (s.center ? "While you run, too." : "Original: not while you run.");
     case attack_centering: return std::string(s.xbox ? "LB" : "L1") + " while you attack " + (s.center_attack ? "brings\nthe camera behind you." : "leaves\nthe camera, as in the original.");
     case cpu_power: return "How much of your PC is used.\n" + (s.power <= 1 ? std::string("As in the original.") : std::to_string(s.power) + " times the original.");
-    default: return "Sets this page as in the original game.";
+    default: return "Sets this page\nas in the original game.";
     }
+}
+
+// DW4_TEXTS=1, for tests: every description at every value, measured in the font of the running game. The box holds two lines of `most`; what is broken
+// where the text itself does not say so is told as well.
+void measure_descriptions(const std::function<int(const std::string &)> &width, int most) {
+    static const bool wanted = std::getenv("DW4_TEXTS") != nullptr;
+    static bool done = false;
+    if (!wanted || std::exchange(done, true)) return;
+    const Settings before = chosen();
+    std::set<std::string> seen;
+    int bad = 0;
+    const auto look = [&](int row) {
+        const std::string all = description(row);
+        if (!seen.insert(all).second) return;
+        int lines = 0, widest = 0;
+        for (std::size_t at = 0; at <= all.size(); ++lines) {
+            const std::size_t end = std::min(all.find('\n', at), all.size());
+            widest = std::max(widest, width(all.substr(at, end - at))), at = end + 1;
+        }
+        const bool fits = lines <= 2 && widest <= most;
+        bad += !fits;
+        std::string shown = all;
+        std::replace(shown.begin(), shown.end(), '\n', '|');
+        std::fprintf(stderr, "[texts] %s row %d, %d lines, %d of %d: %s\n", fits ? "fits" : "TOO LONG", row, lines, widest, most, shown.c_str());
+    };
+    for (int row = 0; row <= sounds_at_once; ++row)
+        for (int n = 0; n < 0x20; ++n) {
+            Settings &s = chosen();
+            s = before, s.original = n & 0x10, s.xbox = n & 8;
+            const int v = n & 7;
+            if (int *e = effect(s, row)) *e = v & 3;
+            for (int *k : {&s.level_view, &s.troop_view, &s.detail}) *k = std::clamp(v, 1, 5);
+            s.power = std::clamp(v, 1, 4), s.height = v & 3, s.objects = std::min(v, 5), s.filter = std::min(v, kFilters), s.squad = kSquads[v % 3], s.upscaling = v & 1;
+            s.fov = v ? std::min(kFov + (v - 1) * kFovStep, kFovMost) : kFovMost;
+            s.turn = s.center = s.center_attack = s.crowded = s.turn_lock = s.unique = s.vsync = s.frame_skip = s.vulkan = v & 1;
+            if (row == effects && v < 4) put_set(s, v);
+            if (row == soldiers) for (const int t : kTroops) s.troops = t, look(row);
+            if (row == detail_distance) s.troops = v == 0 ? 24 : 384;
+            look(row);
+        }
+    chosen() = before;
+    std::fprintf(stderr, "[texts] %d descriptions, %d too long\n", static_cast<int>(seen.size()), bad);
 }
 
 bool change(int row, int step) {
@@ -236,6 +284,7 @@ bool change(int row, int step) {
     case resolution: set_video_scale(static_cast<std::uint32_t>(std::clamp(scale() + step, 1, 4))); break;
     case texture_filter: s.filter = std::clamp(s.filter + step, 0, kFilters); break;
     case detail_distance: s.detail = std::clamp(s.detail + step, 1, 5); break;
+    case scenery_detail: s.objects = std::clamp(s.objects + step, 0, 5); break;
     case aspect: set_widescreen(!wide()); break;
     case field_of_view: s.fov = std::clamp(s.fov + step * kFovStep, kFov, kFovMost); break;
     case camera_height: s.height = std::clamp(s.height + step, 0, kHeights); break;
@@ -272,7 +321,7 @@ bool set_defaults(int row) {
         break;
     case 1: put_set(s, 0); break;
     default:
-        s.filter = first.filter, s.detail = first.detail, s.upscaling = first.upscaling, s.vsync = first.vsync, s.frame_skip = first.frame_skip, s.xbox = first.xbox;  // what draws stays: it may be the only one that works
+        s.filter = first.filter, s.detail = first.detail, s.objects = first.objects, s.upscaling = first.upscaling, s.vsync = first.vsync, s.frame_skip = first.frame_skip, s.xbox = first.xbox;  // what draws stays: it may be the only one that works
         set_video_scale(1), set_vsync(s.vsync), set_frame_skip(s.frame_skip), set_upscaling(s.upscaling);
         if (!settings_held()) set_widescreen(false);
     }
@@ -332,7 +381,7 @@ std::uint32_t grey(int row, std::uint32_t alpha) { return off(row) ? alpha * 3 /
 
 // A state saved by an older build brings that build's lettering along, which has other rows: the file's is put back
 void renew_lettering() {
-    constexpr std::uint32_t kVersion = 16;  // build_menu.py's
+    constexpr std::uint32_t kVersion = 17;  // build_menu.py's
     static bool tried = false;
     if (tried || (ld32(kMenu) != kMagic && ld32(kOldMenu) != kMagic) || ld32(kMenu + 4) == kVersion) return;  // (it lay elsewhere up to version 1.2)
     std::FILE *f = os::open(g_options.game_dir + "/menu.bin", "rb");
@@ -424,6 +473,7 @@ void on_or_off(Packet &p, std::uint64_t letters, int y, bool is_on, std::uint32_
 void said(Packet &p, int row, std::uint32_t alpha) {
     const int y = row >= squad_size || (row == original_game && !page()) ? 344 : 332;  // on the Settings page below its last row
     panel(p, {299, y, 314, 54}, alpha);
+    measure_descriptions([](const std::string &s) { return std::accumulate(s.begin(), s.end(), 0, [](int w, char ch) { return w + advance(ch); }); }, 298);
     text(p, description(row), 309, y + 6, 298, alpha);
 }
 
@@ -465,7 +515,7 @@ void draw_page() {
         for (int r = effects; r < fx_defaults; ++r)
             if (!fx_switch(r)) bar_of(r, fx_level(r), kLevels);
     } else if (which == 2) {
-        bar_of(resolution, scale(), 4), bar_of(texture_filter, s.filter + 1, kFilters + 1), bar_of(detail_distance, s.detail, 5);
+        bar_of(resolution, scale(), 4), bar_of(texture_filter, s.filter + 1, kFilters + 1), bar_of(detail_distance, s.detail, 5), bar_of(scenery_detail, s.objects + 1, 6);
     } else {
         bar_of(level_view, s.level_view, 5), bar_of(troop_view, s.troop_view, 5), bar_of(soldiers, troop_step() + 1, troop_steps());
         bar_of(field_of_view, fov_step() + 1, fov_steps()), bar_of(camera_height, s.height + 1, kHeights + 1), bar_of(cpu_power, s.power, 4);
@@ -802,6 +852,7 @@ void open_settings(const std::string &path) {
         else if (n == "texture_filter")
             for (s.filter = 0; s.filter < graphics::kFilters && static_cast<int>(graphics::filter_places(s.filter + 1)) <= value;) ++s.filter;
         else if (n == "detail_distance") s.detail = std::clamp(value, 1, 5);
+        else if (n == "scenery_detail") s.objects = std::clamp(value, 0, 5);
         else if (n == "turn_camera") s.turn = value != 0;
         else if (n == "center_camera") s.center = value != 0;
         else if (n == "attack_centering") s.center_attack = value != 0;

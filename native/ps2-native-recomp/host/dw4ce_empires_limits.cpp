@@ -94,6 +94,7 @@ bool wants_large() {
 // size cannot change.
 std::uint32_t tables_made(Cpu &) {
     far_models::forget();
+    objects::forget();
     playlog::battle_made();
     if (!ld32(kSlots) && !ld32(kRecordsAt)) {
         const bool large = wants_large();

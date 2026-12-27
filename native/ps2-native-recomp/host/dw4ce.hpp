@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -19,6 +20,7 @@ struct Settings {
     int level_view = 1;    // how far the level and the fog reach, 1 to 5 times the original distance
     int troop_view = 1;    // how far soldiers are drawn and squads are made, 1 to 5 times
     int detail = 1;        // up to where people far away keep all of their triangles, 1 to 4 times the distance dw4ce_models.cpp begins at, 5: everywhere
+    int objects = 0;       // objects of the land with a simpler model: 0 they change at once and where the original does, 1 there but softly, 2 to 4 times as far away, 5: never
     int troops = 24;       // soldiers drawn at once, 24 to 384
     int squad = 0;         // people in a squad, leader included; 0: the original 4 to 6
     int power = 1;         // how many times the console's speed the emulated processor may have, 1 to 4
@@ -98,6 +100,13 @@ std::uint32_t face_sent_of(ps2::Cpu &), face_asked(ps2::Cpu &), bar_wanted(ps2::
 std::uint32_t face_of(std::uint32_t record), face_of_player(std::uint32_t portrait), face_of_number(std::uint32_t number), face_block(std::uint32_t face);  // portraits of their own; 0: none
 }
 
+// Objects of the land far away: when they get their simpler model, and how (dw4ce_objects.cpp)
+namespace objects {
+void forget(), every_frame();
+std::uint32_t decided_xl(ps2::Cpu &), decided_empires(ps2::Cpu &), how_solid(ps2::Cpu &);
+void draw_second(const ps2::Cpu &, std::uint32_t view);
+}
+
 // More memory when the console's is full (dw4ce_memory.cpp)
 namespace reserve {
 std::uint32_t made(ps2::Cpu &), wanted(ps2::Cpu &), wanted_anywhere(ps2::Cpu &), given(ps2::Cpu &), freed(ps2::Cpu &), patch_full(ps2::Cpu &);
@@ -146,7 +155,7 @@ void every_frame();                        // at every vertical blank, on the em
 namespace graphics {
 enum Row { original_game, level_view, troop_view, soldiers, field_of_view, camera_height, turn_camera, center_camera, attack_centering, cpu_power, defaults,                   // the battle
            effects, fx_shadows, fx_shade, fx_light, fx_surfaces, fx_glow, fx_sunbeams, fx_lens, fx_colors, fx_edges, fx_defaults,                        // the effects
-           resolution, upscaling, texture_filter, detail_distance, aspect, vsync, frame_skip, renderer, buttons, screen_defaults,                           // the screen
+           resolution, upscaling, texture_filter, detail_distance, scenery_detail, aspect, vsync, frame_skip, renderer, buttons, screen_defaults,                           // the screen
            squad_size, mass_battles, turn_lock, unique_officers, sounds_at_once };
 constexpr int kPages = 3, kAllRows = squad_size, kMostRows = effects > resolution - effects ? effects : resolution - effects;  // of all pages, and of the longest one
 constexpr int page_of(int row) { return row >= resolution ? 2 : row >= effects ? 1 : 0; }
@@ -174,6 +183,7 @@ bool set_defaults(int row);       // those of the GRAPHICS page with this DEFAUL
 void set_battle_defaults();       // those of squad size and mass battles
 void set_sound_defaults();        // that of sounds at once
 std::string description(int row);
+void measure_descriptions(const std::function<int(const std::string &)> &width, int most);  // a test
 void save();  // to the settings file
 }
 

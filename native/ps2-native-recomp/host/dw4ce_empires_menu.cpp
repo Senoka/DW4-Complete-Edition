@@ -58,7 +58,7 @@ constexpr std::uint32_t kFirstSprite = 50, kSpriteRoom = 50;  // those of the bu
 constexpr std::uint32_t kPictures = 26, kLabels = 10, kWords = 14, kIcons = 15, kRowNames = 8, kChoices = 22, kChoicesLit = 23, kBar = 17, kBarLit = 18;
 
 // ---------------------------------------------------------------- ours: the file, then what has to stay with a saved state
-constexpr std::uint32_t kFile = 0x3E00000, kFileRoom = 0x20000, kMagic = 0x45344544, kVersion = 12;
+constexpr std::uint32_t kFile = 0x3E00000, kFileRoom = 0x20000, kMagic = 0x45344544, kVersion = 13;
 constexpr std::uint32_t kReady = kFile + kFileRoom, kPhase = kReady + 4, kStep = kReady + 8, kRow = kReady + 12, kTex0 = kReady + 16;
 constexpr std::uint32_t kGuests = kReady + 0x40, kGuestsPhase = kGuests + 4, kGuestsStep = kGuests + 8, kGuestsRow = kGuests + 12, kGuestsSay = kGuests + 16;  // our rows on another page: which page
 constexpr std::uint32_t kPageTexture = 0x3100;  // in video memory, between the background (its last page ends at 0x30CC) and the font (0x34C0): on the sheet of the weapons (weapon_sheet)
@@ -211,7 +211,7 @@ void show(const Cpu &c) {
         const auto bar_of = [&](int r, int at, int steps) { p.grey = off(r), bar(p, row_y(r), at, steps, 26); };  // the rows stand close
         const auto pair = [&](int r, int words, bool second) { p.grey = off(r), word(p, 244, row_y(r), true, 0, 24 * (kWordRow + words), !second), word(p, 328, row_y(r), true, 80, 24 * (kWordRow + words), second); };
         if (page == 2) {
-            bar_of(resolution, scale(), 4), bar_of(texture_filter, s.filter + 1, kFilters + 1), bar_of(detail_distance, s.detail, 5);
+            bar_of(resolution, scale(), 4), bar_of(texture_filter, s.filter + 1, kFilters + 1), bar_of(detail_distance, s.detail, 5), bar_of(scenery_detail, s.objects + 1, 6);
             pair(aspect, 1, wide()), pair(renderer, 2, s.vulkan), pair(upscaling, 3, s.upscaling != 0), pair(buttons, 4, s.xbox);
             p.grey = false, on_or_off(p, 244, row_y(vsync), s.vsync), on_or_off(p, 244, row_y(frame_skip), s.frame_skip);
         } else if (page == 1)
@@ -229,6 +229,7 @@ void show(const Cpu &c) {
     }
     for (std::uint32_t i = p.next; i < kSpriteRoom; ++i) st8(kSprites + (kFirstSprite + i) * kSpriteSize + 3, 0);
     say(c, kSaid, alpha ? description(static_cast<int>(row)) : std::string(), alpha);
+    measure_descriptions([&c](const std::string &s) { return text_width(c, s); }, std::min(kSaid.w, kSaidBelow.w) - 24);
     const std::string which = std::string(settings().xbox ? "LB RB  " : "L1 R1  ") + std::to_string(page + 1) + "/3";
     st8(kShortLine, alpha != 0), st8(kShortLine + 1, static_cast<std::uint8_t>(alpha)), st16(kShortLine + 2, 484), st16(kShortLine + 4, 70);
     for (std::uint32_t i = 0; i <= which.size(); ++i) st8(kShortLine + 6 + i, static_cast<std::uint8_t>(which[i]));

@@ -213,6 +213,7 @@ std::uint32_t new_turn(Cpu &) {
     ++g_turn;
     hidden::look();
     far_models::every_frame();
+    objects::every_frame();
     together::begin();
     return 0;
 }

@@ -165,7 +165,7 @@ void check_sizes() {
 }  // namespace
 
 // The main menu: whatever was remembered of a battle goes. Also when it was left with Select + Start in the middle of it, where no end of a battle is ever seen.
-void battle_is_over() { far_people::forget(), hidden::forget(), far_models::forget(), squads::forget(); }
+void battle_is_over() { far_people::forget(), hidden::forget(), far_models::forget(), objects::forget(), squads::forget(); }
 
 namespace {
 
@@ -732,6 +732,8 @@ constexpr Hook kHooks[] = {
     HOOK(0x1DD8E0, hidden::people_begin),
     HOOK(0x1DDA38, hidden::person_listed),
     HOOK(0x1DE9D4, far_models::model_drawn),
+    HOOK(0x18C938, objects::decided_xl),
+    HOOK(0x18A8F0, objects::how_solid),
     HOOK(0x16BAE8, member_made),
     HOOK(0x1CE8C4, model_wanted),
     HOOK(0x1BA174, pairs_cleared_s3),
@@ -975,7 +977,7 @@ void on_program(const std::string &name) {
     use_hooks(name.empty() ? g_boot_game : name == kEmpiresProgram ? Game::Empires : Game::Other);
     g_applied = {};
     g_speed = {};
-    far_people::forget(), hidden::forget(), far_models::forget(), squads::forget();
+    far_people::forget(), hidden::forget(), far_models::forget(), objects::forget(), squads::forget();
     if (g_running == Game::Empires) empires::starts();
     if (g_running != Game::Other) edited::starts(g_running == Game::Empires);
     playlog::program(g_running == Game::Empires ? "Empires" : g_running == Game::Xl ? "Xtreme Legends" : "another");
@@ -1027,7 +1029,7 @@ const Settings &settings() {
 void settings_from_environment() {
     const auto number = [](const char *name, int &value) { if (const char *v = std::getenv(name)) value = std::atoi(v); };
     Settings &s = chosen();
-    number("DW4_HEIGHT", s.height), number("DW4_LEVEL_VIEW", s.level_view), number("DW4_TROOP_VIEW", s.troop_view), number("DW4_DETAIL", s.detail), number("DW4_TROOPS", s.troops), number("DW4_SQUAD", s.squad), number("DW4_POWER", s.power), number("DW4_SOUNDS", s.sounds), number("DW4_FOV", s.fov);
+    number("DW4_HEIGHT", s.height), number("DW4_LEVEL_VIEW", s.level_view), number("DW4_TROOP_VIEW", s.troop_view), number("DW4_DETAIL", s.detail), number("DW4_SCENERY", s.objects), number("DW4_TROOPS", s.troops), number("DW4_SQUAD", s.squad), number("DW4_POWER", s.power), number("DW4_SOUNDS", s.sounds), number("DW4_FOV", s.fov);
     if (on("DW4_CROWDED")) s.crowded = true;
 }
 
@@ -1039,7 +1041,7 @@ void start_xl() { request_program("", 0, true); }
 
 void install(const std::string &program) {
     g_options.on_input = every_frame;
-    g_options.on_loaded = [] { check_sizes(), bring_kinds(), far_people::forget(), hidden::forget(), far_models::forget(), playlog::forget(), squads::forget(), edited::forget(); };
+    g_options.on_loaded = [] { check_sizes(), bring_kinds(), far_people::forget(), hidden::forget(), far_models::forget(), objects::forget(), playlog::forget(), squads::forget(), edited::forget(); };
     g_options.on_report = playlog::marked;
     g_options.on_program = on_program;
     playlog::start("");

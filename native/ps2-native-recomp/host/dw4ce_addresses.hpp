@@ -30,7 +30,13 @@ struct Addresses {
     std::uint32_t ahead_x, ahead_z;   // the way the first camera looks
     std::uint32_t view_far;           // how far one sees in each view, 36 bytes apart
     std::uint32_t packet;             // the drawing list being made, 0x20 bytes for each of two frames
-    std::uint32_t lights;             // for each view 0xA0 bytes, 4 floats each: the way the sun shines, its colour, the colour of the shade; then three more like these
+    std::uint32_t lights;             // 0xA0 bytes, 4 floats each: the way the sun shines, its colour, the colour of the shade; then three more like these. The second player's behind them
+    std::uint32_t stage_light;        // where the address of the stage's own light is written, the same 0xA0 bytes
+    std::uint32_t place_kind;         // for each view: the kind of place its camera looks at (weather, fire)
+    std::uint32_t place_rules;        // what the kinds do, 0x80 bytes each; bit 0x80: the light comes from the camera. 0: it is place_fire that does
+    std::uint32_t place_fire;
+    std::uint32_t simple_from;        // how far away objects of the land get their simpler model, 3,000 or 1,500 (dw4ce_objects.cpp)
+    std::uint32_t clear_objects, clear_objects_count, draw_clear_objects;  // the half transparent ones of a view: up to 32 addresses, how many, and (view): draws them
     // routines of the game
     std::uint32_t goal_of;            // (member): where he belongs in his squad's formation
     std::uint32_t ground_at;          // (x, high up, z): the ground below

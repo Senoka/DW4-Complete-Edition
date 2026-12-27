@@ -282,6 +282,7 @@ void tell(const std::pair<std::uint32_t, std::uint64_t> *writes, std::uint32_t c
 // The people of a view (a0) are about to be drawn; the level is
 std::uint32_t people_begin(Cpu &c) {
     const std::uint32_t view = c.r[4].w[0];
+    objects::draw_second(c, view);
     far_models::view_begins(view);
     g_drawing = 9;
     if (view > 5) return 0;  // 0 one player, 1 and 2 the halves of two, 4 events and duels

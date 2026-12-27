@@ -6,6 +6,7 @@
 
 #include "ps2/enhance.hpp"
 #include "ps2/memory.hpp"
+#include "ps2/system.hpp"
 #include "ps2/video.hpp"
 
 #include <bit>
@@ -29,6 +30,14 @@ bool from_environment(ps2::enhance::Settings &s) {
     return true;
 }
 
+// Is the view in a place where the game takes the camera's side for the light's?
+bool fire_around(std::uint32_t view) {
+    static const bool as_before = std::getenv("DW4_FIRE_TURNS") != nullptr;  // for tests: the shadows of 1.11
+    if (view > 4 || as_before) return false;
+    const std::uint32_t kind = ld32(here().place_kind + view * 4);
+    return here().place_rules ? kind < 24 && (ld8(here().place_rules + kind * 0x80) & 0x80) : kind == here().place_fire;
+}
+
 }
 
 void every_frame() {
@@ -43,7 +52,7 @@ void every_frame() {
     ps2::set_texture_filter(places ? static_cast<std::uint32_t>(std::atoi(places)) : graphics::filter_places(settings().filter));
     // Things farther away than the original shows them, or seen sharper, need finer depths: roofs flickered
     static const char *fine = std::getenv("DW4_FINE");  // for tests: 0, 1
-    ps2::set_fine_depth(fine ? *fine != '0' : settings().level_view > 1 || settings().troop_view > 1 || settings().filter > 0 || effects);
+    ps2::set_fine_depth(fine ? *fine != '0' : settings().level_view > 1 || settings().troop_view > 1 || settings().filter > 0 || settings().objects > 1 || effects);
 }
 
 bool on() { return ps2::enhance::get().any(); }
@@ -53,7 +62,14 @@ std::uint64_t view_number(std::uint32_t view) {
     std::memcpy(v.to, g_ram + here().view_matrix + view * 0x40, sizeof v.to);
     // the light the game has for this battle and gives its people
     float light[12];
-    std::memcpy(light, g_ram + here().lights + (view < 3 ? view * 0xA0 : 0), sizeof light);
+    std::memcpy(light, g_ram + here().lights + (view >= 2 ? 0xA0 : 0), sizeof light);
+    // Where there is fire all around, the game lets the light come from where the camera is and go up and down by chance. On people that flickers like fire, but shadows would turn with the camera:
+    // there it is the way of the stage's own light, whose colour the game had before and goes back to
+    if (const std::uint32_t own = ld32(here().stage_light); fire_around(view) && own >= 0x100000 && own < kRamSize - 0xA0) {
+        float way[3];
+        std::memcpy(way, g_ram + own, sizeof way);
+        if (const float l = std::sqrt(way[0] * way[0] + way[1] * way[1] + way[2] * way[2]); std::isfinite(l) && l > 1e-3f && l < 1e6f) std::memcpy(light, way, sizeof way);
+    }
     const float length = std::sqrt(light[0] * light[0] + light[1] * light[1] + light[2] * light[2]);
     bool fine = std::isfinite(length) && length > 1e-3f;
     for (int i = 4; i < 11; ++i) fine = fine && (i == 7 || (light[i] >= 0 && light[i] < 8));

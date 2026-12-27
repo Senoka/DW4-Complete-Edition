@@ -97,6 +97,7 @@ native/ps2-native-recomp/host/dw4ce_memory.cpp
 native/ps2-native-recomp/host/dw4ce_menu.cpp
 native/ps2-native-recomp/host/dw4ce_models.cpp
 native/ps2-native-recomp/host/dw4ce_near.cpp
+native/ps2-native-recomp/host/dw4ce_objects.cpp
 native/ps2-native-recomp/host/dw4ce_officer_list.cpp
 native/ps2-native-recomp/host/dw4ce_officer_moves.cpp
 native/ps2-native-recomp/host/dw4ce_officer_names.cpp

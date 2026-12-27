@@ -260,7 +260,7 @@
     },
     {
       "id": "detail_distance",
-      "label": "Detail Distance",
+      "label": "Soldier Detail",
       "group": "Picture",
       "help": "How far soldiers keep full detail. Matters with more soldiers or a larger troop distance than in the original.",
       "choices": [
@@ -271,6 +271,22 @@
         {"label": "Everywhere", "set": {"detail_distance": "5"}}
       ],
       "defaults": {"detail_distance": "1"},
+      "when": {"original_game": "0"}
+    },
+    {
+      "id": "scenery_detail",
+      "label": "Scenery Detail",
+      "group": "Picture",
+      "help": "Houses, fences and trees have a simpler model for far away. Soft change: they fade from one to the other. A larger distance keeps the full one longer.",
+      "choices": [
+        {"label": "Original", "set": {"scenery_detail": "0"}},
+        {"label": "Soft change", "set": {"scenery_detail": "1"}},
+        {"label": "2x", "set": {"scenery_detail": "2"}},
+        {"label": "3x", "set": {"scenery_detail": "3"}},
+        {"label": "4x", "set": {"scenery_detail": "4"}},
+        {"label": "Everywhere", "set": {"scenery_detail": "5"}}
+      ],
+      "defaults": {"scenery_detail": "0"},
       "when": {"original_game": "0"}
     },
     {

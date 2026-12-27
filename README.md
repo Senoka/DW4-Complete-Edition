@@ -44,7 +44,7 @@ At first the game plays as it did on the PlayStation 2. The rest is up to you, i
 
 - **One game:** all modes of the three games from one main menu, with one memory card. It starts right in the menu. No disc swapping, no "load original".
 - **Bigger battles:** up to 384 soldiers on screen, squads of up to 20, and whole armies that join the fight at once.
-- **Picture:** true 16:9, a field of view up to 90 degrees, a higher camera, more view distance, a detail distance for soldiers, sharper resolution, a texture filter, anti-aliasing, FSR upscaling, vsync on or off, frame skip for slow PCs.
+- **Picture:** true 16:9, a field of view up to 90 degrees, a higher camera, more view distance, more detail for soldiers and scenery far away, sharper resolution, a texture filter, anti-aliasing, FSR upscaling, vsync on or off, frame skip for slow PCs.
 - **Enhanced graphics:** shadows, ambient occlusion, lighting, surfaces, glow, sunbeams, depth of field, colors and anti-aliasing, together or one by one.
 - **ReShade:** effects that need depth (ambient occlusion, depth of field, outlines) find a depth buffer in battles, with ReShade's own settings for it.
   To keep the life bars, the map and the messages in front of the effects: copy `DW4CE_HUD.fx` from the folder `reshade` of the download into ReShade's `reshade-shaders\Shaders`,
