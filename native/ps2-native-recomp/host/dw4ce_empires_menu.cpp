@@ -58,7 +58,7 @@ constexpr std::uint32_t kFirstSprite = 50, kSpriteRoom = 50;  // those of the bu
 constexpr std::uint32_t kPictures = 26, kLabels = 10, kWords = 14, kIcons = 15, kRowNames = 8, kChoices = 22, kChoicesLit = 23, kBar = 17, kBarLit = 18;
 
 // ---------------------------------------------------------------- ours: the file, then what has to stay with a saved state
-constexpr std::uint32_t kFile = 0x3E00000, kFileRoom = 0x20000, kMagic = 0x45344544, kVersion = 13;
+constexpr std::uint32_t kFile = 0x3E00000, kFileRoom = 0x20000, kMagic = 0x45344544, kVersion = 14;
 constexpr std::uint32_t kReady = kFile + kFileRoom, kPhase = kReady + 4, kStep = kReady + 8, kRow = kReady + 12, kTex0 = kReady + 16;
 constexpr std::uint32_t kGuests = kReady + 0x40, kGuestsPhase = kGuests + 4, kGuestsStep = kGuests + 8, kGuestsRow = kGuests + 12, kGuestsSay = kGuests + 16;  // our rows on another page: which page
 constexpr std::uint32_t kPageTexture = 0x3100;  // in video memory, between the background (its last page ends at 0x30CC) and the font (0x34C0): on the sheet of the weapons (weapon_sheet)
@@ -107,15 +107,15 @@ struct Box {
 };
 constexpr int kNames = 50, kNameW = 160, kValues = 222, kValueW = 368, kBoxH = 20, kTop = 107, kLast = 335;
 constexpr Box kFrame{53, 115, 534, 266}, kSaid{kValues, 335, kValueW, 50}, kSaidBelow{232, 341, 358, 50};
-constexpr int kNamesOfPages = graphics::kAllRows - graphics::kPages;  // the names of the GRAPHICS pages in the page's picture (PAGE in build_menu_emp.py); then SQUAD SIZE, MASS BATTLES, UNIQUE OFFICERS, SOUNDS AT ONCE
-constexpr int kWordRow = kNamesOfPages + 4;    // the row of that picture with LARGE and HUGE; the names of all rows are above it, and four more pairs of words below
+constexpr int kNamesOfPages = graphics::kAllRows - graphics::kPages;  // the names of the GRAPHICS pages in the page's picture (PAGE in build_menu_emp.py); then SQUAD SIZE, MASS BATTLES, UNIQUE OFFICERS, HORSE WHISTLE, SOUNDS AT ONCE
+constexpr int kWordRow = kNamesOfPages + 5;    // the row of that picture with LARGE and HUGE; the names of all rows are above it, and five more pairs of words below
 constexpr int row_y(int row) {  // the last one stands apart
     const int page = graphics::page_of(row), at = row - graphics::first_of(page);
     return graphics::resets(row) ? kLast : kTop - 3 + at * 23;
 }
 constexpr int name_row(int row) {  // where its name is in the page's picture: as the rows follow one another, without the DEFAULTs
     if (row < graphics::kAllRows) return row - graphics::page_of(row);
-    return kNamesOfPages + (row == graphics::sounds_at_once ? 3 : row == graphics::unique_officers ? 2 : row - graphics::squad_size);
+    return kNamesOfPages + (row >= graphics::unique_officers ? row - graphics::unique_officers + 2 : row - graphics::squad_size);  // TURN LOCK is Xtreme Legends' alone
 }
 
 void put(std::uint32_t at, Box b) { st16(at, static_cast<std::uint16_t>(b.x)), st16(at + 2, static_cast<std::uint16_t>(b.y)), st16(at + 4, static_cast<std::uint16_t>(b.w)), st16(at + 6, static_cast<std::uint16_t>(b.h)); }
@@ -225,7 +225,6 @@ void show(const Cpu &c) {
         bar_of(level_view, s.level_view, 5), bar_of(troop_view, s.troop_view, 5), bar_of(soldiers, troop_step() + 1, troop_steps());
         bar_of(field_of_view, fov_step() + 1, fov_steps()), bar_of(camera_height, s.height + 1, kHeights + 1), bar_of(cpu_power, s.power, 4);
         on_or_off(p, 244, row_y(turn_camera), s.turn), on_or_off(p, 244, row_y(center_camera), s.center), on_or_off(p, 244, row_y(attack_centering), s.center_attack);
-        p.grey = false, on_or_off(p, 244, row_y(original_game), chosen().original);
     }
     for (std::uint32_t i = p.next; i < kSpriteRoom; ++i) st8(kSprites + (kFirstSprite + i) * kSpriteSize + 3, 0);
     say(c, kSaid, alpha ? description(static_cast<int>(row)) : std::string(), alpha);
@@ -295,7 +294,7 @@ struct Guests {
     bool says;
 };
 constexpr Guests kGuestRows[] = {
-    {0, 0x6AE064, 1, 2, {graphics::original_game, graphics::squad_size, graphics::mass_battles, graphics::unique_officers}, {210, 242, 274, 306}, 4, {60, 0, 160, 28}, {232, 0, 358, 28}, 5, 5, 0, true},
+    {0, 0x6AE064, 1, 2, {graphics::squad_size, graphics::mass_battles, graphics::unique_officers, graphics::horse_whistle}, {210, 242, 274, 306}, 4, {60, 0, 160, 28}, {232, 0, 358, 28}, 5, 5, 0, true},
     {2, 0x6AE07C, 2, 4, {graphics::sounds_at_once}, {233}, 1, {50, 0, 160, 28}, {222, 0, 368, 28}, 0, 0, 9, false},
 };
 constexpr int kTestTextY = 0xFD;  // the line of the sound test
@@ -341,12 +340,12 @@ void show_guests(const Cpu &c, const Guests &g) {
             p.grey = off(r);
             name(p, g.name.x, y, r);
             if (r == squad_size) word(p, 232, y, false, 0, 96, squad_step() == 0), word(p, 316, y, true, 0, 24 * kWordRow, squad_step() == 1), word(p, 400, y, true, 80, 24 * kWordRow, squad_step() == 2);
-            else if (r == original_game) on_or_off(p, 232, y, chosen().original);
             else if (r == mass_battles) on_or_off(p, 232, y, s.crowded);
             else if (r == unique_officers) on_or_off(p, 232, y, s.unique);
+            else if (r == horse_whistle) word(p, 232, y, true, 0, 24 * (kWordRow + 5), s.whistle == 1), word(p, 316, y, true, 80, 24 * (kWordRow + 5), s.whistle == 2), word(p, 400, y, false, 0, 72, !s.whistle);
             else bar(p, y, s.sounds, kMostSounds);
         }
-    for (std::uint32_t i = p.next; i < 13; ++i) st8(kSprites + (kFirstSprite + i) * kSpriteSize + 3, 0);  // no more than ours: the last of the others are the SOUND page's
+    for (std::uint32_t i = p.next; i < 14; ++i) st8(kSprites + (kFirstSprite + i) * kSpriteSize + 3, 0);  // no more than ours: the last of the others are the SOUND page's
 
     if (g.says) {
         const float grown = std::min(share(say_step, 0, 6), boxes);
