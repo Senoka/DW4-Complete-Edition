@@ -15,15 +15,15 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from build_menu import Picture, cross, from_art, k_of, linkdata_start, narrower, save, y_of
 
-MAGIC, VERSION = 0x45344544, 13  # "DE4E"
+MAGIC, VERSION = 0x45344544, 14  # "DE4E"
 ARCHIVE, SECTOR = 38, 2048
 LABELS, WORDS, ICONS, ROWS, CHOICES = 10, 14, 15, 8, 22  # pictures of the archive: the list, the words behind it, its icons, the rows of the pages, their choices
 ROW_W, ROW_H, CELL_W = 160, 24, 80
-PAGE = ['ORIGINAL GAME', 'VIEW DISTANCE', 'TROOP DISTANCE', 'SOLDIERS', 'FIELD OF VIEW', 'CAMERA HEIGHT', 'TURN CAMERA', 'CENTER CAMERA', 'ATTACK CAMERA', 'CPU POWER',  # in the order of the rows (host/dw4ce.hpp)
+PAGE = ['VIEW DISTANCE', 'TROOP DISTANCE', 'SOLDIERS', 'FIELD OF VIEW', 'CAMERA HEIGHT', 'TURN CAMERA', 'CENTER CAMERA', 'ATTACK CAMERA', 'CPU POWER',  # in the order of the rows (host/dw4ce.hpp)
         'EFFECTS', 'SHADOWS', 'AMBIENT OCCLUSION', 'LIGHTING', 'SURFACES', 'GLOW', 'SUNBEAMS', 'DEPTH OF FIELD', 'COLORS', 'ANTI-ALIASING',
         'RESOLUTION', 'UPSCALING', 'TEXTURE FILTER', 'SOLDIER DETAIL', 'SCENERY DETAIL', 'ASPECT RATIO', 'VSYNC', 'FRAME SKIP', 'RENDERER', 'BUTTONS',
-        'SQUAD SIZE', 'MASS BATTLES', 'UNIQUE OFFICERS', 'SOUNDS AT ONCE']  # these for GAME SETTINGS and SOUND, the others for GRAPHICS
-CELLS = [['LARGE', 'HUGE'], ['4:3', '16:9'], ['DIRECTX', 'VULKAN'], ['OFF', 'FSR'], ['PS2', 'XBOX']]  # NORMAL, ON, OFF and RESET TO DEFAULT are in the game's pictures
+        'SQUAD SIZE', 'MASS BATTLES', 'UNIQUE OFFICERS', 'HORSE WHISTLE', 'SOUNDS AT ONCE']  # these for GAME SETTINGS and SOUND, the others for GRAPHICS
+CELLS = [['LARGE', 'HUGE'], ['4:3', '16:9'], ['DIRECTX', 'VULKAN'], ['OFF', 'FSR'], ['PS2', 'XBOX'], ['L3', 'D-PAD']]  # NORMAL, ON, OFF and RESET TO DEFAULT are in the game's pictures
 
 
 def pictures(iso_path, idx_path):
