@@ -303,6 +303,37 @@ std::uint32_t people_begin(Cpu &c) {
     if (count) tell(writes, count);
     return 0;
 }
+// For tests, DW4_VIEW_LOG=1: how many of those put on the list lie wholly beside the picture or behind the camera, with three widths of what a person may cover
+void tell_view(std::uint32_t view, std::uint32_t kind, const Vec &p) {
+    static std::uint64_t frame = 0;
+    static unsigned all = 0, out[3] = {};
+    static bool said = false;
+    if (frame != frame_count()) {
+        if (static const int step = std::getenv("DW4_VIEW_STEP") ? std::atoi(std::getenv("DW4_VIEW_STEP")) : 20; all && frame % step == 0) std::fprintf(stderr, "[view] frame %llu: listed %u, beside the picture %u / %u / %u\n", static_cast<unsigned long long>(frame), all, out[0], out[1], out[2]);
+        frame = frame_count(), all = out[0] = out[1] = out[2] = 0;
+    }
+    float clip[4][4], screen[4][4];
+    std::memcpy(clip, g_ram + here().matrices + 4 * 0x180 + view * 64, 64), std::memcpy(screen, g_ram + here().matrices + view * 64, 64);
+    if (!said) {
+        said = true;
+        for (int i = 0; i < 4; ++i) std::fprintf(stderr, "[view] to screen %.3f %.3f %.3f %.3f\n", screen[i][0], screen[i][1], screen[i][2], screen[i][3]);
+    }
+    ++all;
+    const float wides[3] = {110, 300, 700};
+    for (int k = 0; k < 3; ++k) {
+        const float wide = wides[k] + (kind == 1 ? 90.0f : 0.0f), high = kind == 1 ? 300.0f : 260.0f;
+        unsigned beside = 31;
+        for (int i = 0; i < 8 && beside; ++i) {
+            const Vec v{p.x + (i & 1 ? wide : -wide), p.y + (i & 2 ? high + (k ? wides[k] - 110 : 0) : -60.0f - (k ? wides[k] - 110 : 0)), p.z + (i & 4 ? wide : -wide)};
+            const auto row = [&](int n) { return v.x * clip[0][n] + v.y * clip[1][n] + v.z * clip[2][n] + clip[3][n]; };
+            static const float part = static_cast<float>(std::atof(std::getenv("DW4_VIEW_LOG")));  // 1 the picture, 0.5 only its middle
+            const float x = row(0) / part, y = row(1) / part, w = row(3);
+            beside &= (x < -w ? 1u : 0u) | (x > w ? 2u : 0u) | (y < -w ? 4u : 0u) | (y > w ? 8u : 0u) | (w < 0 ? 16u : 0u);
+        }
+        out[k] += beside != 0;
+    }
+}
+
 // A model (s4, in Empires s3) is about to be put on the list of those to draw
 std::uint32_t person_listed(Cpu &c) {
     if (g_drawing > 2) return 0;
@@ -310,6 +341,7 @@ std::uint32_t person_listed(Cpu &c) {
     if (kind > 1) return 0;
     const std::uint32_t man = ld32(here().characters) + static_cast<std::uint32_t>(static_cast<std::int16_t>(ld16(place + 0x398))) * here().character_size;
     const std::uint32_t i = ld8_wide(man + 0x196);
+    if (static const bool tell = std::getenv("DW4_VIEW_LOG") != nullptr; tell) tell_view(g_drawing, kind, {ldf(man), ldf(man + 4), ldf(man + 8)});
     if (i >= kMost || g_views[g_drawing].frames[i] < kPatience) {
         if (static const bool tell = std::getenv("DW4_FOG") != nullptr; tell) {  // for tests: how far from the player those drawn are, in steps of 1,000
             static std::array<unsigned, 32> far{};  // 1,000 each

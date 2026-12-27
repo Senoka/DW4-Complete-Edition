@@ -1015,3 +1015,13 @@ if(PS2_GENERATED)
         target_link_libraries(ps2keymapwidescreentest PRIVATE ps2runtime SDL2::SDL2)
     endif()
 endif()
+
+# A new profile (native/pgo.sh) means the engine is compiled again: the build tool does not look into the options by itself. At the end, when all its files are known.
+if(TARGET ps2runtime AND PS2_PROFILE_USE AND EXISTS "${PS2_PROFILE_USE}")
+    get_target_property(PS2_PROFILED ps2runtime SOURCES)
+    foreach(file IN LISTS PS2_PROFILED)
+        if(file MATCHES "\\.(c|cpp|cc)$")
+            set_property(SOURCE "${file}" APPEND PROPERTY OBJECT_DEPENDS "${PS2_PROFILE_USE}")
+        endif()
+    endforeach()
+endif()

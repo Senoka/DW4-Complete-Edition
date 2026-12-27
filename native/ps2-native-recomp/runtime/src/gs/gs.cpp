@@ -1053,6 +1053,9 @@ void write(std::uint32_t reg, std::uint64_t value) {
     if (reg >= 0x50 && reg <= 0x53 && !queue::active()) note_transfer(reg, value);
     switch (reg) {
     case 0x00:
+#ifdef PS2_GPU
+        if (gpu::g_tell_packets) [[unlikely]] gpu::packet_over(g_corners, g_primitives);
+#endif
         s.prim = value;
         s.count = 0;
         g_corners = 0;

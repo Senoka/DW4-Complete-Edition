@@ -49,6 +49,9 @@
 #include "hwcache.hpp"
 #include "hwstat.hpp"
 #include "mip_span.hpp"
+#if defined(__SSE4_1__)
+#include <smmintrin.h>
+#endif
 
 extern const char kGsShader[];
 extern const char kCardShader[], kCardStoreShader[], kCardUnpackShader[];
@@ -144,6 +147,7 @@ bool g_scale_edges = true;  // PS2_SCALE_EDGES=0: upscaled 2D pieces drawn as tr
 std::uint32_t field_base(std::uint32_t field) { return g_copy_words + (field & 1u) * g_field_words; }
 
 bool g_timestamps = false;
+bool g_early_depth = false;  // the drawing programs may promise that a pixel lies no nearer than its corners say (card.inl)
 std::uint32_t g_vendor_id = 0;  // PCI vendor id of the chosen adapter (0x8086 Intel), 0 when unknown
 WGPUQuerySet g_queries = nullptr;
 WGPUBuffer g_query_resolve = nullptr, g_query_read = nullptr;
@@ -631,8 +635,23 @@ int mode() {
 bool enabled() { return mode() != 0; }
 }  // namespace post
 
+// What card_batch() has to know of every shape, noted while draw() has it at hand: its set-up (upper half), the alpha of its thinnest corner (bits 8 to 15) and what it is. A record has 112 bytes, and
+// going through all of them again to ask for one bit each was a third of that function's time in a crowd: nearly every one had to come from memory.
+enum : std::uint32_t { kBriefExact = 1, kBriefOdd = 2, kBriefLevel = 4, kBriefTiny = 8, kBriefBeside = 16 };
+std::uint32_t g_card_tiny = 3;  // console pixels: below it a triangle is drawn twice without asking (card_batch, which sets it for every picture)
+inline std::uint64_t brief_of(const std::uint32_t *rec) {
+    const std::uint32_t across = (rec[3] & 0xFFFFu) - (rec[2] & 0xFFFFu), down = (rec[3] >> 16) - (rec[2] >> 16);  // the console's pixels less one
+    std::uint32_t is = rec[1] & (kKindMask | kUpscaledSource) ? kBriefExact : 0u;
+    if ((rec[1] & kKindMask) > 1u) is |= kBriefOdd;                      // a line, a point
+    if (!((rec[25] | rec[26]) << 1)) is |= kBriefLevel;                  // all at one depth
+    if ((across | down) >> 31) is |= kBriefBeside;                       // nothing of it in the picture
+    else if (across < g_card_tiny && down < g_card_tiny) is |= kBriefTiny;
+    return (static_cast<std::uint64_t>(rec[0]) << 32) | (std::min({rec[12], rec[13], rec[14]}) >> 24 << 8) | is;
+}
+
 struct Batch {
     Shapes &prims = g_shapes;
+    std::vector<std::uint64_t> briefs;  // one for each shape (brief_of)
     std::vector<std::uint32_t> setups;
     std::vector<std::uint32_t> mips;  // kMipWords per setup, the same index as `setups` (make_mip)
     bool any_mip = false;             // a setup of the batch has mipmap words that are not zero: the table goes to the chip
@@ -3508,6 +3527,7 @@ void reset_batch() {
     Batch &b = g_batch;
     exact_reset();
     b.prims.clear();
+    b.briefs.clear();
     b.setups.clear();
     b.mips.clear();
     b.any_mip = false;
@@ -4517,7 +4537,7 @@ void ensure_capacity() {
     if (data_bytes > g_data_size) {
         if (g_data) wgpuBufferRelease(g_data);
         g_data_size = std::max<std::uint64_t>(g_data_size * 2, (data_bytes + (4u << 20) - 1) & ~((4ull << 20) - 1));
-        g_data = make_buffer(g_data_size, WGPUBufferUsage_Storage | WGPUBufferUsage_CopyDst);
+        g_data = make_buffer(g_data_size, WGPUBufferUsage_Storage | WGPUBufferUsage_Index | WGPUBufferUsage_CopyDst);
         changed = true;
     }
     const std::uint64_t param_bytes = std::max<std::uint64_t>(g_param_records.size(), 1) * kParamStride;
@@ -4821,7 +4841,7 @@ void profile_submit(WGPUTextureView present_view, const std::vector<enhance::Job
         wgpuComputePassEncoderEnd(pass);
         wgpuComputePassEncoderRelease(pass);
     }
-    card_copy(enc);
+    card_copy(enc), card_holes_copy(enc);
     std::uint32_t steps = 0;
     const WGPUBuffer steps_read = enhance::times_end(steps);
     const std::uint32_t timed = n + (present_view && n < kMax ? 1u : 0u);
@@ -5002,7 +5022,7 @@ void submit(WGPUTextureView present_view, int line) {
         return;
     }
     post::drain();  // the last hand-over is submitted (and its picture presented) before anything of this one reaches the queue
-    probes_collect();
+    probes_collect(), card_holes_collect();
     finish_tiles(true);  // the helper's lists go into the arena before it is measured, copied or uploaded
     std::vector<enhance::Job> jobs = g_jobs;
     for (std::size_t i = 0; i < jobs.size(); ++i) {
@@ -5155,7 +5175,7 @@ void submit(WGPUTextureView present_view, int line) {
         wgpuComputePassEncoderEnd(pass);
         wgpuComputePassEncoderRelease(pass);
     }
-    card_copy(enc);
+    card_copy(enc), card_holes_copy(enc);
     if (!part) probes_copy(enc);  // (what the scene asked for has not been worked out yet)
     if (present_view) {
         wt::Scope s(wt::kRenderPass);
@@ -5213,7 +5233,7 @@ void submit(WGPUTextureView present_view, int line) {
         wgpuCommandEncoderRelease(enc);
     }
     if (wt::g_on) --wt::g_calls[wt::kSubmit];
-    probes_collect();
+    probes_collect(), card_holes_collect();
     if (g_live) hw::live_submitted();
     // Without a window nothing holds the processor back: a card that is slower would get more and more work, and memory fill up with it (tests)
     if (static std::uint32_t ahead = 0; !g_surface && ++ahead % 8 == 0) wgpuDevicePoll(g_device, true, nullptr);
@@ -5593,7 +5613,7 @@ void bench_run() {
     for (const BenchSubmit &sub : g_bench.subs) {
         BenchBuffers b;
         b.params = make_buffer(std::max<std::uint64_t>(sub.params.size() * 4, kParamStride), WGPUBufferUsage_Uniform | WGPUBufferUsage_CopyDst);
-        b.data = make_buffer(std::max<std::uint64_t>(sub.arena.size() * 4, 16), WGPUBufferUsage_Storage | WGPUBufferUsage_CopyDst);
+        b.data = make_buffer(std::max<std::uint64_t>(sub.arena.size() * 4, 16), WGPUBufferUsage_Storage | WGPUBufferUsage_Index | WGPUBufferUsage_CopyDst);
         if (!sub.params.empty()) wgpuQueueWriteBuffer(g_queue, b.params, 0, sub.params.data(), sub.params.size() * 4);
         if (!sub.arena.empty()) wgpuQueueWriteBuffer(g_queue, b.data, 0, sub.arena.data(), sub.arena.size() * 4);
         b.group = make_group(b.params, b.data);
@@ -6253,10 +6273,14 @@ static bool open_backend([[maybe_unused]] std::uint32_t backends, const char *na
     limits.maxBufferSize = supported.maxBufferSize;
     WGPUDeviceDescriptor dd = WGPU_DEVICE_DESCRIPTOR_INIT;
     dd.requiredLimits = &limits;
-    WGPUFeatureName features[3];
+    WGPUFeatureName features[4];
     g_timestamps = wgpuAdapterHasFeature(adapter, WGPUFeatureName_TimestampQuery);
     if (g_timestamps) features[dd.requiredFeatureCount++] = WGPUFeatureName_TimestampQuery;
     if (wgpuAdapterHasFeature(adapter, WGPUFeatureName_DualSourceBlending)) features[dd.requiredFeatureCount++] = WGPUFeatureName_DualSourceBlending;  // stored alpha in one draw; asked for only when the card path is on and the adapter offers it
+    // Vulkan has words for "no nearer than the corners say" (card.inl, card_source); for Direct3D 12 shader_cache.cpp puts them in
+    g_early_depth = !selected_dx12 && wgpuAdapterHasFeature(adapter, static_cast<WGPUFeatureName>(WGPUNativeFeature_ShaderEarlyDepthTest)) && os::env("PS2_CARD_EARLY") != "0";
+    if (!selected_dx12) std::fprintf(stderr, "[gpu] hidden pixels left out early: %s\n", g_early_depth ? "yes" : "no");
+    if (g_early_depth) features[dd.requiredFeatureCount++] = static_cast<WGPUFeatureName>(WGPUNativeFeature_ShaderEarlyDepthTest);
     dd.requiredFeatures = features;
     dd.uncapturedErrorCallbackInfo.callback = on_error;
     bool device_done = false;
@@ -6615,6 +6639,28 @@ static bool compile_pipelines() {
     return true;
 }
 
+// PS2_PACKETS=<file>, a test: one line a picture with, for every stage of a scene (nothing, land, people, lit, done), the corners of the strips the game sent; of those that had no shape to draw at all
+// (the vector unit found every one of them turned away or behind the camera); of those with shapes that all lay beside the picture; and the strips. The stages are known with an enhanced effect on only
+const bool g_tell_packets = !os::env("PS2_PACKETS").empty();
+std::uint64_t g_packet_beside = 0;
+void packet_over(std::uint32_t corners, std::uint64_t shapes) {
+    static std::FILE *out = os::open(os::env("PS2_PACKETS").c_str(), "w");
+    static std::uint64_t frame = 0, sum[5][4] = {}, before = 0, beside = 0;
+    if (frame_count() != frame) {
+        std::fprintf(out, "%llu", static_cast<unsigned long long>(frame));
+        for (auto &stage : sum)
+            for (std::uint64_t &n : stage) std::fprintf(out, " %llu", static_cast<unsigned long long>(n)), n = 0;
+        std::fputc('\n', out), std::fflush(out), frame = frame_count();
+    }
+    const std::uint64_t drawn = shapes - before, out_of_it = g_packet_beside - beside;
+    before = shapes, beside = g_packet_beside;
+    if (!corners) return;
+    std::uint64_t *s = sum[g_scene.stage];
+    s[0] += corners, ++s[3];
+    if (!drawn) s[1] += corners;
+    else if (out_of_it == drawn) s[2] += corners;
+}
+
 void draw(const State &st, const Vertex *v, int count) {
     if (g_image.active && !g_image.pending.empty()) flush_image();
     std::uint64_t attr = st.prim;
@@ -6681,12 +6727,16 @@ void draw(const State &st, const Vertex *v, int count) {
         if (count < 3) return;
         // the corners, the edge rule and the box as vectors (setup.hpp; tests/draw_setup.cpp checks it against the scalar arithmetic)
         int box[4];
-        if (!prim_setup::triangle(rec, box, v, ofx, ofy, samples, setup[10], setup[11], fst, iip, prim_setup::first_bias(g_scale))) return;
+        if (!prim_setup::triangle(rec, box, v, ofx, ofy, samples, setup[10], setup[11], fst, iip, prim_setup::first_bias(g_scale))) {
+            ++g_corner_tell[8], ++g_packet_beside;
+            return;
+        }
         minx = box[0];
         miny = box[1];
         maxx = box[2];
         maxy = box[3];
         if (minx > maxx || miny > maxy) {
+            ++g_corner_tell[7], ++g_packet_beside;
             if (!g_enhancing || (g_scene.stage != Scene::kLand && g_scene.stage != Scene::kPeople)) return;
             // beside the picture: it may throw a shadow into it. It goes along with an empty box, so no sample is drawn from it
             prim_setup::triangle_scalar(rec, box, v, ofx, ofy, samples, setup[10], setup[11], fst, iip);
@@ -7051,6 +7101,7 @@ void draw(const State &st, const Vertex *v, int count) {
     if (beside) rec[2] = 0x7FFF7FFFu, rec[3] = 0;
     const bool fresh_batch = b.prims.empty();
     b.prims.append(rec, kPrimWords);
+    b.briefs.push_back(brief_of(rec));
     const std::uint32_t shapes = ++b.shape_count;
     // Stream big painter batches in kStreamStep chunks so their lists are mostly built at flush. A card batch only needs lists if it falls back there.
     static_assert((tiles::kStreamStep & (tiles::kStreamStep - 1)) == 0);

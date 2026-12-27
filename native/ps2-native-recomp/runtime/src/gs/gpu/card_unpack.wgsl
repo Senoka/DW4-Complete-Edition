@@ -30,3 +30,21 @@ fn card_unpack(@builtin(global_invocation_id) gid: vec3<u32>) {
     let c = fetch_at(s, gid.x & ((1u << s.tw) - 1u), row_, 0u);
     card_into[place] = c;
 }
+
+// Where it has holes: the lowest alpha in each of 32 x 32 pieces of it, four to a word (prm 12: where they go). The processor reads them (CardHoles in card.inl)
+@compute @workgroup_size(8, 8)
+fn card_holes(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let side = prm(9u) / 32u;
+    var word = 0u;
+    for (var k = 0u; k < 4u; k = k + 1u) {
+        var low = 255u;
+        for (var y = 0u; y < side; y = y + 1u) {
+            let from_ = prm(3u) + (gid.y * side + y) * prm(4u) + (gid.x * 4u + k) * side;
+            for (var x = 0u; x < side; x = x + 1u) {
+                low = min(low, card_into[from_ + x] >> 24u);
+            }
+        }
+        word = word | (low << (8u * k));
+    }
+    card_into[prm(12u) + gid.y * 8u + gid.x] = word;
+}

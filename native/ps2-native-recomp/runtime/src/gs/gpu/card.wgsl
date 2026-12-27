@@ -99,7 +99,7 @@ struct QuickCorner {
     @location(0) @interpolate(linear) color: vec4<f32>,
     @location(1) @interpolate(linear) tex: vec4<f32>,
     @location(2) @interpolate(linear) z: f32,
-    @location(3) @interpolate(flat) a: vec4<u32>,  // flags and alpha reference and fix, modes, fog colour, texture
+    @location(3) @interpolate(flat) a: vec4<u32>,  // flags and alpha reference and fix, modes, fog colour, texture (the top bit: nothing of the shape can fail the alpha test)
     @location(4) @interpolate(flat) b: vec4<u32>,  // clamping across and down, scissor across and down
     @location(5) @interpolate(flat) mip: u32,      // how a level is chosen (make_mip in gpu.cpp), 0: there is only one
     @location(7) @interpolate(flat) p: u32,
@@ -126,7 +126,7 @@ fn vs_quick(@builtin(vertex_index) i: u32) -> QuickCorner {
     out.color = vertex_attr(p, c);
     out.tex = vertex_tex(p, c);
     out.z = z;
-    out.a = vec4<u32>((data[s] & 0xFFFFu) | (data[s + 8u] << 16u) | (data[s + 9u] << 24u), data[s + 7u], data[s + 21u], data[prm(26u) + data[p]]);
+    out.a = vec4<u32>((data[s] & 0xFFFFu) | (data[s + 8u] << 16u) | (data[s + 9u] << 24u), data[s + 7u], data[s + 21u], data[prm(26u) + data[p]] | ((data[p + 27u] & 8u) << 28u) | select(0u, 0x80000000u, (data[s] & 64u) == 0u || (data[s + 7u] & 7u) == 1u));
     out.b = vec4<u32>(data[s + 18u], data[s + 19u], data[s + 10u], data[s + 11u]);
     out.mip = 0u;
     if (prm(9u) != 0xFFFFFFFFu) {
@@ -378,32 +378,34 @@ struct CardMark {
 
 @fragment
 fn fs_quick_marks(in: QuickCorner) -> CardMark {
-    var s: Setup;
-    let size = vec2<f32>(f32(16u << ((in.a.w >> 16u) & 15u)), f32(16u << ((in.a.w >> 20u) & 15u)));
-    let spot = select(in.tex.xy / in.tex.z, in.tex.xy / size, (in.a.x & F_FST) != 0u);
-    quick_dx = dpdx(spot);
-    quick_dy = dpdy(spot);
-    s.flags = in.a.x & 0xFFFFu;
-    s.aref = (in.a.x >> 16u) & 0xFFu;
-    s.fix = in.a.x >> 24u;
-    s.modes = in.a.y;
-    s.fogcol = in.a.z;
-    s.tw = (in.a.w >> 16u) & 15u;
-    s.th = (in.a.w >> 20u) & 15u;
-    s.zmax = prm(27u);
-    s.mip = in.mip;
-    quick = vec4<u32>(in.a.w, in.b.x, in.b.y, 0u);
-    quick_own = in.own;
     let x = u32(in.at.x) / SCALE;
     let y = u32(in.at.y) / SCALE;
     if (x < (in.b.z & 0xFFFFu) || x > (in.b.z >> 16u) || y < (in.b.w & 0xFFFFu) || y > (in.b.w >> 16u)) {
         discard;
     }
-    // (a hair more before what the card interpolated is cut to whole numbers: a value that is the same at every corner must not become the one below)
-    let c = in.color + 0.002;
-    plot_quick(s, 0, 0, 0u, Attr(c.x, c.y, c.z, c.w, in.tex.x, in.tex.y, in.tex.z, in.tex.w + 0.002, 0u));
-    if (!card_hit) {
-        discard;
+    var s: Setup;
+    s.zmax = prm(27u);
+    let size = vec2<f32>(f32(16u << ((in.a.w >> 16u) & 15u)), f32(16u << ((in.a.w >> 20u) & 15u)));
+    let spot = select(in.tex.xy / in.tex.z, in.tex.xy / size, (in.a.x & F_FST) != 0u);
+    quick_dx = dpdx(spot);
+    quick_dy = dpdy(spot);
+    if ((in.a.w & 0x80000000u) == 0u) {  // (else: nothing of it can fail the alpha test, card_batch knows. Then what it looks like does not matter here)
+        s.flags = in.a.x & 0xFFFFu;
+        s.aref = (in.a.x >> 16u) & 0xFFu;
+        s.fix = in.a.x >> 24u;
+        s.modes = in.a.y;
+        s.fogcol = in.a.z;
+        s.tw = (in.a.w >> 16u) & 15u;
+        s.th = (in.a.w >> 20u) & 15u;
+        s.mip = in.mip;
+        quick = vec4<u32>(in.a.w, in.b.x, in.b.y, 0u);
+        quick_own = in.own;
+        // (a hair more before what the card interpolated is cut to whole numbers: a value that is the same at every corner must not become the one below)
+        let c = in.color + 0.002;
+        plot_quick(s, 0, 0, 0u, Attr(c.x, c.y, c.z, c.w, in.tex.x, in.tex.y, in.tex.z, in.tex.w + 0.002, 0u));
+        if (!card_hit) {
+            discard;
+        }
     }
     var mark = 0u;
     if ((data[in.p + 1u] & 0x200u) != 0u && in.p < 0xFFFFFFu) {
