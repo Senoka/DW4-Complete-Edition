@@ -200,7 +200,7 @@ struct Screen {
                 if (s.x0 >= b.x0 - 1 && s.x1 <= b.x1 + 1 && s.y0 >= b.y0 - 1 && s.y1 <= b.y1 + 1) return 15;
         if (battle) return 16 + static_cast<int>(paused && s.z == 0xFFC1 ? 0xFFC0 : s.z);    // each display has its depth
         if (outline(s)) return 6;
-        if (s.y0 >= 402 && s.y1 <= 442) return 1;
+        if (s.y0 >= 402 && s.y1 <= 442 && !(!empires && overlay == 4 && s.z > 2 && s.z < 0x80) && !(empires && help_z && s.z != help_z)) return 1;    // (Xtreme Mode has it at 80: what is before that is a panel on its way up)
         if (s.y1 - s.y0 >= 360) return 5;    // a pillar, or a picture beside the menu
         if (options && s.z == 3 && s.prim == 6 && s.x0 > 300 && s.y1 - s.y0 > 100) return 3;    // the big sign behind the rows
         if (!empires && overlay == 3 && s.z == 3 && s.prim == 6 && s.texture == kFrames && s.x0 >= 200 && s.y0 >= 56 && s.y1 <= 94) return 7;    // the battle's name over its results
@@ -374,21 +374,72 @@ struct Screen {
         }
     }
 
-    // Empires' windows are made of nine pieces. While they slide or grow, what is in one goes with it, and a window in a window too.
-    void together() {
-        const auto corner = [&](int i, int u, int v) {
-            const Shape &s = shapes[i];
-            return s.textured && s.texture == kFrames && s.prim == 6 && std::fabs(s.u0 - static_cast<float>(u)) < 1 && std::fabs(s.v0 - static_cast<float>(v)) < 1;
+    // A panel or a line and its soft ends: pieces that touch, one height, one texture. Whatever else touches one of them, and wherever one of them waits outside: the ends go with the longest
+    void mend() {
+        const auto next = [&](int i) {    // is i + 1 the piece to the right of i?
+            if (i < 0 || i + 1 >= n) return false;
+            const Shape &a = shapes[i], &b = shapes[i + 1];
+            return a.prim == 4 && b.prim == 4 && a.textured && b.textured && a.texture == b.texture && a.z == b.z && a.y0 == b.y0 && a.y1 == b.y1 && std::fabs(b.x0 - a.x1) < 0.6f && b.x1 > a.x1;
         };
+        for (int i = 0; i < n;) {
+            int e = i, body = i;
+            for (; next(e); ++e)
+                if (shapes[e + 1].x1 - shapes[e + 1].x0 > shapes[body].x1 - shapes[body].x0) body = e + 1;
+            if (e > i && whole(body))
+                for (int k = i; k <= e; ++k)
+                    if (whole(k)) places[k].bx = places[body].bx;
+            i = e + 1;
+        }
+    }
+    bool whole(int i) const { return places[i].how == Place::move && places[i].ax == kSmaller && places[i].split > 1e8f && wide[i] < 0; }
+
+    // Empires' windows are made of nine pieces. While they slide or grow, what is in one goes with it, and a window in a window too.
+    bool corner(int i, int u, int v) const {
+        const Shape &s = shapes[i];
+        return s.textured && s.texture == kFrames && s.prim == 6 && std::fabs(s.u0 - static_cast<float>(u)) < 1 && std::fabs(s.v0 - static_cast<float>(v)) < 1;
+    }
+    bool nine(int i) const {    // does a window begin here?
+        if (i + 8 >= n) return false;
+        const int u = corner(i, 148, 200) ? 148 : corner(i, 808, 0) ? 808 : 0, v = u == 148 ? 200 : 0, step = u == 148 ? 4 : 20;
+        return u && corner(i + 4, u + step, v + step) && corner(i + 8, u + 2 * step, v + 2 * step);
+    }
+
+    // Empires asks and tells in a window in the middle, before everything else: it has nothing to do with the page behind it, whatever of that it touches
+    std::vector<char> asked;
+    // and people talk to each other over a box in the middle, their heads and names standing on it
+    bool talk = false;
+    // SELECT PROPOSAL: the officers in a column at the left, the cards they hold and what those cost at the right
+    bool proposal = false;
+    bool in_talk(const Shape &s) const { return talk && s.prim == 6 && s.z >= 0xFFC4 && s.z <= 0xFFC7; }
+    void find_questions() {
+        asked.assign(static_cast<std::size_t>(n), 0);
         for (int i = 0; i + 8 < n; ++i) {
-            const int u = corner(i, 148, 200) ? 148 : corner(i, 808, 0) ? 808 : 0, v = u == 148 ? 200 : 0, step = u == 148 ? 4 : 20;
-            if (!u || !corner(i + 4, u + step, v + step) || !corner(i + 8, u + 2 * step, v + 2 * step) || !placed(i) || !placed(i + 4) || !placed(i + 8)) continue;
+            const Shape &a = shapes[i];
+            talk |= a.prim == 6 && a.textured && ((a.z == 0xFFC5 && a.texture == kFrames) || (a.z == 0xFFC4 && a.texture == 0x2300 && a.u1 - a.u0 == 192 && a.v1 - a.v0 == 256));
+            if (a.z < 0xFFC1 || !nine(i)) continue;
+            Box b;
+            for (int k = i; k < i + 9; ++k) b.add(shapes[k]);
+            proposal |= a.z == 0xFFC1 && b.y0 == 350 && b.y1 == 386 && b.x1 - b.x0 == 404;
+            if (a.z < 0xFFE4) continue;
+            if (std::fabs(b.x0 + b.x1 - kWidth) > 4) continue;
+            for (int k = i; k < n; ++k) {
+                const Shape &s = shapes[k];
+                const float cx = (s.x0 + s.x1) / 2, cy = (s.y0 + s.y1) / 2;
+                if (k < i + 9 || (s.z >= a.z && cx > b.x0 && cx < b.x1 && cy > b.y0 && cy < b.y1 && s.x1 - s.x0 <= b.x1 - b.x0 + 8)) asked[k] = 1;
+            }
+        }
+    }
+
+    void together() {
+        for (int i = 0; i + 8 < n; ++i) {
+            if (!nine(i) || !placed(i) || !placed(i + 4) || !placed(i + 8)) continue;
             Box b;
             for (int k = i; k < i + 9; ++k) b.add(shapes[k]);
             const float x = places[i + 4].bx;
             for (int k = i; k < n; ++k) {
                 const Shape &s = shapes[k];
                 const float cx = (s.x0 + s.x1) / 2, cy = (s.y0 + s.y1) / 2;
+                if (k >= i + 9 && help_z && s.z == help_z && shapes[i].z != help_z) continue;    // what the buttons do: the window rises behind it
                 if (k < i + 9 || (placed(k) && s.z >= shapes[i].z && cx > b.x0 && cx < b.x1 && cy > b.y0 && cy < b.y1 && s.x1 - s.x0 <= b.x1 - b.x0 + 8)) places[k].bx = x;
             }
         }
@@ -413,7 +464,8 @@ struct Screen {
             for (std::size_t b = a + 1; b < rest.size() && shapes[rest[b]].x0 <= s.x1 + space; ++b) {
                 const Shape &t = shapes[rest[b]];
                 if (fades(s) != fades(t) && !frame(s) + !frame(t)) continue;
-                if (!battle && s.texture == t.texture && !frame(s) && !frame(t) && std::abs(static_cast<int>(s.rgba >> 24) - static_cast<int>(t.rgba >> 24)) > 80) continue;    // a copy of a title that flies away from it
+                const bool goes_on = s.prim == 4 && t.prim == 4 && s.y0 == t.y0 && s.y1 == t.y1 && std::fabs(t.x0 - s.x1) < 0.6f;    // a picture and its soft edge (Legend Mode's stories)
+            if (!battle && !goes_on && s.texture == t.texture && !frame(s) && !frame(t) && std::abs(static_cast<int>(s.rgba >> 24) - static_cast<int>(t.rgba >> 24)) > 80) continue;    // a copy of a title that flies away from it
                 if (part(s) != part(t) || layer[rest[a]] != layer[rest[b]] || (t.x0 > s.x1 && !(in_a_row(s) && in_a_row(t)))) continue;
                 const bool stacked = std::fabs(s.x0 - t.x0) < 1 || std::fabs(s.x1 - t.x1) < 1;    // the pieces of a frame; other things have to overlap
                 const float more = stacked && t.x0 <= s.x1 ? 0.0f : 1.0f;
@@ -480,6 +532,17 @@ struct Screen {
         return pause_word(s) || glow || who || (s.prim == 4 && thin(s));
     }
 
+    // Above it: who fights whom, at the left like the menu, and at the right the mode and the clock. The line with the commanders is as long as their names (Han Xuan/Liu Du/Jin Xuan/Zhao
+    // Fan reach to 523 of 640), so where a piece is says less than its height. On the pages themselves the header is still there, faded out, and the page's sign comes in from the left edge
+    // over it: taken for one thing the two stood in the middle. The chosen word flies up into the sign.
+    bool sign = false;
+    static bool at_right(const Shape &s) { return s.x0 >= 392 && (s.y1 <= 76 || s.y0 >= 108); }
+    bool in_header(int i) const {
+        const Shape &s = shapes[i];
+        if (!(pause_menu || sign) || wide[i] >= 0 || s.z != 0xFFFE || s.y0 < 16 || s.x1 > kWidth || message(i)) return false;
+        return s.x1 <= 360 ? s.y1 <= (s.x1 <= 256 ? 170 : 108) : at_right(s) ? s.y1 <= 156 : s.y0 >= 76 && s.y1 <= 108;
+    }
+
     // The lists of Xtreme Legends' encyclopedia: names at the left, and on a dark field that runs out of the picture at the right what there is to say about
     // the chosen one. The two nearly touch, and how near depends on what is written, so where one ends and the other begins is read off the field.
     float book = 0;    // things from here on belong to the field; 0: another page
@@ -537,18 +600,30 @@ struct Screen {
 
     // Pages whose pieces slide in as one: each has its place from the first picture on, also while it waits outside
     bool scroll = false;    // the first page of Xtreme Legends' encyclopedia
-    bool film = false;      // its OPENING EDIT
+    bool film = false;         // its OPENING EDIT
+    std::uint32_t help_z = 0;  // Empires: the depth of the line that says what the buttons do. A window on its way up passes behind it
+    float mission = 212;       // Xtreme Mode: where the word "Mission" is
+    float files = -1;          // LOAD FILE and SAVE FILE of Musou Mode: where the panels of the stories are (0x21B7E0: they slide between 672 and 72), below 0: another page
     bool slides(int i) {
         const Shape &s = shapes[i];
         const auto put = [&](float b) { return places[i] = squeezed(b), true; };
         if (empires || battle || wide[i] >= 0) return false;
         const auto cut = [&](float u, float v) { return s.prim == 6 && s.textured && s.texture == kFrames && std::fabs(s.u0 - u) < 1 && std::fabs(s.v0 - v) < 1; };
+        if (overlay == 4 && s.prim == 6 && s.textured && s.texture == 0x24E0) {    // "Mission" and its number: on their band, which they cross from the right to the left, and later in the corner
+            if (s.z == 0x50) return put(kMiddle + kMiddle * std::clamp((mission - 212) / (mission < 212 ? 376 : 428), -1.0f, 1.0f));
+            if (s.z == 0x40 && s.y1 <= 70 && s.x0 > 320) return put(kFree);
+        }
+        if (overlay == 2 && s.z == 1 && s.prim == 4 && s.textured && s.y0 <= 0 && s.y1 >= 448 && ((s.x0 == 128 && s.x1 == 224) || (s.x0 == 224 && s.x1 == 640))) return put(kFree);    // Legend Mode: the officer beside his story
         if (overlay == 4) {    // Xtreme Mode: the panels wait 600 to the right of where they rest. Those that reach over the edge stay at it; the long ones rest in the middle
             const Box *const p = panel(i);
             if (!p || p->y1 > 400 || p->x0 <= 0) return false;
             const float w = p->x1 - p->x0;
             if (w >= 560 && w < kWidth) return put(kMiddle + kMiddle * std::clamp((p->x0 - (kWidth - w) / 2) / 600, 0.0f, 1.0f));
             return p->x1 >= kWidth && put(kFree);
+        }
+        if (files >= 0 && s.z == 0xA) {    // beside them at the left their scroll bar, which comes in from the other side (-32 to 32): the two rest side by side, in the middle
+            const bool bar = s.prim == 6 && s.textured && s.texture == kFrames && s.x0 <= 32 && s.x1 - s.x0 == 16;
+            return put(bar ? kMiddle * std::clamp((s.x0 + 32) / 64, 0.0f, 1.0f) : kMiddle + kMiddle * std::clamp((files - 72) / 600, 0.0f, 1.0f));
         }
         if (scroll && s.prim == 6 && ((s.z == 5 && (s.y1 - s.y0 == 40 || s.y1 - s.y0 == 8)) || (s.z == 3 && cut(328, 192)))) return put(0);
         if (options && part(s) == 3) return put(moved(s.x0, s.x1));    // the sign beside the rows, also while one page gives way to another
@@ -579,9 +654,10 @@ struct Screen {
         if (!empires && s.z <= editor::kFrontDepth && s.z + 4 >= editor::kFrontDepth && editor::on()) return places[i] = squeezed(0), true;    // the officer editor's page, also with a question over it
         if (!empires && editor::question(s.z, s.x0, s.y0, s.x1, s.y1)) return places[i] = squeezed(kMiddle), true;    // its questions, also over the panel of SELECT FILE
         if (in_pause_menu(s)) return places[i] = squeezed(0), true;
-        if (pause_menu && !paused && wide[i] < 0 && s.z == 0xFFFE && s.y0 >= 16 && s.y1 <= 156 && s.x0 >= 40 && s.x1 <= kWidth)
-            if (s.x1 <= 360 ? s.y1 <= 108 : s.x0 >= 392) return places[i] = squeezed(s.x1 <= 360 ? 0 : kFree), true;    // before a battle: who fights whom, and the clock
+        if (in_header(i)) return places[i] = squeezed(at_right(s) ? kFree : 0), true;
         if (in_book(s)) return places[i] = squeezed(!s.textured || s.texture == 0x2CE0 || (s.x0 + s.x1) / 2 >= book ? kFree : 0), true;
+        if (empires && (asked[i] || in_talk(s))) return places[i] = squeezed(kMiddle), stays = true;
+        if (proposal && wide[i] < 0 && s.z >= 0xFFC0 && s.z <= 0xFFC4 && s.y0 >= 40 && s.y1 <= 402) return places[i] = squeezed(s.x0 + s.x1 < 2 * 219 ? 0 : kFree), stays = true;
         if (const Message *const m = message(i)) return places[i] = squeezed(std::fabs(m->box.x0 + m->box.x1 - kWidth) < 48 ? kMiddle : moved(m->box.x0, m->box.x1)), true;
         if (land && wide[i] < 0 && on_land(i)) return true;
         if (slides(i) || glare(i)) return stays = true;
@@ -604,16 +680,22 @@ struct Screen {
         // The glow is at the chosen head's middle, wherever in the row that is (0x6217D0: the head's middle is 32 * place + 48, the glow begins 36 before it): it goes with the heads
         const bool chosen = s.prim == 6 && s.texture == kFrames && std::fabs(s.u0 - 328) < 1 && std::fabs(s.v0 - 192) < 1;
         if (faces && wide[i] < 0 && s.z == 0x32 && s.y0 >= 330 && s.y1 <= 402 && (s.texture == 0x2F00 || chosen || s.x1 < 464)) return places[i] = squeezed(0), true;
+        if (modes && s.z == 0xFFC9 && frame(s)) return places[i] = stretched(kWidth / 2), true;    // the lines behind its name and at the bottom, in two pieces
         if (empires && s.texture == kFrames && s.textured && s.y0 == 24 && s.y1 == 32) return places[i] = squeezed(kMiddle), true;    // the line behind a page's name
         if (s.x0 >= kWidth) return places[i] = squeezed(kFree), true;    // waiting beyond an edge
         if (s.x1 <= 0) return places[i] = squeezed(0), true;
         if (s.y1 - s.y0 <= 6 && s.x0 <= 40 && s.x1 >= kWidth - 60) return places[i] = stretched(kWidth / 2), true;   // a line
         if (main_menu && s.z <= 2) return places[i] = wide[i] >= 0 || (s.texture == kFrames && s.x1 > kWidth) ? taller(268) : squeezed(kFree), true;  // about the blade
-        if (modes) {    // Empires' first menu
+        if (modes) {    // Empires' first menu: the dark ring, the names that go round and the picture in them have one middle, at 460
+            constexpr float round = 460 * (1 - kSmaller);
+            if ((s.z == 0xFFC2 && s.texture == 0x26E0) || s.z == 0xFFC4) return places[i] = squeezed(round), true;
             if (s.z <= 0xFFC3) return places[i] = taller(224), true;
-            if (s.z == 0xFFC4) return places[i] = squeezed(kFree), true;
             if (s.z == 0xFFC6 || s.z == 0xFFC7) return places[i] = squeezed(0), true;
-            if (s.z == 0xFFCA) return places[i] = stretched(290), true;
+            if (s.z == 0xFFCA) {    // one line from the chosen word to the picture and around it
+                Place p = stretched(290);
+                p.bx2 = round;
+                return places[i] = p, true;
+            }
         }
         if (road && part(s) != 1) return places[i] = wide[i] >= 0 && s.textured ? filled(24, 60) : squeezed(kMiddle), true;    // its title is in the picture
         if (window && wide[i] < 0 && s.z == 1 && s.x0 <= 60 && s.y0 > 50 && s.y1 <= 102) return places[i] = squeezed(2), true;        // the page's name and sign
@@ -656,17 +738,22 @@ struct Screen {
             film |= options && s.z == 2 && s.prim == 6 && s.textured && s.x0 == 28 && s.x1 == 92 && s.y0 == 82 && s.y1 == 384;
             loading |= !empires && s.z == 0xFFFE && s.prim == 6 && s.textured && s.x0 == 288 && s.x1 == 608 && std::fabs(s.y0 - 176) <= 1.5f && std::fabs(s.y1 - 204) <= 1.5f;    // (half a line lower at every other refresh)
             stages |= list && s.z == 1 && s.x0 == 32 && s.y0 == 112 && s.y1 == 152;
+            if (!empires && s.z == 0xA && frame(s) && s.x1 - s.x0 == 528 && s.y1 - s.y0 == 104) files = std::max(s.x0, 0.0f);
+            if (!empires && overlay == 4 && s.z == 0x50 && s.prim == 6 && s.texture == 0x24E0 && s.x1 - s.x0 == 164) mission = s.x0;
+            if (empires && !battle && frame(s) && s.x1 == 640 && std::fabs(s.y0 - 408) < 1.5f && std::fabs(s.y1 - s.y0 - 24) < 0.1f) help_z = std::max<std::uint32_t>(help_z, s.z);
             forces |= list && s.z == 4 && s.x1 - s.x0 == 256 && s.y1 - s.y0 == 256;
             faces |= list && s.z == 0x32 && s.texture == 0x2F00 && s.y1 - s.y0 == 40;
             road |= any && !empires && overlay == 3 && s.z == 1 && s.prim == 6 && s.texture == 0x2360 && s.x1 - s.x0 == 16;    // the stages on the road to unification
-            modes |= empires && s.z == 0xF29 && s.texture == 0x2300;
+            modes |= empires && ((s.z == 0xFFC7 && s.prim == 6 && s.texture == 0x24E0 && s.x1 - s.x0 == 248 && s.y1 - s.y0 == 32) || (s.z == 0xFFC4 && s.prim == 4 && s.texture == 0x2300 && s.x1 - s.x0 == 320));    // its words, or the picture beside them. (Up to 1.14 one of the photos behind them: those tumble, and their depth is never the same)
             if (wide[i] >= 0 && s.textured && s.z >= 1 && s.z < 16 && boxes[wide[i]].y1 - boxes[wide[i]].y0 >= 300) ground = std::max(ground, s.z);
         }
         for (const Shape &s : shapes) pause_menu |= !empires && pause_word(s);
+        for (const Shape &s : shapes) sign |= !empires && s.z == 0xFFFE && s.prim == 4 && s.textured && s.texture == 0x3BC0 && std::fabs(s.y0 - 24) < 1.5f && std::fabs(s.y1 - s.y0 - 40) < 0.1f;    // (half a line higher at every other refresh of a paused battle)
         for (const Shape &s : shapes) strips |= !empires && s.z == 0 && s.prim == 6 && s.texture == 0x26A0 && s.y0 == 0 && s.y1 == 448 && s.x1 - s.x0 == 48;
         if (land) ground = 2;    // not the chosen place, which grows over the whole picture
         find_panels();
         if (!empires) find_messages(), find_book();
+        else find_questions();
         scenario = !empires && ground == 2;
         faces = faces && !forces;
         if (any) behind = {{}, main_menu, modes, road, ground}, behind.when.now();
@@ -678,7 +765,7 @@ struct Screen {
         }
         below.assign(static_cast<std::size_t>(n), 0);
         ruled.assign(static_cast<std::size_t>(n), 0);
-        if (!options && !pause_menu) underline();
+        if (!options && !pause_menu && !sign) underline();
         bool title = !any && !still;    // the title in the opening: letters across the middle and nothing else
         for (int i = 0; i < n; ++i) title &= wide[i] >= 0 || nothing(shapes[i]) || (shapes[i].y0 > 190 && shapes[i].y1 < 258);
         for (int i = 0; i < n; ++i)
@@ -761,6 +848,7 @@ bool same(const Shown &a, const Shape &s) {
     return a.z == s.z && a.prim == s.prim && a.texture == (s.textured ? s.texture : 0) && std::fabs(a.u0 - s.u0) < 1 && std::fabs(a.v0 - s.v0) < 1 && std::fabs(a.u1 - s.u1) < 1 && std::fabs(a.v1 - s.v1) < 1;
 }
 std::vector<Shown> g_before, g_now;
+std::vector<Shown> g_dim_before, g_dim_now;    // the pieces that are there but cannot be seen: 2P PRESS START fades in and out where it stands
 
 float glided(float from, float to) {
     const float way = to - from, step = std::clamp(way * 0.3f, -8.0f, 8.0f);
@@ -774,22 +862,26 @@ void glide(Screen &s) {
     static const bool off = std::getenv("DW4_NO_GLIDE") != nullptr;    // for tests
     if (off) return;
     if (g_picture != picture) {
-        g_before.swap(g_now), g_now.clear();
-        if (g_picture - picture > 3) g_before.clear();
+        g_before.swap(g_now), g_now.clear(), g_dim_before.swap(g_dim_now), g_dim_now.clear();
+        if (g_picture - picture > 3) g_before.clear(), g_dim_before.clear();
         picture = g_picture;
     }
     if (s.battle && !s.paused) return;    // the displays of a battle have their places from the first moment on
     s.find_ends();
     constexpr float kNew = 1e9f;
     std::vector<float> from(static_cast<std::size_t>(s.n), kNew);
-    std::vector<char> sure(static_cast<std::size_t>(s.n));
+    std::vector<char> sure(static_cast<std::size_t>(s.n)), calm(static_cast<std::size_t>(s.n));    // calm: it stands still, whatever the others do
     std::vector<int> pieces;
     std::size_t still = 0;
     // A battle's picture lies half a line higher at every other refresh, for the TV: a line of the pages of a paused one, whose heights are doubled
     const float stands = s.paused && !s.battle ? 1.2f : 0.6f;
     for (int i = 0; i < s.n; ++i) {
         const Shape &a = s.shapes[i];
-        if (!s.placed(i) || !seen(a) || (s.battle && a.z && a.z < kDisplays)) continue;
+        if (!s.placed(i) || (s.battle && a.z && a.z < kDisplays)) continue;
+        if (!seen(a)) {
+            g_dim_now.push_back({a.x0, a.y0, a.x1, a.y1, a.u0, a.v0, a.u1, a.v1, 0, a.z, a.textured ? a.texture : 0, a.prim});
+            continue;
+        }
         pieces.push_back(i);
         const bool letter = a.textured && a.texture == kLetters;
         float least = letter ? 48.0f : 72.0f;
@@ -799,9 +891,13 @@ void glide(Screen &s) {
             if (dx + dy >= least || dy > (letter ? 6 : 48) || !same(b, a)) continue;
             least = dx + dy, last = &b;
         }
-        if (!last) continue;
+        if (!last) {    // one that fades in where it stood unseen has not moved
+            still += std::any_of(g_dim_before.begin(), g_dim_before.end(), [&](const Shown &b) { return same(b, a) && std::fabs(b.x0 - a.x0) + std::fabs(b.y0 - a.y0) < stands && std::fabs(b.x1 - a.x1) < 0.6f; });
+            continue;
+        }
         from[i] = last->bx, sure[i] = least <= (letter ? 24 : 24 + 24 * (std::fabs(last->x1 - last->x0 - (a.x1 - a.x0)) < 0.6f && std::fabs(last->y1 - last->y0 - (a.y1 - a.y0)) < 0.6f));
-        still += least < stands && std::fabs(last->x1 - a.x1) < 0.6f && std::fabs(last->y1 - a.y1) < stands;
+        calm[i] = least < stands && std::fabs(last->x1 - a.x1) < 0.6f && std::fabs(last->y1 - a.y1) < stands;
+        still += calm[i];
     }
     const bool rest = s.battle || still * 10 >= pieces.size() * 9;
     // What belongs together goes together
@@ -830,11 +926,13 @@ void glide(Screen &s) {
             if (!s.ruled.empty() && s.ruled[i]) continue;
             const bool own = from[i] != kNew && (old ? sure[i] || votes(from[i]) * 4 >= static_cast<std::ptrdiff_t>(known) : sure[i] && (known * 4 >= thing.size() || s.shapes[i].texture != kLetters));
             const float was = own ? from[i] : old ? most : kNew;
-            const float to = rest ? s.places[i].bx : s.ends[i] >= 0 ? s.ends[i] : was != kNew ? was : s.places[i].bx;
+            const bool home = calm[i] && own && std::fabs(s.places[i].bx - was) < 0.5f;    // where it belongs: something that comes to lie on it is no reason to go
+            const float to = rest || home ? s.places[i].bx : s.ends[i] >= 0 ? s.ends[i] : was != kNew ? was : s.places[i].bx;
             s.places[i].bx = was != kNew ? glided(was, to) : to;
         }
     }
     if (!rest && s.empires) s.together();
+    s.mend();
     for (const int i : pieces) {
         const Shape &a = s.shapes[i];
         g_now.push_back({a.x0, a.y0, a.x1, a.y1, a.u0, a.v0, a.u1, a.v1, s.places[i].bx, a.z, a.textured ? a.texture : 0, a.prim});
