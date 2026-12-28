@@ -1104,15 +1104,18 @@ void hold_words() {
     }
 }
 
-// DW4_BONUS=<frame>:<kind>[:<time>]: at that frame the player gets what the timed items give (0 to 2: 30 seconds of twice the attack, ...), to see its display
+// DW4_BONUS=<frame>:<kind>[:<time>][,...]: at that frame the player gets what the timed items give (0 to 2: 30 seconds of twice the attack, ...), to see its display
 void give_bonus() {
     static const char *spec = std::getenv("DW4_BONUS");
-    unsigned long long at = 0;
-    unsigned kind = 0, time = 1800;
-    if (!spec || std::sscanf(spec, "%llu:%u:%u", &at, &kind, &time) < 2 || frame_count() != at) return;
-    const std::uint32_t man = character(0);
-    st16(man + 0x1B0 + 4 * kind, static_cast<std::uint16_t>(time)), st16(man + 0x1B2 + 4 * kind, static_cast<std::uint16_t>(time));
-    st32(man + 0x1A0, ld32(man + 0x1A0) | 1u << (kind + 3));
+    for (const char *p = spec; p; p = std::strchr(p, ',')) {
+        if (*p == ',') ++p;
+        unsigned long long at = 0;
+        unsigned kind = 0, time = 1800;
+        if (std::sscanf(p, "%llu:%u:%u", &at, &kind, &time) < 2 || frame_count() != at) continue;
+        const std::uint32_t man = character(0);
+        st16(man + 0x1B0 + 4 * kind, static_cast<std::uint16_t>(time)), st16(man + 0x1B2 + 4 * kind, static_cast<std::uint16_t>(time));
+        st32(man + 0x1A0, ld32(man + 0x1A0) | 1u << (kind + 3));
+    }
 }
 
 // DW4_STAND=<frame>:<x>:<y>:<z>:<direction in degrees>: at that frame the player is put there and looks that way, to see a certain place

@@ -288,8 +288,9 @@ struct Screen {
                     const Box &c = box[j];
                     const float w = std::min(b.x1, c.x1) - std::max(b.x0, c.x0), h = std::min(b.y1, c.y1) - std::max(b.y0, c.y0);
                     if (side[j] && w > 0 && h > 0 && w * h >= (b.x1 - b.x0) * (b.y1 - b.y0) / 2) side[i] = side[j], again = true;
-                    // A bar that begins at such a thing: the time that is left of twice the attack and the like, which starts at a dot beside the player's name
-                    const bool begins = side[j] < 0 ? b.x0 >= c.x0 - 1 && b.x0 <= c.x1 : b.x1 <= c.x1 + 1 && b.x1 >= c.x0;
+                    // A bar that begins at such a thing: the time that is left of twice the attack and the like, which starts at a dot beside the player's name.
+                    // In Empires it starts two dots behind the name's plate (up to 1.16 it stood alone near the middle there)
+                    const bool begins = side[j] < 0 ? b.x0 >= c.x0 - 1 && b.x0 <= c.x1 + (empires ? 4 : 0) : b.x1 <= c.x1 + 1 && b.x1 >= c.x0;
                     if (!side[i] && side[j] && begins && b.y1 - b.y0 <= 12 && h * 2 >= std::min(b.y1 - b.y0, c.y1 - c.y0)) side[i] = side[j], again = true;
                 }
             }
@@ -406,20 +407,33 @@ struct Screen {
 
     // Empires asks and tells in a window in the middle, before everything else: it has nothing to do with the page behind it, whatever of that it touches
     std::vector<char> asked;
-    // and people talk to each other over a box in the middle, their heads and names standing on it
+    // and people talk to each other over a box in the middle, their heads and names standing on it. (Up to 1.16 any piece of a frame at the box's depth was enough: the lines under the
+    // names on CHANGE RANK made that page a talk, and OFFICER, DONE and the lieutenants went to the middle while their windows stayed at the sides.)
     bool talk = false;
     // SELECT PROPOSAL: the officers in a column at the left, the cards they hold and what those cost at the right
     bool proposal = false;
+    // CHANGE RANK: two lists of the same size side by side, GENERALS and LIEUTENANTS, with the bright frame around the chosen one. They stay side by side in the middle
+    Box lists;
+    // PERSONNEL: the card of an officer or a thing opens from its middle beside the column of choices. It is one with that column from the start (up to 1.16 it opened in the middle
+    // and leapt to the column when it was wide enough to touch it)
+    bool column = false, card = false;
     bool in_talk(const Shape &s) const { return talk && s.prim == 6 && s.z >= 0xFFC4 && s.z <= 0xFFC7; }
     void find_questions() {
         asked.assign(static_cast<std::size_t>(n), 0);
         for (int i = 0; i + 8 < n; ++i) {
             const Shape &a = shapes[i];
-            talk |= a.prim == 6 && a.textured && ((a.z == 0xFFC5 && a.texture == kFrames) || (a.z == 0xFFC4 && a.texture == 0x2300 && a.u1 - a.u0 == 192 && a.v1 - a.v0 == 256));
+            talk |= a.prim == 6 && a.textured && ((a.z == 0xFFC5 && corner(i, 148, 200)) || (a.z == 0xFFC4 && a.texture == 0x2300 && a.u1 - a.u0 == 192 && a.v1 - a.v0 == 256));
             if (a.z < 0xFFC1 || !nine(i)) continue;
             Box b;
             for (int k = i; k < i + 9; ++k) b.add(shapes[k]);
             proposal |= a.z == 0xFFC1 && b.y0 == 350 && b.y1 == 386 && b.x1 - b.x0 == 404;
+            if (a.z == 0xFFC2 && corner(i, 148, 200) && nine(i + 9) && shapes[i + 9].z == a.z) {
+                Box c;
+                for (int k = i + 9; k < i + 18; ++k) c.add(shapes[k]);
+                if (c.x0 > b.x1 && std::fabs(b.y0 - c.y0) < 1 && std::fabs(b.y1 - c.y1) < 1 && std::fabs(c.x1 - c.x0 - b.x1 + b.x0) < 1.5f && std::fabs(b.x0 + c.x1 - kWidth) < 96)
+                    lists = b, lists.x0 -= 14, lists.y0 -= 14, lists.x1 = c.x1 + 14, lists.y1 += 14;
+            }
+            column |= a.z == 0xFFC1 && b.x0 == 22 && b.x1 == 150, card |= a.z == 0xFFC1 && std::fabs(b.x0 + b.x1 - 616) < 3 && std::fabs(b.y0 + b.y1 - 448) < 4 && b.x0 >= 157;
             if (a.z < 0xFFE4) continue;
             if (std::fabs(b.x0 + b.x1 - kWidth) > 4) continue;
             for (int k = i; k < n; ++k) {
@@ -658,6 +672,10 @@ struct Screen {
         if (in_book(s)) return places[i] = squeezed(!s.textured || s.texture == 0x2CE0 || (s.x0 + s.x1) / 2 >= book ? kFree : 0), true;
         if (empires && (asked[i] || in_talk(s))) return places[i] = squeezed(kMiddle), stays = true;
         if (proposal && wide[i] < 0 && s.z >= 0xFFC0 && s.z <= 0xFFC4 && s.y0 >= 40 && s.y1 <= 402) return places[i] = squeezed(s.x0 + s.x1 < 2 * 219 ? 0 : kFree), stays = true;
+        if (lists.x1 > lists.x0 && wide[i] < 0 && s.prim == 6 && s.z >= 0xFFC1 && s.z <= 0xFFC7 && s.x0 + s.x1 > 2 * lists.x0 && s.x0 + s.x1 < 2 * lists.x1 && s.y0 + s.y1 > 2 * lists.y0 && s.y0 + s.y1 < 2 * lists.y1)
+            return places[i] = squeezed(kMiddle), stays = true;
+        if (column && card && wide[i] < 0 && s.prim == 6 && s.z >= 0xFFC1 && s.z <= 0xFFC4 && s.x0 + s.x1 > 2 * 151 && s.x0 + s.x1 < 2 * 466 && s.y0 + s.y1 > 2 * 120 && s.y0 + s.y1 < 2 * 306)
+            return places[i] = squeezed(moved(22, 150)), stays = true;
         if (const Message *const m = message(i)) return places[i] = squeezed(std::fabs(m->box.x0 + m->box.x1 - kWidth) < 48 ? kMiddle : moved(m->box.x0, m->box.x1)), true;
         if (land && wide[i] < 0 && on_land(i)) return true;
         if (slides(i) || glare(i)) return stays = true;
@@ -708,6 +726,7 @@ struct Screen {
             return places[i] = map && s.z == ground ? filled(kMiddle / kSmaller, kMiddle / kSmaller) : taller(224), true;
         }
         if (map && s.z > ground && s.z <= ground + 3) return places[i] = squeezed(kMiddle), true;    // the last one is the frame around the chosen territory
+        if (map && s.z == ground + 6 && s.prim == 4) return places[i] = squeezed(kMiddle), true;     // who marches where: also under a card that lies over it
         if (!empires && ground == 2 && s.z > ground && s.z <= ground + 2 && s.prim == 6 && s.texture != kFrames && !panel(i)) return places[i] = taller(224), true;
         return false;
     }
