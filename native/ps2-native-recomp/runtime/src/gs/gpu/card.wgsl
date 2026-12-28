@@ -211,6 +211,9 @@ fn quick_part(s: Setup, at: vec2<f32>, class_: u32, layer: u32, mu: u32, mv: u32
     let x1 = wrap_coord(i32(first.x) + 1, 1 << s.tw, mu, quick.y & 0xFFFFu, quick.y >> 16u);
     let y1 = wrap_coord(i32(first.y) + 1, 1 << s.th, mv, quick.z & 0xFFFFu, quick.z >> 16u);
     let f = place - first;
+    if (quick_own.x > -1e8 && by_alpha(s)) {
+        return pack4x8unorm(blend_seen(quick_load(class_, layer, x, y), quick_load(class_, layer, x1, y), quick_load(class_, layer, x, y1), quick_load(class_, layer, x1, y1), f.x, f.y));
+    }
     return pack4x8unorm(mix(mix(quick_load(class_, layer, x, y), quick_load(class_, layer, x1, y), f.x), mix(quick_load(class_, layer, x, y1), quick_load(class_, layer, x1, y1), f.x), f.y));
 }
 
@@ -223,7 +226,7 @@ fn quick_texel(s: Setup, u_in: f32, v_in: f32, q: f32) -> u32 {
     var smooth_ = has(s, F_BILINEAR);
     let mu = mode(s, 24u, 2u);
     let mv = mode(s, 26u, 2u);
-    if (mu == 3u || mv == 3u) {
+    if (mu == 3u || mv == 3u || (quick_own.x > -1e8 && smooth_ && s.mip == 0u && by_alpha(s))) {  // (a 2D piece: blend_seen in gs.wgsl)
         return quick_part(s, at, class_, layer, mu, mv);
     }
     var lod = 0.0;

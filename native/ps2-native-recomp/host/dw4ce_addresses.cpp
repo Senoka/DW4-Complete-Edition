@@ -25,6 +25,7 @@ const Addresses kXlAddresses{
     .person_left_out = ENTER(0x1DDA48), .listed_place = 20,
     .effects = 0x55C160, .hit_before = ENTER(0x1E2CB0), .hit_first = ENTER(0x1E28A8), .hit_noted = 0x1E2CB0,
     .horses = 0x3623E0, .last_horse = 0x55A9E4, .horse_made = 0x1D26A0, .horse_gone = 0x1D2390, .horse_cries = 0x19A650, .motion_begins = 0x1C4F90, .pads = 0x5801D8,
+    .parry_wanted = ENTER(0x1CA1B8),
     .stage = 0x362300, .names = 0x3345B0,
 };
 

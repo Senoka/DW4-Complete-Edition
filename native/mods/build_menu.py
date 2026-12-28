@@ -14,7 +14,7 @@ import sys
 BASE = 0x05300000
 WORD_DROP = 0  # how much lower the choices' words stand in their cells
 MAGIC = 0x4D344544  # "DE4M"
-VERSION = 19         # dw4ce_menu.cpp knows it too
+VERSION = 21         # dw4ce_menu.cpp knows it too
 ARCHIVE = 178       # the pictures of the Option menu in LINKDATA
 SELECT_ARCHIVE, SELECT_MODEL = 21, 13  # those of the character select screen; SELECT MODEL among them
 OFFICERS = 0x80     # where in the header the address of SELECT OFFICER is; behind it that of the second page's letters, and their height
@@ -25,8 +25,9 @@ PAGE_W = 256
 # the labels of the page in the order of its rows, two for the game's own Settings page and one for its Sound page, then the words of the choices
 LABELS = ['VIEW DISTANCE', 'TROOP DISTANCE', 'SOLDIERS', 'FIELD OF VIEW', 'CAMERA HEIGHT', 'TURN CAMERA', 'CENTER CAMERA', 'ATTACK CAMERA', 'CPU POWER', 'FPS UNLOCK', 'DEFAULT',
           'SOUNDS AT ONCE']  # the last one for the SOUND page
-WORDS = ['OFF', 'ON']
-SETTINGS = ['SQUAD SIZE', 'MASS BATTLES', 'TURN LOCK', 'UNIQUE OFFICERS', 'HORSE WHISTLE']  # our rows of the SETTINGS page
+WORDS = ['OFF', 'ON', 'INVERT']
+SETTINGS = ['SQUAD SIZE', 'MASS BATTLES', 'TURN LOCK', 'UNIQUE OFFICERS', 'HORSE WHISTLE',
+            'NAMES AND LIFE', 'MUSOU PAUSE', 'CHARGE REWARD', 'SMARTER CPU', 'BATTLE FIXES']  # our rows of the SETTINGS page, five at a time
 SIZES = ['NORMAL', 'LARGE', 'HUGE', 'OFF', 'ON', 'L3', 'D-PAD']
 EFFECTS = ['EFFECTS', 'SHADOWS', 'AMBIENT OCCLUSION', 'LIGHTING', 'SURFACES', 'GLOW', 'SUNBEAMS', 'DEPTH OF FIELD', 'COLORS', 'ANTI-ALIASING', 'DEFAULT']  # the second page
 SWITCH = ['OFF', 'ON']

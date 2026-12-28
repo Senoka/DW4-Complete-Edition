@@ -48,7 +48,9 @@ void offset_set(int ctx, std::uint64_t value);
 bool any();  // PS2_TRACE_DRAWS is set: kick() looks at this flag instead of calling into the trace code for every shape
 }
 
-State g_state;
+// At the start of a page of memory: every corner of every shape is written into its queue, and where the linker happened to lay that across the border between two pages,
+// write_packed_run took twice as long, 1 ms of a picture in the largest battles (the first package of 1.18: one more file of the host had moved everything)
+alignas(4096) State g_state;
 std::uint32_t g_setup_generation = 0;
 
 void serve_state(const void *payload);

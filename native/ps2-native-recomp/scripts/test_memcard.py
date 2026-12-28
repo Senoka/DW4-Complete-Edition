@@ -406,7 +406,7 @@ def main():
 
         print("5. the normal write 50 frames after a change still happens")
         card.unlink()
-        code, log = run(exe, program, disc, card, 130, "60")
+        code, log = run(exe, program, disc, card, 600, "60")  # the file is written beside the game, which runs unheld here: 20 frames would be over sooner
         written, halted = index_of(log, "[mc] card file written"), index_of(log, "[ee] halted: frame limit reached")
         check("written before the run ends", written is not None and halted is not None and written < halted, f"written line {written}, halted line {halted}")
         check("the file has the marker", card.exists() and card.read_bytes()[MARKER_AT:MARKER_AT + len(MARKER)] == MARKER)

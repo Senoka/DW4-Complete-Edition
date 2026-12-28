@@ -15,15 +15,16 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from build_menu import Picture, cross, from_art, k_of, linkdata_start, narrower, save, y_of
 
-MAGIC, VERSION = 0x45344544, 15  # "DE4E"
+MAGIC, VERSION = 0x45344544, 17  # "DE4E"
 ARCHIVE, SECTOR = 38, 2048
 LABELS, WORDS, ICONS, ROWS, CHOICES = 10, 14, 15, 8, 22  # pictures of the archive: the list, the words behind it, its icons, the rows of the pages, their choices
 ROW_W, ROW_H, CELL_W = 160, 24, 80
+ROW_KEPT = range(1, 23)  # of the 24 lines of a row of the page: the first and the last are empty
 PAGE = ['VIEW DISTANCE', 'TROOP DISTANCE', 'SOLDIERS', 'FIELD OF VIEW', 'CAMERA HEIGHT', 'TURN CAMERA', 'CENTER CAMERA', 'ATTACK CAMERA', 'CPU POWER', 'FPS UNLOCK',  # in the order of the rows (host/dw4ce.hpp)
         'EFFECTS', 'SHADOWS', 'AMBIENT OCCLUSION', 'LIGHTING', 'SURFACES', 'GLOW', 'SUNBEAMS', 'DEPTH OF FIELD', 'COLORS', 'ANTI-ALIASING',
         'RESOLUTION', 'UPSCALING', 'TEXTURE FILTER', 'SOLDIER DETAIL', 'SCENERY DETAIL', 'ASPECT RATIO', 'VSYNC', 'FRAME SKIP', 'RENDERER', 'BUTTONS',
-        'SQUAD SIZE', 'MASS BATTLES', 'UNIQUE OFFICERS', 'HORSE WHISTLE', 'SOUNDS AT ONCE']  # these for GAME SETTINGS and SOUND, the others for GRAPHICS
-CELLS = [['LARGE', 'HUGE'], ['4:3', '16:9'], ['DIRECTX', 'VULKAN'], ['OFF', 'FSR'], ['PS2', 'XBOX'], ['L3', 'D-PAD']]  # NORMAL, ON, OFF and RESET TO DEFAULT are in the game's pictures
+        'SQUAD SIZE', 'MASS BATTLES', 'UNIQUE OFFICERS', 'HORSE WHISTLE', 'NAMES AND LIFE', 'MUSOU PAUSE', 'CHARGE REWARD', 'SMARTER CPU', 'BATTLE FIXES', 'SOUNDS AT ONCE']  # these for GAME SETTINGS and SOUND, the others for GRAPHICS
+CELLS = [['LARGE', 'HUGE'], ['4:3', '16:9'], ['DIRECTX', 'VULKAN'], ['INVERT', 'FSR'], ['PS2', 'XBOX'], ['L3', 'D-PAD']]  # NORMAL, ON, OFF and RESET TO DEFAULT are in the game's pictures
 
 
 def pictures(iso_path, idx_path):
@@ -443,14 +444,15 @@ def main():
     alphabet = serif(p[ROWS])
     page = []
     for text in PAGE:
-        page += painted(line_of(alphabet, text, ROW_W), p[ROWS].palette, 204)
+        page += painted(line_of(alphabet, text, ROW_W), p[ROWS].palette, 204)[ROW_W * ROW_KEPT.start:ROW_W * ROW_KEPT.stop]
     grey_palette = p[CHOICES].palette[:16]
     for pair in CELLS:
         cells = [painted(line_of(alphabet, text, CELL_W), grey_palette, max(c[0] for c in grey_palette)) for text in pair]
-        for y in range(ROW_H):
+        for y in ROW_KEPT:
             for cell in cells:
                 page += cell[y * CELL_W:(y + 1) * CELL_W]
     page_h = len(page) // ROW_W
+    assert page_h <= 1024  # further down the card does not read
 
     parts = [packed(label), packed(word), packed(landscape), tim2(ROW_W, page_h, page, p[ROWS].palette)]
     header, at = [MAGIC, VERSION], 0x40

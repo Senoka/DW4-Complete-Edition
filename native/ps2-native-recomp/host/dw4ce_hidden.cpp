@@ -10,7 +10,7 @@
 //
 // Only what is drawn changes: he walks and fights as before. His pose is worked out less often as well (dw4ce_far.cpp).
 //
-// Tests: DW4_HIDE=0 switches it off, DW4_HIDE=2 draws the hidden ones all the same (the picture must not change); DW4_COUNT prints how many are hidden; DW4_HIDE_SHOT=<name> writes the depth blocks
+// Tests: DW4_HIDE=0 switches it off, DW4_HIDE=2 draws the hidden ones all the same (the picture must not change); DW4_COUNT prints how many are hidden; DW4_NOBODY=1 draws nobody at all: what a picture costs without people; DW4_HIDE_SHOT=<name> writes the depth blocks
 // and the boxes of the people to <name><number>.ppm at every 50th picture.
 
 #include "dw4ce.hpp"
@@ -343,6 +343,7 @@ std::uint32_t person_listed(Cpu &c) {
     const std::uint32_t man = ld32(here().characters) + static_cast<std::uint32_t>(static_cast<std::int16_t>(ld16(place + 0x398))) * here().character_size;
     const std::uint32_t i = ld8_wide(man + 0x196);
     if (static const bool tell = std::getenv("DW4_VIEW_LOG") != nullptr; tell) tell_view(g_drawing, kind, {ldf(man), ldf(man + 4), ldf(man + 8)});
+    if (static const bool nobody = std::getenv("DW4_NOBODY") != nullptr; nobody) return ++g_left_out, here().person_left_out;
     if (i >= kMost || g_views[g_drawing].frames[i] < kPatience) {
         if (static const bool tell = std::getenv("DW4_FOG") != nullptr; tell) {  // for tests: how far from the player those drawn are, in steps of 1,000
             static std::array<unsigned, 32> far{};  // 1,000 each

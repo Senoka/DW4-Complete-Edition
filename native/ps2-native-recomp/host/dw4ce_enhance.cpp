@@ -86,6 +86,9 @@ std::uint64_t view_number(std::uint32_t view) {
         for (int i = 0; i < 3; ++i) v.sun_colour[i] = 0.9f, v.sky_colour[i] = 0.55f;
     }
     v.size = 180, v.which = view;
+    float sees = 0;  // up to where the fog is complete
+    std::memcpy(&sees, g_ram + here().view_far + view * 36, sizeof sees);
+    if (std::isfinite(sees) && sees > 0) v.sees = sees * static_cast<float>(settings().level_view);
     return ps2::enhance::view(v);
 }
 

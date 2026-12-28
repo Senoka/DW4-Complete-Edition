@@ -35,6 +35,7 @@ READY = os.path.join(ENGINE, 'ready')
 LLVM = os.path.join(ENGINE, 'tools', 'portable', 'llvm-mingw')
 CLANG = os.path.join(LLVM, 'bin', 'clang++.exe')
 BUILT = os.path.join(ENGINE, 'build', 'native-dw4ce')
+PROGRAM = 'DW4CompleteEdition.exe'  # launcher.ps1, recomplauncher.json and "Play DW4 Complete Edition.cmd" name it too
 BELOW_NORMAL = 0x4000
 DATA = os.environ.get('RECOMPLAUNCHER_DATA') or HERE  # where the player's files go: saves/, and discs/ for what comes out of .chd files
 PREPARE = '--prepare' in sys.argv[1:]
@@ -86,7 +87,7 @@ def check_pc():
         if not os.path.exists(path):
             stop('A part of the download is missing: %s. Unpack the whole zip file again; a virus scanner may have taken it out.' % os.path.relpath(path, HERE))
     free = shutil.disk_usage(ENGINE).free
-    if free < 1.5e9 and not os.path.exists(os.path.join(BUILT, 'ps2run.exe')):
+    if free < 1.5e9 and not os.path.exists(os.path.join(BUILT, PROGRAM)):
         stop('There are only %.1f GB free on this drive. The game needs 1.5 GB. Make some room, or move the whole folder to another drive.' % (free / 1e9))
 
 
@@ -215,7 +216,7 @@ def link(objects, empires):
     first = 'main_with_empires' if empires else 'main'
     parts = ['ready/%s/host/%s.obj' % (KIND, n) for n in [first] + sorted(n for n in host if not n.startswith('main'))]
     words = [*MACHINE, '-ffp-contract=off', '-O3', '-DNDEBUG', '-mwindows', '-static-libgcc', '-static-libstdc++', '-Wl,--stack,16777216', *parts, *objects,
-             'ready/%s/libps2runtime.a' % KIND, 'ready/libSDL2.dll.a', 'ready/libwgpu_native.a', *('-l' + n for n in LIBRARIES), '-o', 'build/native-dw4ce/ps2run.new.exe']
+             'ready/%s/libps2runtime.a' % KIND, 'ready/libSDL2.dll.a', 'ready/libwgpu_native.a', *('-l' + n for n in LIBRARIES), '-o', 'build/native-dw4ce/new.exe']
     listed = os.path.join(ENGINE, 'build', 'parts', 'link.txt')  # too long for a command line
     open(listed, 'w', encoding='utf-8', newline='\n').write('\n'.join(words) + '\n')
     done = call([CLANG, '@build/parts/link.txt'])
@@ -225,7 +226,10 @@ def link(objects, empires):
     try:
         for name in ('SDL2.dll', 'dxcompiler.dll'):
             shutil.copyfile(os.path.join(READY, name), os.path.join(BUILT, name))
-        os.replace(os.path.join(BUILT, 'ps2run.new.exe'), os.path.join(BUILT, 'ps2run.exe'))
+        os.replace(os.path.join(BUILT, 'new.exe'), os.path.join(BUILT, PROGRAM))
+        for name in ('ps2run.exe', 'ps2run.new.exe'):  # its name up to 1.17, which other games made this way have as well
+            if os.path.exists(os.path.join(BUILT, name)):
+                os.remove(os.path.join(BUILT, name))
     except PermissionError:
         stop('The game is running, so it cannot be replaced. Close it and press "Try again".')
 
@@ -259,7 +263,7 @@ def text_of(path):
 
 
 def is_current(empires):
-    there = all(os.path.exists(p) for p in (os.path.join(BUILT, 'ps2run.exe'), os.path.join(ENGINE, 'games', 'dw4ce', 'core.elf')))
+    there = all(os.path.exists(p) for p in (os.path.join(BUILT, PROGRAM), os.path.join(ENGINE, 'games', 'dw4ce', 'core.elf')))
     return there and text_of(os.path.join(BUILT, 'made.txt')) == text_of(os.path.join(READY, 'made.txt')) and text_of(os.path.join(BUILT, 'made_for.txt')) == wanted(empires)
 
 

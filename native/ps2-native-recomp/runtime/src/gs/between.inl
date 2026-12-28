@@ -737,7 +737,9 @@ void work_off(Take &k, float t, bool again) {
 #ifdef PS2_GPU
     constexpr std::uint32_t kPicture = kBack * 256;
     static const bool keep = os::env("PS2_BETWEEN_KEEP") != "0";  // tests
-    if (keep && k.looks_back && k.copies_first && gpu_on() && !cpu_raster()) {
+    // Not for a picture with all 448 lines (menus): the screen shows a half picture of it, made by the copy. The whole one put there stood twice as tall
+    // at every second picture (the stage select of Musou Mode, up to 1.18: its hidden shapes without a texture look like a picture laid over another).
+    if (keep && k.looks_back && k.copies_first && !k.all_lines && gpu_on() && !cpu_raster()) {
         if (!again) {
             gpu::keep_memory(0, kPicture, kPicture);
             return work_through(k, t, false);

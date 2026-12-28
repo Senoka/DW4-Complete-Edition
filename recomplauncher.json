@@ -28,7 +28,7 @@
     "program": ["Play DW4 Complete Edition.cmd"],
     "args": ["--prepare", "--game={input:game}", "--empires={input:empires}"],
     "label": "Making the game from your discs",
-    "done": ["{install}/native/ps2-native-recomp/build/native-dw4ce/ps2run.exe", "{install}/native/ps2-native-recomp/build/native-dw4ce/made.txt"]
+    "done": ["{install}/native/ps2-native-recomp/build/native-dw4ce/DW4CompleteEdition.exe", "{install}/native/ps2-native-recomp/build/native-dw4ce/made.txt"]
   },
   "start": {
     "program": ["Play DW4 Complete Edition.cmd"],
@@ -110,11 +110,51 @@
       "defaults": {"horse_whistle": "1"}
     },
     {
+      "id": "names_and_life",
+      "label": "Names and Life",
+      "group": "Game",
+      "help": "The names and life bars of people near you are always shown.",
+      "choices": [{"label": "On", "set": {"names_and_life": "1"}}, {"label": "Off", "set": {"names_and_life": "0"}}],
+      "defaults": {"names_and_life": "0"}
+    },
+    {
+      "id": "musou_pause",
+      "label": "Musou Pause",
+      "group": "Game",
+      "help": "The battle stands still for a moment when you begin a Musou attack, as in the original. Off: it goes on.",
+      "choices": [{"label": "On", "set": {"musou_pause": "1"}}, {"label": "Off", "set": {"musou_pause": "0"}}],
+      "defaults": {"musou_pause": "1"}
+    },
+    {
+      "id": "charge_reward",
+      "label": "Charge Reward",
+      "group": "Game",
+      "help": "Filling the Musou gauge by hand, from half or less, gives 30 seconds of a random bonus and some life.",
+      "choices": [{"label": "On", "set": {"charge_reward": "1"}}, {"label": "Off", "set": {"charge_reward": "0"}}],
+      "defaults": {"charge_reward": "0"}
+    },
+    {
+      "id": "smarter_cpu",
+      "label": "Smarter CPU",
+      "group": "Game",
+      "help": "Computer officers parry, and finish the combos they begin.",
+      "choices": [{"label": "On", "set": {"smarter_cpu": "1"}}, {"label": "Off", "set": {"smarter_cpu": "0"}}],
+      "defaults": {"smarter_cpu": "0"}
+    },
+    {
+      "id": "battle_fixes",
+      "label": "Battle Fixes",
+      "group": "Game",
+      "help": "Mistakes of the original in some attacks are corrected.",
+      "choices": [{"label": "On", "set": {"battle_fixes": "1"}}, {"label": "Off", "set": {"battle_fixes": "0"}}],
+      "defaults": {"battle_fixes": "1"}
+    },
+    {
       "id": "turn_camera",
       "label": "Turn Camera",
       "group": "Game",
-      "help": "On: the right stick turns the camera around you, up and down too.",
-      "choices": [{"label": "Off", "set": {"turn_camera": "0"}}, {"label": "On", "set": {"turn_camera": "1"}}],
+      "help": "On: the right stick turns the camera around you, up and down too. Inverted: the same with up and down the other way round.",
+      "choices": [{"label": "Off", "set": {"turn_camera": "0"}}, {"label": "On", "set": {"turn_camera": "1"}}, {"label": "Inverted", "set": {"turn_camera": "2"}}],
       "defaults": {"turn_camera": "0"}
     },
     {

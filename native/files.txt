@@ -85,6 +85,7 @@ native/ps2-native-recomp/host/dw4ce_enhance.cpp
 native/ps2-native-recomp/host/dw4ce_far.cpp
 native/ps2-native-recomp/host/dw4ce_figures.cpp
 native/ps2-native-recomp/host/dw4ce_figures.hpp
+native/ps2-native-recomp/host/dw4ce_fixes.cpp
 native/ps2-native-recomp/host/dw4ce_guest.hpp
 native/ps2-native-recomp/host/dw4ce_hidden.cpp
 native/ps2-native-recomp/host/dw4ce_icons.cpp

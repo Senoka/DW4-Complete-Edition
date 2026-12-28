@@ -17,9 +17,9 @@ struct EnhanceView {
     to_w: vec4<f32>,
     sun: vec4<f32>,          // the way to the sun; w: the height of a person
     sun_colour: vec4<f32>,   // w: how bright flat ground in the sun is on average (for the balance)
-    sky_colour: vec4<f32>,
+    sky_colour: vec4<f32>,   // w: samples of a shadow map
     up: vec4<f32>,
-    reach: vec4<f32>,        // how far away each shadow map ends; w: samples of a map
+    reach: vec4<f32>,        // how far away each shadow map ends; the fourth is there only when one sees further than the third, else it ends there too
     texel: vec4<f32>,        // how large a dot of each map is in the world
     shadow: vec4<f32>,       // how dark; softness; taps; reach of the short search in the picture
     ambient: vec4<f32>,      // how dark; radius; slices; steps
@@ -30,12 +30,12 @@ struct EnhanceView {
     finish: vec4<f32>,       // sharpness; smooth edges
     sun_at: vec4<f32>,       // where the sun is in the picture, in parts of it; w: how far it is in front of the camera
     light_more: vec4<f32>,   // the balance: what shadows and dark corners take away, everything gets back a little of; w: rows this picture lies lower (e_row)
-    maps: array<mat4x4<f32>, 3>,
+    maps: array<mat4x4<f32>, 4>,
     // The maps are kept from picture to picture (e_map_moves): across, down and toward the sun in the world, w of the first: how deep a map is
     map_side: vec4<f32>,
     map_over: vec4<f32>,
-    map_area: array<vec4<f32>, 3>,  // of each: its middle across and down, half its width, where its depth 0 lies
-    map_move: array<vec4<f32>, 3>,  // since the last picture: dots across, down, depth; w: 1 begin anew
+    map_area: array<vec4<f32>, 4>,  // of each: its middle across and down, half its width, where its depth 0 lies
+    map_move: array<vec4<f32>, 4>,  // since the last picture: dots across, down, depth; w: 1 begin anew
     field: vec4<f32>,        // the map of the grass: its middle, how large a cell is, the height its heights are counted from
     field_x: vec4<f32>,      // its sides in the world; w: how much of the sun the grass takes, and of the sky
     field_y: vec4<f32>,
@@ -549,7 +549,7 @@ fn e_map_moves(in: MovedCorner) -> @builtin(frag_depth) f32 {
     }
     let at = vec2<i32>(floor(in.place.xy));
     let from_ = at + vec2<i32>(round(moved.xy));
-    let size = i32(e.reach.w);
+    let size = i32(e.sky_colour.w);
     if (any(from_ < vec2<i32>(0)) || any(from_ >= vec2<i32>(size))) {
         return 1.0;
     }
@@ -821,20 +821,20 @@ fn e_map_of(distance: f32) -> u32 {
     if (distance < e.reach.x) {
         return 0u;
     }
-    return select(2u, 1u, distance < e.reach.y);
+    return select(select(3u, 2u, distance < e.reach.z), 1u, distance < e.reach.y);
 }
 
 // How much of the sun a point gets: the mean of many looks at the shadow map, spread over a disc
 fn e_sunlit(p: vec3<f32>, n: vec3<f32>, at: vec2<u32>) -> f32 {
     let distance = length(p - e.eye.xyz);  // the maps lie around the camera
-    if (distance > e.reach.z) {
+    if (distance >= e.reach.w) {
         return 1.0;
     }
     var map = e_map_of(distance);
     // where two maps meet, neighbouring dots take the one or the other, so no line shows
     let noise = e_grain(at, 0.0);
-    if (map < 2u) {
-        let end = select(e.reach.y, e.reach.x, map == 0u);
+    if (map < 2u || (map == 2u && e.reach.w > e.reach.z)) {
+        let end = e.reach[map];
         if (distance > end * (0.9 + 0.1 * noise)) {
             map = map + 1u;
         }
@@ -849,7 +849,7 @@ fn e_sunlit(p: vec3<f32>, n: vec3<f32>, at: vec2<u32>) -> f32 {
         return 1.0;
     }
     let taps = u32(e.shadow.z);
-    let spread = wide / texel / e.reach.w;  // as soft in the world in every map
+    let spread = wide / texel / e.sky_colour.w;  // as soft in the world in every map
     var sum = 0.0;
     let start = noise * 6.2831853;
     for (var i = 0u; i < taps; i = i + 1u) {
@@ -859,7 +859,7 @@ fn e_sunlit(p: vec3<f32>, n: vec3<f32>, at: vec2<u32>) -> f32 {
     }
     let lit = sum / f32(taps);
     // at the end of the last map it fades
-    return mix(lit, 1.0, smoothstep(0.8, 1.0, distance / e.reach.z));
+    return mix(lit, 1.0, smoothstep(0.8, 1.0, distance / e.reach.w));
 }
 
 // Fine shadows close to what throws them (feet, hands, weapons), looked for in the picture along the way to the sun

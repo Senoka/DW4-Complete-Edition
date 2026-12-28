@@ -99,13 +99,13 @@ struct Uniform {  // EnhanceView in enhance.wgsl
     std::uint32_t size[4], area[4], frame[4], more[4];
     float eye[4], ray_x[4], ray_y[4], ray_0[4], to_x[4], to_y[4], to_w[4], sun[4], sun_colour[4], sky_colour[4], up[4], reach[4], texel[4], shadow[4], ambient[4], light[4], relief[4],
         glow[4], tone[4], finish[4], sun_at[4], light_more[4];
-    float maps[3][16];
-    float map_side[4], map_over[4], map_area[3][4], map_move[3][4];
+    float maps[4][16];
+    float map_side[4], map_over[4], map_area[4][4], map_move[4][4];
     float field[4], field_x[4], field_y[4], lens[4];
 };
 static_assert(sizeof(Uniform) % 16 == 0);
 
-constexpr int kMaps = 3;
+constexpr int kMaps = 4, kFarMap = 3;
 constexpr std::uint32_t kWelds = 1048576;  // E_WELDS
 constexpr std::uint32_t kField = 512;       // E_FIELD_SIZE, the map of the grass
 constexpr std::uint32_t kWeldWords = kWelds * 4 + 262144 / 32 + kField * kField * 3 + kWelds;  // behind the places: E_GRASS_BITS, E_FIELD, E_WELD_ALL
@@ -162,7 +162,8 @@ struct Kept {
     std::uint32_t size = 0;
     std::uint64_t frame = 0;
     unsigned turn = 0;
-    enum Does : std::uint8_t { kRests, kGetsLand, kMoves } does[kMaps] = {};  // in this picture
+    double range = 0;
+    enum Does : std::uint8_t { kRests, kGetsLand, kMoves, kUnused } does[kMaps] = {};  // in this picture
     V3 look[kMaps];                                                           // where the camera looked when the land was drawn into it last
 } g_kept[2];
 Kept::Does g_does[kMostJobs][kMaps] = {};  // the same for the jobs of a submit
@@ -304,21 +305,26 @@ void fill(Uniform &u, const Job &j, std::uint32_t serial) {
     const V3 sun = unit({j.view.sun[0], j.view.sun[1], j.view.sun[2]});
     put(u.sun, sun, person);
     put(u.sun_colour, j.view.sun_colour[0], j.view.sun_colour[1], j.view.sun_colour[2], 0);
-    put(u.sky_colour, j.view.sky_colour[0], j.view.sky_colour[1], j.view.sky_colour[2], 0);
+    put(u.sky_colour, j.view.sky_colour[0], j.view.sky_colour[1], j.view.sky_colour[2], map_size(s.shadows));
     put(u.up, j.view.up[0], j.view.up[1], j.view.up[2], 0);
 
-    // The three shadow maps, around the camera. They only ever move by whole dots, and their depths by whole steps
+    // The three shadow maps, around the camera. They only ever move by whole dots, and their depths by whole steps. With VIEW DISTANCE raised one sees further than they reach, and houses and trees
+    // had shadows only once one came near: then a fourth holds the land up to where the view ends. Nobody is drawn into it, a person is a dot or two there.
     static constexpr double kReach[4][3] = {{8, 24, 60}, {8, 24, 60}, {8, 26, 80}, {9, 32, 110}};
-    const auto &reach = kReach[std::clamp(s.shadows, 0, 3)];
+    static const bool three = os::env("PS2_FAR_MAP") != "1";  // the fourth map is off: it works, but in seven views at the largest settings nothing changed by more than a hair (2026-12-28), what lies that far is in the haze
+    static const double shorter = os::env("PS2_SHADOW_REACH").empty() ? 1 : std::atof(os::env("PS2_SHADOW_REACH").c_str());  // tests: the three end sooner, so the fourth can be seen close by
+    const double *const table = kReach[std::clamp(s.shadows, 0, 3)], ends[3] = {table[0] * shorter, table[1] * shorter, table[2] * shorter}, sees = std::min(std::ceil(j.view.sees / person * 1.05 / 40) * 40, 400.0);  // in steps: with every change the maps begin anew
+    const bool far_map = s.shadows && !three && sees > ends[2];
+    const double reach[kMaps] = {ends[0], ends[1], ends[2], far_map ? sees : ends[2]};
     const std::uint32_t size = map_size(s.shadows);
-    put(u.reach, reach[0] * person, reach[1] * person, reach[2] * person, size);
+    put(u.reach, reach[0] * person, reach[1] * person, reach[2] * person, reach[3] * person);
     const V3 side = unit(cross(sun, std::fabs(sun.y) < 0.9 ? V3{0, 1, 0} : V3{1, 0, 0})), over = cross(sun, side);
     const double range = (2 * reach[kMaps - 1] + 160) * person;
     put(u.map_side, side, range), put(u.map_over, over);
     Kept &kept = g_kept[half_of(j)];
     const std::uint64_t now = frame_count();
     const V3 turned = kept.sun - sun;
-    const bool anew = kept.size != size || kept.person != person || dot(turned, turned) > 1e-8 || now > kept.frame + 90 || now < kept.frame;
+    const bool anew = kept.size != size || kept.range != range || kept.person != person || dot(turned, turned) > 1e-8 || now > kept.frame + 90 || now < kept.frame;
     // To move a map every dot of it is read and written, nine million at the largest size, and that was most of what the shadows cost. But only the camera moves, and they are a little wider than they
     // are used: one of them moves in every picture, the near one in every second. The others stay where they are, and have
     // the land already, unless the camera turned and new land came into the picture. The people are drawn into all of them.
@@ -329,13 +335,14 @@ void fill(Uniform &u, const Job &j, std::uint32_t serial) {
         const double r = reach[i] * person * 1.03, texel = 2 * r / size;  // a little wider than it is used, for the soft looks at its edge
         auto x = static_cast<long long>(std::floor(dot(e.at, side) / texel)), y = static_cast<long long>(std::floor(dot(e.at, over) / texel)), z = static_cast<long long>(std::floor(dot(e.at, sun) / person));
         const long long room = size / 90;  // of the 3 in 100 they are wider, half on each side
-        const bool due = i ? (kept.turn & 3u) == (i == 1 ? 1u : 3u) : !(kept.turn & 1u);
+        const bool due = i == kFarMap ? false : i ? (kept.turn & 3u) == (i == 1 ? 1u : 3u) : !(kept.turn & 1u);
         const bool moves = light && (all_move || due || anew || std::llabs(x - kept.x[i]) > room || std::llabs(y - kept.y[i]) > room || std::llabs(z - kept.top[i]) > 3);
         if (light) {
             const V3 look = unit({m[0][3], m[1][3], m[2][3]});
             const bool land = moves || dot(look, kept.look[i]) < 0.9976;  // 4 degrees
             kept.does[i] = moves ? Kept::kMoves : land ? Kept::kGetsLand : Kept::kRests;
             if (land) kept.look[i] = look;
+            if (i == kFarMap && !far_map) kept.does[i] = Kept::kUnused;
         }
         if (!moves && !anew) x = kept.x[i], y = kept.y[i], z = kept.top[i];
         const double cx = static_cast<double>(x) * texel, cy = static_cast<double>(y) * texel, top = (static_cast<double>(z) + reach[kMaps - 1] + 120) * person;
@@ -355,7 +362,7 @@ void fill(Uniform &u, const Job &j, std::uint32_t serial) {
     put(u.field, std::floor(dot(e.at, ground_x) / cell) * cell, std::floor(dot(e.at, ground_y) / cell) * cell, cell, dot(e.at, up));
     const double rises = std::max(0.25, dot(sun, up));  // the lower the sun, the more grass its light goes through
     put(u.field_x, ground_x, 0.64 * std::sqrt(1 - std::min(1.0, rises * rises)) / rises * 1.5), put(u.field_y, ground_y, 0.8);
-    if (j.what == Job::kLight && (s.shadows || s.rays)) kept.sun = sun, kept.person = person, kept.size = size, kept.frame = now;
+    if (j.what == Job::kLight && (s.shadows || s.rays)) kept.sun = sun, kept.person = person, kept.size = size, kept.range = range, kept.frame = now;
     put(u.shadow, s.shadows ? 0.86 : 0.0, person * (s.shadows >= 3 ? 0.03 : 0.025), s.shadows >= 3 ? 24 : s.shadows == 2 ? 14 : 8, s.shadows >= 2 ? 0.35 : 0.0);
     static constexpr double kAmbient[4][4] = {{0, 0.9, 2, 4}, {0.6, 0.9, 2, 4}, {0.8, 1.2, 3, 5}, {1.0, 1.4, 4, 7}};
     for (int i = 0; i < 4; ++i) u.ambient[i] = static_cast<float>(kAmbient[std::clamp(s.ambient, 0, 3)][i]);
@@ -544,6 +551,7 @@ void encode_light(WGPUCommandEncoder enc, WGPUBuffer data, const Job &j, std::si
         const std::uint32_t land_shapes = std::min(j.land, j.shapes);
         for (std::uint32_t i = 0; i < kMaps; ++i) {
             const Kept::Does does = g_does[which][i];
+            if (does == Kept::kUnused) continue;
             const bool moves = does == Kept::kMoves;
             const auto draw = [&](bool people) {
                 WGPURenderPassDepthStencilAttachment depth = WGPU_RENDER_PASS_DEPTH_STENCIL_ATTACHMENT_INIT;
@@ -551,7 +559,7 @@ void encode_light(WGPUCommandEncoder enc, WGPUBuffer data, const Job &j, std::si
                 depth.depthLoadOp = people || !moves ? WGPULoadOp_Load : WGPULoadOp_Clear, depth.depthStoreOp = WGPUStoreOp_Store, depth.depthClearValue = 1.0f;
                 WGPURenderPassDescriptor rd = WGPU_RENDER_PASS_DESCRIPTOR_INIT;
                 rd.depthStencilAttachment = &depth;
-                rd.timestampWrites = g_times.next(people ? (i == 0 ? "map_near_people" : i == 1 ? "map_middle_people" : "map_far_people") : moves ? (i == 0 ? "map_near_moves" : i == 1 ? "map_middle_moves" : "map_far_moves") : i == 0 ? "map_near_stays" : i == 1 ? "map_middle_stays" : "map_far_stays");
+                rd.timestampWrites = g_times.next(people ? (i == 0 ? "map_near_people" : i == 1 ? "map_middle_people" : "map_far_people") : moves ? (i == 0 ? "map_near_moves" : i == 1 ? "map_middle_moves" : i == 2 ? "map_far_moves" : "map_end_moves") : i == 0 ? "map_near_stays" : i == 1 ? "map_middle_stays" : i == 2 ? "map_far_stays" : "map_end_stays");
                 WGPURenderPassEncoder rp = wgpuCommandEncoderBeginRenderPass(enc, &rd);
                 if (!people && moves) {
                     wgpuRenderPassEncoderSetPipeline(rp, g_moving);
@@ -567,12 +575,19 @@ void encode_light(WGPUCommandEncoder enc, WGPUBuffer data, const Job &j, std::si
                 wgpuRenderPassEncoderRelease(rp);
             };
             if (does != Kept::kRests) draw(false);
+            if (i == kFarMap) {  // it is copied only when there is something new in it, or the other player's was there
+                static int whose = -1;
+                static WGPUTexture where = nullptr;
+                const bool there = whose == half_of(j) && where == g_maps.texture;
+                whose = half_of(j), where = g_maps.texture;
+                if (there && does == Kept::kRests) continue;
+            }
             WGPUTexelCopyTextureInfo from = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT, to = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
             from.texture = moves ? g_maps.texture : land.texture, from.origin.z = i, from.aspect = WGPUTextureAspect_All;
             to.texture = moves ? land.texture : g_maps.texture, to.origin.z = i, to.aspect = WGPUTextureAspect_All;
             const WGPUExtent3D all{maps, maps, 1};
             wgpuCommandEncoderCopyTextureToTexture(enc, &from, &to, &all);
-            draw(true);
+            if (i != kFarMap) draw(true);
         }
         wgpuBindGroupRelease(zero);
         wgpuBindGroupRelease(one);

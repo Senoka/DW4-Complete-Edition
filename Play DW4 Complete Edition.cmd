@@ -16,7 +16,7 @@ set "PS2_GPU_SUBMIT_THREAD=1"
 rem Vector programs the game has not met before are kept here; native\port.sh compiles them, which makes the game faster.
 set "PS2_VU_RECORD=%PORT%\games\dw4ce\vu1"
 set "PS2_VU0_RECORD=%PORT%\games\dw4ce\vu0"
-if not exist "%PORT%\build\native-dw4ce\ps2run.exe" (
+if not exist "%PORT%\build\native-dw4ce\DW4CompleteEdition.exe" (
   rem not set up yet: the launcher does that
   call "%~dp0Dynasty Warriors 4 Complete Edition.cmd"
   exit /b
@@ -39,7 +39,7 @@ if defined RECOMPLAUNCHER_DATA set "SAVES=%RECOMPLAUNCHER_DATA%\saves"
 if not exist "%SAVES%" mkdir "%SAVES%"
 set "FULL="
 if /i "%RECOMPLAUNCHER_MODE%"=="bigpicture" set "FULL=--fullscreen"
-start "" "%PORT%\build\native-dw4ce\ps2run.exe" "%PORT%\games\dw4ce\core.elf" --window --disc "%XL%" %THIRD% --game-dir "%PORT%\games\dw4ce" --memcard "%SAVES%\dw4ce.ps2" %FULL% %*
+start "" "%PORT%\build\native-dw4ce\DW4CompleteEdition.exe" "%PORT%\games\dw4ce\core.elf" --window --disc "%XL%" %THIRD% --game-dir "%PORT%\games\dw4ce" --memcard "%SAVES%\dw4ce.ps2" %FULL% %*
 exit /b 0
 
 :prepare

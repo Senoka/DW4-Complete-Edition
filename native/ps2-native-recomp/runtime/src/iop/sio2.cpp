@@ -1,3 +1,4 @@
+#include "ps2/hitch.hpp"
 #include "sio2.hpp"
 
 #include "hw.hpp"
@@ -819,13 +820,30 @@ namespace {
 // run ends while the game is in the middle of a save, or something went wrong) is still written, since it is what the game has,
 // but only after the file it replaces was copied, whatever the time since the last copy: so a whole card is never replaced by a
 // broken one without a copy, and the next run finds the file damaged and goes back to that copy.
-bool write_card_file(Card &c, bool hurry) {
-    const std::string problem = card_problem(c.data.data(), c.data.size());
+bool write_card_file(Card &c, const std::vector<std::uint8_t> &data, bool hurry) {
+    const std::string problem = card_problem(data.data(), data.size());
     static bool said = false;
     if (!problem.empty() && !said) std::fprintf(stderr, "[mc] warning: the card the game has now fails the check (%s); the card file is copied before it is replaced\n", problem.c_str());
     said = said || !problem.empty();
     if (!hurry || !problem.empty()) back_up(c, !problem.empty());
-    return os::replace_file(c.file, c.data.data(), c.data.size());
+    return os::replace_file(c.file, data.data(), data.size());
+}
+
+// A copy of the card is on its way to the file, on a thread of its own (write_beside)
+std::atomic<bool> g_writing{false};
+
+// What is to be said and done after a write; false: the card stays marked as changed and is written again later
+bool written(Card &c, bool ok) {
+    if (!ok) {
+        static bool complained = false;
+        if (!complained) std::fprintf(stderr, "[mc] cannot write %s (the card stays in memory and is tried again)\n", c.file.c_str());
+        complained = true;
+        c.dirty = true;
+        return false;
+    }
+    std::fprintf(stderr, "[mc] card file written: %s\n", c.file.c_str());
+    if (g_options.on_memcard_saved) g_options.on_memcard_saved();
+    return true;
 }
 
 // PS2_TEST_CARD_DIRTY=<frame>[,stop][,hold][,crash] is a switch for scripts/test_memcard.py, not for players. At that frame a marker text is
@@ -864,7 +882,12 @@ void test_hook(Card &c) {
 // the file is not written at all and keeps the last whole card.
 void write_card(bool hurry) {
     Card &c = g_card;
-    if (!c.present || !c.dirty || c.file.empty()) return;
+    if (!c.present || c.file.empty()) return;
+    // the write that is under way first: it may be the newest there is, and two must not go into one file
+    if (!hurry) g_writing.wait(true);
+    else
+        for (int i = 0; i < 600 && g_writing; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    if (!c.dirty || g_writing) return;
     std::unique_lock<std::mutex> hold(c.lock, std::defer_lock);
     if (!hurry) hold.lock();
     else
@@ -875,15 +898,43 @@ void write_card(bool hurry) {
     }
     if (!c.dirty.exchange(false)) return;  // another thread wrote it in the meantime
     c.quiet = 0;
-    if (!write_card_file(c, hurry)) {
-        static bool complained = false;
-        if (!complained) std::fprintf(stderr, "[mc] cannot write %s (the card stays in memory and is tried again)\n", c.file.c_str());
-        complained = true;
-        c.dirty = true;
-        return;
+    written(c, write_card_file(c, c.data, hurry));
+}
+
+// The usual write, in the middle of play. Checking the card, reading the old file and its newest copy, and waiting until eight megabytes are on the disk took place between two pictures,
+// and the game stood still for it, longer still with a virus scanner that looks at every new file. Only the copy is made here; the rest goes on beside the game.
+void write_beside() {
+#ifdef __EMSCRIPTEN__
+    write_card(false);
+#else
+    Card &c = g_card;
+    static std::vector<std::uint8_t> copy;  // only touched while nothing is being written, and then by the writer
+    if (!c.present || !c.dirty || c.file.empty() || g_writing) return;
+    const auto from = hitch::Clock::now();
+    {
+        std::lock_guard<std::mutex> hold(c.lock);
+        g_writing = true;  // before the mark goes: after a crash one of the two says that the file is behind
+        if (!c.dirty.exchange(false)) {
+            g_writing = false;
+            return;
+        }
+        c.quiet = 0;
+        copy = c.data;
     }
-    std::fprintf(stderr, "[mc] card file written: %s\n", c.file.c_str());
-    if (g_options.on_memcard_saved) g_options.on_memcard_saved();
+    if (hitch::on()) std::fprintf(stderr, "[hitch] the memory card's copy: %.2f ms of the game's own time\n", hitch::ms_since(from));
+    const auto work = [] {
+        const auto began = hitch::Clock::now();
+        written(g_card, write_card_file(g_card, copy, false));
+        if (hitch::on()) std::fprintf(stderr, "[hitch] the memory card's file: %.1f ms beside the game\n", hitch::ms_since(began));
+        g_writing = false;
+        g_writing.notify_all();
+    };
+    try {
+        std::thread(work).detach();  // the end of the run waits for it (write_card)
+    } catch (const std::system_error &) {
+        work();
+    }
+#endif
 }
 
 }
@@ -893,7 +944,7 @@ void flush_cards() {
     Card &c = g_card;
     test_hook(c);
     if (!c.dirty || c.quiet.fetch_add(1) + 1 < 50) return;
-    write_card(false);
+    write_beside();
 }
 
 // the end of the run (the window was closed, the frame limit was reached, the game stopped, Ctrl+C): the card file is written now
@@ -918,7 +969,7 @@ void flush_cards_now(bool hurry) {
 // the copy could not be written.
 int save_card_after_crash(const char **where) {
     Card &c = g_card;
-    if (!c.present || !c.dirty || c.crash_file.empty()) return 0;
+    if (!c.present || (!c.dirty && !g_writing) || c.crash_file.empty()) return 0;
     std::unique_lock<std::mutex> hold(c.lock, std::defer_lock);
     for (int i = 0; i < 100 && !hold.try_lock(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(5));
     if (!hold.owns_lock()) return 2;

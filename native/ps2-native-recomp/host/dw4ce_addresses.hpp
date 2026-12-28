@@ -87,6 +87,8 @@ struct Addresses {
     std::uint32_t horse_cries;        // (3, sound, place)
     std::uint32_t motion_begins;      // (from which picture of it, motion, number)
     std::uint32_t pads;               // the buttons held on each controller, 0x1C0 bytes apart; 4 behind them those pressed just now
+    // which motions a battle loads (dw4ce_fixes.cpp)
+    std::uint32_t parry_wanted;       // where the loader goes on when somebody needs those for parrying
     // the log
     std::uint32_t stage, names;       // 0: not known
 };

@@ -4,7 +4,8 @@
 - **exoteric33**: [ps2-native-recomp](https://github.com/exoteric33/ps2-native-recomp), the native version this project is built on (MIT,
   commit `041bc89`; what was changed since is in this repository).
 - **Michael** of the Musou Warriors Discord: the PCSX2 patches for Xtreme Legends showed the way. "Load original" without the original
-  disc in the tray uses the address from those patches.
+  disc in the tray uses the address from those patches, and they showed where the game decides about names and life bars, the pause of a
+  Musou attack, the kills of the lightning orb, the computer's parry and the charging of the gauge.
 - **jpd002**: the VLC tables of the film decoder come from [Play!](https://github.com/jpd002/Play-) (BSD 2-clause, notice in
   `native/ps2-native-recomp/runtime/src/ipu/NOTICE`).
 - **AMD**: the upscaling is written after [FidelityFX Super Resolution 1.0](https://github.com/GPUOpen-Effects/FidelityFX-FSR) (MIT, notice in

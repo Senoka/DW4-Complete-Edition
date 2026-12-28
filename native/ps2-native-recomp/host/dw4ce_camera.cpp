@@ -167,7 +167,7 @@ void input(const Cpu &c, std::uint32_t man, bool begins, bool holds, std::uint32
     }
     t.across = stick[0];
     if (stick[0] != 0 || stick[1] != 0) t.left = 0;
-    t.up = std::clamp(t.up - stick[1] * kUp, kUpLeast, kUpMost);
+    t.up = std::clamp(t.up - (s.turn == 2 ? -stick[1] : stick[1]) * kUp, kUpLeast, kUpMost);
 }
 
 void raise(const Cpu &c, std::uint32_t view) {

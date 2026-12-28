@@ -1023,6 +1023,9 @@ fn sample(s: Setup, uin: f32, vin: f32, k: u32) -> u32 {
     let xb = texel_x(s, x0 + 1);
     let ya = texel_y(s, y0);
     let yb = texel_y(s, y0 + 1);
+    if (flat_piece && by_alpha(s)) {
+        return pack4x8unorm(blend_seen(unpack4x8unorm(fetch_at(s, xa, ya, k)), unpack4x8unorm(fetch_at(s, xb, ya, k)), unpack4x8unorm(fetch_at(s, xa, yb, k)), unpack4x8unorm(fetch_at(s, xb, yb, k)), fx, fy));
+    }
     if (s.dec == 0xFFFFFFFFu && s.tpsm <= 1u) {
         // 32-bit colour: the page position and the position inside the page are separate sums of the x and the y part
         let pxa = (xa >> 6u) * 8192u + s.tf.base;
@@ -1186,6 +1189,20 @@ fn blend4(c00: u32, c10: u32, c01: u32, c11: u32, fx: f32, fy: f32) -> u32 {
     let bottom = lerp4(c, d, fx);
     let o = vec4<u32>(clamp(lerp4(top, bottom, fy) + vec4<f32>(0.5), vec4<f32>(0.0), vec4<f32>(255.0)));
     return o.x | (o.y << 8u) | (o.z << 16u) | (o.w << 24u);
+}
+
+// Beside the edge of an icon or a letter its texture holds dots nobody is meant to see: alpha 0, but with a colour. The console reads 2D pieces dot for dot and never mixes the two;
+// upscaled, the samples between them did, and a thin line of that hidden colour ran around the icons (item, buttons, words of the menus). So each dot counts as much as it is seen.
+var<private> flat_piece: bool = false;  // a sprite or an upright rectangle
+fn by_alpha(s: Setup) -> bool {
+    return SCALE > 1u && EDGE_CLAMP && has(s, F_TCC) && ((has(s, F_ABE) && mode(s, 16u, 2u) == 0u) || (!has(s, F_ABE) && has(s, F_ATE)));
+}
+fn blend_seen(c00: vec4<f32>, c10: vec4<f32>, c01: vec4<f32>, c11: vec4<f32>, fx: f32, fy: f32) -> vec4<f32> {
+    let part = vec4<f32>((1.0 - fx) * (1.0 - fy), fx * (1.0 - fy), (1.0 - fx) * fy, fx * fy);
+    let seen = part * vec4<f32>(c00.w, c10.w, c01.w, c11.w);
+    let all_ = seen.x + seen.y + seen.z + seen.w;
+    let w = select(part, seen / max(all_, 1e-6), all_ > 1e-6);
+    return vec4<f32>(c00.xyz * w.x + c10.xyz * w.y + c01.xyz * w.z + c11.xyz * w.w, all_);
 }
 
 fn read_frame(s: Setup, l: Loc, k: u32) -> u32 {
@@ -1725,6 +1742,7 @@ fn shade_at(p: u32, s: Setup, x: i32, y: i32, k: u32, px: f32, py: f32) {
     upscaled_source = (data[p + 1u] & 0x100u) != 0u;
     var at: Attr;
     sharp_sprite = false;
+    flat_piece = false;
     if (FILTER) {
         slopes = false;
     }
@@ -1756,6 +1774,7 @@ fn shade_at(p: u32, s: Setup, x: i32, y: i32, k: u32, px: f32, py: f32) {
             let upright = x0 == x1 || x1 == x2 || x2 == x0;
             let level = fat(p + 25u) == 0.0 && fat(p + 26u) == 0.0;
             let rect = SCALE > 1u && flat && upright && level && has(s, F_TME);
+            flat_piece = rect;
             let a0 = rect && (x1 == x2 || y1 == y2);
             let a1 = rect && (x2 == x0 || y2 == y0);
             let a2 = rect && (x0 == x1 || y0 == y1);
@@ -1890,6 +1909,7 @@ fn shade_at(p: u32, s: Setup, x: i32, y: i32, k: u32, px: f32, py: f32) {
                 dv = dv / q * f32(1u << s.th);
             }
             // one texel to one pixel at the PS2's resolution (within 2 %): 2D art drawn at its own size
+            flat_piece = true;
             sharp_sprite = SHARP != 0u && SCALE > 1u && abs(abs(du) - abs(dx)) <= abs(dx) * 0.02 && abs(abs(dv) - abs(dy)) <= abs(dy) * 0.02;
             // The GS samples a pixel at its top left corner, and 2D art is laid out for that: a sprite from x.5 with texels from u.5
             // puts every pixel on a texel centre. Upscaled, the samples x, x + 1/SCALE ... spread from that corner

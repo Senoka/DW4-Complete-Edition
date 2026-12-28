@@ -14,7 +14,8 @@ if (-not ('Dw4.Discs' -as [type])) { Add-Type -TypeDefinition ([IO.File]::ReadAl
 $Native = Split-Path -Parent $PSScriptRoot
 $Root = Split-Path -Parent $Native
 $Engine = Join-Path $Native 'ps2-native-recomp'
-$Game = Join-Path $Engine 'build\native-dw4ce\ps2run.exe'
+$Game = Join-Path $Engine 'build\native-dw4ce\DW4CompleteEdition.exe'
+$Before = Join-Path $Engine 'build\native-dw4ce\ps2run.exe'  # its name up to 1.17: there until the update is built
 $Core = Join-Path $Engine 'games\dw4ce\core.elf'
 $DiscFile = Join-Path $Native 'discs.txt'
 $Saves = Join-Path $(if ($env:RECOMPLAUNCHER_DATA) { $env:RECOMPLAUNCHER_DATA } else { $Native }) 'saves'  # RecompLauncher keeps them in a folder of its own
@@ -44,7 +45,7 @@ function Open-Picture([string]$name, [int]$width) {
 }
 
 # ---- what is there
-function Test-Built { (Test-Path -LiteralPath $Game) -and (Test-Path -LiteralPath $Core) }
+function Test-Built { ((Test-Path -LiteralPath $Game) -or (Test-Path -LiteralPath $Before)) -and (Test-Path -LiteralPath $Core) }
 function Test-Disc([string]$key) { $State.Discs[$key] -and (Test-Path -LiteralPath $State.Discs[$key]) }
 function Test-Discs { Test-Disc 'XL' }  # Dynasty Warriors 4 itself is not needed: all of it is on this disc too
 function Test-EmpiresBuilt { Test-Path -LiteralPath (Join-Path $Engine 'games\dw4ce\menu_emp.bin') }  # port.sh makes it only with the disc of Empires
@@ -273,14 +274,14 @@ function Stop-Build {
 
 # ---- playing
 function Get-Running {
-    foreach ($p in @(Get-Process ps2run -ErrorAction SilentlyContinue)) { try { if ($p.Path -eq $Game) { return $p } } catch { } }
+    foreach ($p in @(Get-Process DW4CompleteEdition, ps2run -ErrorAction SilentlyContinue)) { try { if ($p.Path -eq $Game -or $p.Path -eq $Before) { return $p } } catch { } }
 }
 
 function Start-Game {
     if ($State.Play) { return }
     if (Get-Running) { Show-HomeNote 'The game is already running.'; return }
     Read-Discs
-    if (-not (Test-Built) -or -not (Test-Discs)) { Show-Page 'Setup'; return }
+    if (-not (Test-Built) -or -not (Test-Path -LiteralPath $Game) -or -not (Test-Discs)) { Show-Page 'Setup'; return }
     $full = if ($Ui.Full.IsChecked) { ' --fullscreen' } else { '' }
     # the same start as without the launcher; "< nul" so that it never waits for a key in a window nobody sees
     $psi = New-Object Diagnostics.ProcessStartInfo 'cmd.exe', ('/d /c ""{0}"{1} < nul"' -f $PlayFile, $full)

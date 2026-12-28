@@ -34,8 +34,14 @@ struct Settings {
     bool turn_lock = true; // an attack turns to the one it hits, whatever the stick says. Off: as in Empires, where the stick comes first (Xtreme Legends only)
     int upscaling = 0;     // how a picture smaller than the screen is enlarged: 0 plainly, 1 with AMD's FSR 1 (ps2/video.hpp)
     int whistle = 1;       // HORSE WHISTLE: the player's horse comes (dw4ce_whistle.cpp). 0 off, 1 with L3, 2 with up on the D-pad
+    // from the lists of players (dw4ce_fixes.cpp)
+    bool names = false;    // NAMES AND LIFE: over people near by they are always there
+    bool musou_pause = true;  // MUSOU PAUSE: everything stands still for a moment when a player begins a Musou attack
+    bool charge_reward = false;  // CHARGE REWARD: filling the Musou gauge by hand gives a bonus and some life
+    bool smart_cpu = false;  // SMARTER CPU: computer officers parry and finish their strings of blows
+    bool fixes = true;     // BATTLE FIXES (on from the start since 2026-12-28, the owner's word): slips in the tables of moves, and whom a bolt of lightning finishes counts
     bool unique = false;   // the better known officers have the weapons and moves of characters that suit them (dw4ce_unique.cpp)
-    bool turn = false;     // the right stick turns the camera
+    int turn = 0;          // the right stick turns the camera; 2: with up and down the other way round
     bool center_attack = false;  // L1 brings the camera behind the player while he attacks
     bool center = false;   // guarding brings the camera behind the player also while running
     bool xbox = false;     // the buttons of an Xbox controller in the games' texts and pictures
@@ -158,7 +164,8 @@ namespace graphics {
 enum Row { level_view, troop_view, soldiers, field_of_view, camera_height, turn_camera, center_camera, attack_centering, cpu_power, fps_unlock, defaults,                   // the battle
            effects, fx_shadows, fx_shade, fx_light, fx_surfaces, fx_glow, fx_sunbeams, fx_lens, fx_colors, fx_edges, fx_defaults,                        // the effects
            resolution, upscaling, texture_filter, detail_distance, scenery_detail, aspect, vsync, frame_skip, renderer, buttons, screen_defaults,                           // the screen
-           squad_size, mass_battles, turn_lock, unique_officers, horse_whistle, sounds_at_once };
+           squad_size, mass_battles, turn_lock, unique_officers, horse_whistle,                                                                          // the battle, on the games' own pages
+           names_and_life, musou_pause, charge_reward, smarter_cpu, battle_fixes, sounds_at_once };
 constexpr int kPages = 3, kAllRows = squad_size, kMostRows = effects > resolution - effects ? effects : resolution - effects;  // of all pages, and of the longest one
 constexpr int page_of(int row) { return row >= resolution ? 2 : row >= effects ? 1 : 0; }
 constexpr int first_of(int page) { return page >= 3 ? static_cast<int>(squad_size) : page == 2 ? static_cast<int>(resolution) : page ? static_cast<int>(effects) : 0; }
@@ -173,6 +180,7 @@ inline std::uint32_t filter_places(int step) { return step <= 0 ? 0u : 1u << (st
 constexpr int kLevels = 3;        // of an effect, besides off
 constexpr int kFps[] = {60, 120, 180, 240, 480}, kFpsSteps = 4;  // pictures a second, at most; more than 480 it cannot do (between::kMostPictures)
 int fx_level(int row);            // where an effect stands
+bool switched_on(int row);        // a row of a battle setting that is on or off
 bool fx_switch(int row);          // it can only be on or off
 int smooth_edges_were(Settings s);
 std::string effects_text();       // for the log
@@ -251,6 +259,14 @@ namespace whistle {
 void input(const ps2::Cpu &c, std::uint32_t man, std::uint32_t buttons, std::uint32_t player_record);  // a player in control
 std::uint32_t horse_moves(ps2::Cpu &);  // a hook: one horse is about to be moved on
 void forget();                          // a battle is over, or a state was loaded
+}
+
+// What players have wished for, and slips of the original (dw4ce_fixes.cpp)
+namespace fixes {
+std::uint32_t styles_joined(ps2::Cpu &), parry_loaded(ps2::Cpu &), musou_begun(ps2::Cpu &), gauge_moves(ps2::Cpu &), bolt_thrown(ps2::Cpu &), bolt_made(ps2::Cpu &), somebody_finished(ps2::Cpu &), thing_hits(ps2::Cpu &), blow_meets(ps2::Cpu &);  // hooks
+void every_frame();
+void forget();   // a battle is over
+void loaded();   // a state was loaded
 }
 
 // How often the game itself has moved on while somebody was in control, and the frame it did so last

@@ -165,7 +165,7 @@ void check_sizes() {
 }  // namespace
 
 // The main menu: whatever was remembered of a battle goes. Also when it was left with Select + Start in the middle of it, where no end of a battle is ever seen.
-void battle_is_over() { far_people::forget(), hidden::forget(), far_models::forget(), objects::forget(), squads::forget(), whistle::forget(); }
+void battle_is_over() { far_people::forget(), hidden::forget(), far_models::forget(), objects::forget(), squads::forget(), whistle::forget(), fixes::forget(); }
 
 namespace {
 
@@ -745,6 +745,15 @@ constexpr Hook kHooks[] = {
     HOOK(0x1CF324, pairs_cleared_s2),
     HOOK(0x1E0178, player_input),
     HOOK(0x1D0080, whistle::horse_moves),
+    HOOK(0x1CA078, fixes::styles_joined),
+    HOOK(0x1CA1B0, fixes::parry_loaded),
+    HOOK(0x1DBDB8, fixes::musou_begun),
+    HOOK(0x1C0930, fixes::gauge_moves),
+    HOOK(0x1BD53C, fixes::bolt_thrown),
+    HOOK(0x1BD560, fixes::bolt_made),
+    HOOK(0x1BC36C, fixes::somebody_finished),
+    HOOK(0x1E2B68, fixes::thing_hits),
+    HOOK(0x1BB9F0, fixes::blow_meets),
     HOOK(0x1C0090, attack_turns),
     HOOK(0x1598F0, fog_far),
     HOOK(0x18DEC8, level_matrices),
@@ -980,7 +989,7 @@ void on_program(const std::string &name) {
     use_hooks(name.empty() ? g_boot_game : name == kEmpiresProgram ? Game::Empires : Game::Other);
     g_applied = {};
     g_speed = {};
-    far_people::forget(), hidden::forget(), far_models::forget(), objects::forget(), squads::forget(), whistle::forget();
+    far_people::forget(), hidden::forget(), far_models::forget(), objects::forget(), squads::forget(), whistle::forget(), fixes::forget();
     if (g_running == Game::Empires) empires::starts();
     if (g_running != Game::Other) edited::starts(g_running == Game::Empires);
     playlog::program(g_running == Game::Empires ? "Empires" : g_running == Game::Xl ? "Xtreme Legends" : "another");
@@ -1024,6 +1033,7 @@ const Settings &settings() {
         Settings o;
         o.unique = false;
         o.whistle = 0;
+        o.fixes = false;
         return o;
     }();
     const Settings &s = chosen();
@@ -1046,7 +1056,7 @@ void start_xl() { request_program("", 0, true); }
 
 void install(const std::string &program) {
     g_options.on_input = every_frame;
-    g_options.on_loaded = [] { check_sizes(), bring_kinds(), far_people::forget(), hidden::forget(), far_models::forget(), objects::forget(), playlog::forget(), squads::forget(), edited::forget(), whistle::forget(); };
+    g_options.on_loaded = [] { check_sizes(), bring_kinds(), far_people::forget(), hidden::forget(), far_models::forget(), objects::forget(), playlog::forget(), fixes::loaded(), squads::forget(), edited::forget(), whistle::forget(); };
     g_options.on_report = playlog::marked;
     g_options.on_program = on_program;
     playlog::start("");
@@ -1118,6 +1128,112 @@ void give_bonus() {
     }
 }
 
+// DW4_NEXT=<frame>:<near>[:<element of the weapon>[:<its step>[:<gauge: 1 full, 2 full and little life, 3 empty at first, 4 and less than half of his life>]]]: at that frame the player is put before
+// the nearest enemy on foot, looking at him. To try what a blow does: DW4_HITS=1 tells whom it met
+void next_to_enemy() {
+    static const char *spec = std::getenv("DW4_NEXT");
+    static float x = 0, y = 0, z = 0;
+    static std::uint32_t best = 0;
+    constexpr unsigned kBefore = 240;  // so long before, he is put near their nearest squad, so that there are people of it
+    unsigned long long at = 0;
+    float near = 0;
+    int element = -1, step = 3, gauge = 0;
+    if (!spec || std::sscanf(spec, "%llu:%f:%d:%d:%d", &at, &near, &element, &step, &gauge) < 2 || frame_count() + kBefore < at || !ld32(here().characters)) return;
+    const std::uint32_t man = character(0), most = ld16(man + 0x1E2), ours = ld32(ld32(here().players)), side = ours ? ld8(ours + 0x4E) : 4;
+    const auto put = [&] {  // the game has its own word on where he is in the same picture: three times
+        place(man, x, y, z);
+        for (const std::uint32_t o : {0x7Cu, 0x84u}) stf(man + o, 3.14159265f);
+    };
+    const std::uint64_t since = frame_count() + kBefore - at;
+    if (since == 0) {
+        float least = 1e9f;
+        for (std::uint32_t i = 0; i < kSquadCount; ++i) {
+            const std::uint32_t s = here().squads + i * kSquadSize;
+            const float far = std::hypot(ldf(s + 0x10) - ldf(man), ldf(s + 0x14) - ldf(man + 8));
+            if (!ld8(s + 0x50) || !ld32(s) || ld8(s + 0x4E) == side || ld8(s + 0x4E) > 3 || far >= least) continue;
+            least = far, x = ldf(s + 0x10), z = ldf(s + 0x14) + 600, y = ldf(man + 4);
+        }
+        std::fprintf(stderr, "[next] a squad %.0f away\n", static_cast<double>(least));
+    }
+    if (since < 4) put();
+    if (frame_count() < at) return;
+    if (element >= 0) st8(man + 0x210, static_cast<std::uint8_t>(element)), st8(man + 0x211, static_cast<std::uint8_t>(step));
+    // nobody dies, to see a row of blows to its end; DW4_NEXT_DIE=1: they do; =<life>: they have so much in every picture, so only a blow that takes more finishes them
+    static const int mortal = std::getenv("DW4_NEXT_DIE") ? std::atoi(std::getenv("DW4_NEXT_DIE")) : 0;
+    static const std::uint64_t weak = std::getenv("DW4_NEXT_WEAK") ? std::strtoull(std::getenv("DW4_NEXT_WEAK"), nullptr, 10) : ~0ull;  // from so many pictures on everybody of theirs has 5 of life left
+    for (std::uint32_t i = 1; mortal != 1 && i < people(); ++i)
+        if (const std::uint32_t e = character(i); squad_of(i) && static_cast<std::int16_t>(ld16(e + 0x1DE)) > 0) st16(e + 0x1DE, static_cast<std::uint16_t>((frame_count() - at >= weak ? 5 : mortal ? mortal : ld16(e + 0x1DC)) * 16));
+    st16(man + 0x19A, static_cast<std::uint16_t>(ld16(man + 0x19A) / 11 * 11 + 9));  // a strong weapon: six blows in a row
+    if (gauge == 1 || gauge == 2) st16(man + 0x1E4, static_cast<std::uint16_t>(most * 16));
+    if (gauge >= 3 && frame_count() == at) st16(man + 0x1E4, 0);
+    if (gauge != 4 || frame_count() == at) st16(man + 0x1DE, static_cast<std::uint16_t>(ld16(man + 0x1DC) * (gauge == 2 ? 2 : gauge == 4 ? 7 : 16)));  // 4: empty and less than half of his life, once
+    if (frame_count() == at) {
+        float least = 1e9f;
+        for (std::uint32_t i = 1; i < people(); ++i) {
+            const std::uint32_t e = character(i), squad = squad_of(i);
+            const float far = std::hypot(ldf(e) - ldf(man), ldf(e + 8) - ldf(man + 8));
+            if (!squad || ld8(squad + 0x4E) == side || static_cast<std::int16_t>(ld16(e + 0x1DE)) <= 0 || is_down(e) || ld8_wide(e + 0x1AF) != kNobody || far >= least) continue;
+            least = far, best = i;
+        }
+        if (best) x = ldf(character(best)), y = ldf(character(best) + 4), z = ldf(character(best) + 8) + near;
+        else x = 0;
+        std::fprintf(stderr, "[next] before %u, who was %.0f away; he has style %u, life %u, gauge %u of %u\n", best, static_cast<double>(least), ld8(man + 0x191), ld16(man + 0x1DE) / 16, ld16(man + 0x1E4) / 16, most);
+    }
+    if (frame_count() < at + 3 && x != 0) put();
+    static const bool where = std::getenv("DW4_NEXT_LOG") != nullptr;  // in every picture, where that enemy is, as seen from him
+    if (where && best) {
+        const std::uint32_t e = character(best);
+        const float dx = ldf(e) - ldf(man), dz = ldf(e + 8) - ldf(man + 8), way = ldf(man + 0x84);
+        std::fprintf(stderr, "[where] %llu: move %u at %.0f; he is %.0f ahead, %.0f aside, %.0f up, his move %u at %.0f, life %d\n", static_cast<unsigned long long>(frame_count() - at), ld16(man + 0x40), static_cast<double>(ldf(man + 0x44)),
+                     static_cast<double>(dx * std::sin(way) + dz * std::cos(way)), static_cast<double>(dx * std::cos(way) - dz * std::sin(way)), static_cast<double>(ldf(e + 4) - ldf(man + 4)), ld16(e + 0x40), static_cast<double>(ldf(e + 0x44)),
+                     static_cast<std::int16_t>(ld16(e + 0x1DE)) / 16);
+    }
+    static const bool alone = std::getenv("DW4_NEXT_ALONE") != nullptr;  // the two of them, everybody else is far away
+    for (std::uint32_t i = 1; alone && best && i < people(); ++i)
+        if (i != best && squad_of(i)) place(character(i), ldf(man) + 9000, ldf(man + 4), ldf(man + 8) + static_cast<float>(i) * 100);
+    static const bool guards = std::getenv("DW4_NEXT_GUARD") != nullptr;  // that enemy looks at him and guards, whatever he does: the mark of a guard in the row of his move
+    if (guards && best && ld32(character(best) + 0x5C) && ld16(character(best) + 0x40) < 17) {
+        st32(ld32(character(best) + 0x5C), ld32(ld32(character(best) + 0x5C)) | 0x10);
+        for (const std::uint32_t o : {0x7Cu, 0x84u}) stf(character(best) + o, ldf(man + 0x84) > 0 ? ldf(man + 0x84) - 3.14159265f : ldf(man + 0x84) + 3.14159265f);
+    }
+    static const bool strong = std::getenv("DW4_NEXT_STRONG") != nullptr;  // everybody else has a strong weapon too
+    for (std::uint32_t i = 1; strong && i < people(); ++i)
+        if (const std::uint32_t e = character(i); ld8(e + 0x191) < 55) st16(e + 0x19A, static_cast<std::uint16_t>(ld16(e + 0x19A) / 11 * 11 + 9));
+    static const std::uint64_t parry = std::getenv("DW4_NEXT_PARRY") ? std::strtoull(std::getenv("DW4_NEXT_PARRY"), nullptr, 10) : 0;  // so many pictures after that he begins to parry, as the game lets him do it
+    if (parry && best && frame_count() == at + parry) {
+        const std::uint32_t e = character(best), row = ld32(e + 0x64) + 0x6C0;  // what 0x1C4F90 writes for move 108
+        st16(e + 0x40, 0x6C), st16(e + 0x42, 0x1FF), st32(e + 0x5C, row), st32(e + 0x58, ld32(row + 4)), st32(e + 0x60, ld32(e + 0x68)), stf(e + 0x44, 0.0f);
+        stf(e + 0x48, static_cast<float>(ld32(ld32(row + 4) + 4))), stf(e + 0x4C, 1.0f), stf(e + 0x50, 1.0f);
+        std::fprintf(stderr, "[next] %u, style %u, begins to parry: motion %X, %u long\n", best, ld8(e + 0x191), ld32(row + 4), ld32(ld32(row + 4) + 4));
+    }
+    static bool begun = false;  // he stands right before him until the first blow
+    if (const std::uint32_t now = ld16(man + 0x40); alone && best && !begun) {
+        const std::uint32_t his = ld16(character(best) + 0x40);
+        if (now >= 150 && now != 169 && (his == 103 || his == 104 || (his > 16 && his < 51))) begun = true;
+        else
+            for (const std::uint32_t o : {0x00u, 0x10u, 0x90u}) {  // only aside: with another height he would fall
+                stf(character(best) + o, ldf(man) + near * std::sin(ldf(man + 0x84)));
+                stf(character(best) + o + 8, ldf(man + 8) + near * std::cos(ldf(man + 0x84)));
+            }
+    }
+    static const std::uint32_t around = std::getenv("DW4_NEXT_AROUND") ? static_cast<std::uint32_t>(std::atoi(std::getenv("DW4_NEXT_AROUND"))) : 0;  // while he makes this move: everybody of theirs within 450
+    if (around && ld16(man + 0x40) == around)
+        for (std::uint32_t i = 1; i < people(); ++i) {
+            const std::uint32_t e = character(i), squad = squad_of(i);
+            const float dx = ldf(e) - ldf(man), dz = ldf(e + 8) - ldf(man + 8), way = ldf(man + 0x84);
+            if (!squad || ld8(squad + 0x4E) == side || std::hypot(dx, dz) > 450) continue;
+            std::fprintf(stderr, "[around] %llu %.0f %u %.0f %.0f %.0f %u %.0f\n", static_cast<unsigned long long>(frame_count() - at), static_cast<double>(ldf(man + 0x44)), i, static_cast<double>(dx * std::sin(way) + dz * std::cos(way)),
+                         static_cast<double>(dx * std::cos(way) - dz * std::sin(way)), static_cast<double>(ldf(e + 4) - ldf(man + 4)), ld16(e + 0x40), static_cast<double>(ldf(e + 0x44)));
+        }
+    static int life = -1;
+    if (const int now = static_cast<std::int16_t>(ld16(man + 0x1DE)) / 16; gauge == 4 && now != life) std::fprintf(stderr, "[life] %llu: %d, gauge %d\n", static_cast<unsigned long long>(frame_count() - at), life = now, ld16(man + 0x1E4) / 16);
+    static std::uint32_t move = ~0u;  // every move he makes from then on
+    if (const std::uint32_t now = ld16(man + 0x40); now != move) {
+        move = now;
+        std::fprintf(stderr, "[move] %llu: %u, gauge %d, life %d, flags %08X\n", static_cast<unsigned long long>(frame_count() - at), now, ld16(man + 0x1E4) / 16, ld16(man + 0x1DE) / 16, ld32(man + 0x1A0));
+    }
+}
+
 // DW4_STAND=<frame>:<x>:<y>:<z>:<direction in degrees>: at that frame the player is put there and looks that way, to see a certain place
 void stand_there() {
     static const char *visit = std::getenv("DW4_VISIT");
@@ -1173,6 +1289,7 @@ void every_frame() {
     hold_words();
     give_bonus();
     stand_there();
+    next_to_enemy();
     clock_frames();
     if (g_xl) apply_settings();
     enhanced::every_frame();
@@ -1181,7 +1298,7 @@ void every_frame() {
     if (g_modded) menu::every_frame();
     if (g_running != Game::Other) layout::every_frame();
     if (g_running == Game::Empires) empires::every_frame();
-    if (g_running != Game::Other) crowd::every_frame();
+    if (g_running != Game::Other) crowd::every_frame(), fixes::every_frame();
     if (g_pilot.on) pilot_menus();
     count_people();
     if (g_running != Game::Other) playlog::every_frame();
