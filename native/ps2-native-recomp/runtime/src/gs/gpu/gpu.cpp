@@ -693,6 +693,32 @@ struct SetupCache {
     std::uint64_t drawn_seq = 0;
     bool drawn = false;
 } g_setup_cache;
+// The registers the words of a set-up are made from (make_setup, make_mip), as they were when the cache was made. A game writes them again before every strip, mostly with what they held:
+// in the largest battles of DW4XL 7,000 of 9,500 set-ups a picture came out word for word as before, and each sent its strip the slow way. PS2_SETUP_KEEP=0: made anew after every write.
+struct SetupRegs {
+    std::uint64_t of[17];
+    SetupRegs() = default;
+    SetupRegs(const State &st, std::uint64_t attr) {
+        const Context &c = st.ctx[(attr >> 9) & 1u];
+        const std::uint64_t now[17] = {c.tex0, c.clamp, c.tex1, c.tex2, c.miptbp1, c.miptbp2, c.scissor, c.alpha, c.test, c.fba, c.frame, c.zbuf, st.scanmsk, st.texa, st.fogcol, st.colclamp, st.pabe};
+        std::memcpy(of, now, sizeof of);
+    }
+} g_setup_regs;
+std::uint64_t g_setups_made = 0, g_setups_kept = 0;
+// Whether the cache holds the set-up of now. `attr`: as in draw()
+[[gnu::always_inline]] inline bool setup_kept(const State &st, std::uint64_t attr) {
+    SetupCache &cache = g_setup_cache;
+    if (cache.attr != attr || cache.clut != g_clut_slot || (cache.waits && hw::live_ready_changed(cache.ready_seen))) return false;
+    if (cache.generation == g_setup_generation) return true;
+    static const bool on = os::env("PS2_SETUP_KEEP") != "0";
+    if (!on || g_live) return false;
+    const SetupRegs now(st, attr);
+    std::uint64_t other = 0;
+    for (int i = 0; i < 17; ++i) other |= now.of[i] ^ g_setup_regs.of[i];
+    if (other) return false;
+    cache.generation = g_setup_generation, ++g_setups_kept;
+    return true;
+}
 // The pages colour and depth can lie in within the scissor box of the current set-up. A crowd changes the set-up thousands of times a frame (textures and
 // palettes) and this hardly ever, so it is worked out only when the buffers or the box change.
 struct BoxPages {
@@ -6669,9 +6695,8 @@ void draw(const State &st, const Vertex *v, int count) {
     const std::uint32_t prim = static_cast<std::uint32_t>(st.prim) & 7u;
     const Context &c = st.ctx[(attr >> 9) & 1u];
     SetupCache &cache = g_setup_cache;
-    if (cache.generation != g_setup_generation || cache.attr != attr || cache.clut != g_clut_slot
-        || (cache.waits && hw::live_ready_changed(cache.ready_seen))
-        ) {
+    if (!setup_kept(st, attr)) {
+        g_setup_regs = SetupRegs(st, attr), ++g_setups_made;
         cache.generation = g_setup_generation;
         cache.attr = attr;
         cache.clut = g_clut_slot;
@@ -7121,6 +7146,8 @@ void draw(const State &st, const Vertex *v, int count) {
         emit_all();
     }
 }
+
+#include "run.inl"
 
 void image_begin(const State &s) {
     flush_image();
@@ -7657,6 +7684,11 @@ void write_state(const std::vector<std::uint32_t> &vram, std::uint32_t scale, co
 }
 
 void stats() {
+#if defined(__SSE4_1__)
+    if (g_run_fours)
+        std::fprintf(stderr, "[runs] %llu corners four at a time, %llu one by one; set-ups made %llu, kept %llu\n", static_cast<unsigned long long>(g_run_fours), static_cast<unsigned long long>(g_run_ones),
+                     static_cast<unsigned long long>(g_setups_made), static_cast<unsigned long long>(g_setups_kept));
+#endif
     if (g_mode == Mode::off) return;
     if (g_live) hw::live_stats();
     if (tiles::owner()) finish_tiles(true);  // the lists of the batches that were flushed but not submitted yet count in the fingerprint below; not from the emulation thread,

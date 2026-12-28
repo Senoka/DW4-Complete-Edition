@@ -4,6 +4,7 @@
 
 #include "gs/gif.hpp"
 #include "gs/gs.hpp"
+#include "gs/queue.hpp"
 #include "ipu/ipu.hpp"
 #include "hw.hpp"
 #include "ps2/memory.hpp"
@@ -117,7 +118,7 @@ void deliver(int ch, std::uint32_t address, std::uint32_t qwc) {
     }
     switch (ch) {
     case 0: vif::transfer(0, data, qwc); break;
-    case 1: vif::transfer(1, data, qwc); break;
+    case 1: if (data == buffer.data()) vif::transfer(1, data, qwc); else vif::transfer_block(data, qwc); break;
     case 2: gif::transfer(3, data, qwc); break;
     case 9:
         for (std::uint32_t i = 0; i < qwc; ++i)
@@ -423,7 +424,17 @@ bool chain_ends_after_current(const Channel &c) {
     return id == 0 || id == 7 || ((c.chcr & 0x80u) && (c.chcr & 0x80000000u));
 }
 
+void work_chain(int ch);
+
+// (the program stands still from here to the end of the chain, or to where it is held up)
 void run_chain(int ch) {
+    if (ch != 1) return work_chain(ch);
+    gs::queue::shelf::open();
+    work_chain(ch);
+    gs::queue::shelf::close();
+}
+
+void work_chain(int ch) {
     Channel &c = g_ch[ch];
     const bool mfifo = ch == mfifo_channel();
     if (c.qwc) {

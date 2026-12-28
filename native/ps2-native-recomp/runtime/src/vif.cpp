@@ -590,6 +590,51 @@ void decode(int unit, std::uint32_t cmd) {
     }
 }
 
+// The emulation thread only keeps step with VIF1 while the vector thread does the work, but it did so with the whole of execute(): 97,000 commands a picture in the largest
+// battles of DW4XL, a tenth of that thread's time. Nearly all are UNPACKs (whose data it does not look at), NOPs and starts of programs. Those are stepped over here, with
+// every register of the unit as execute() leaves it. Anything else, or with its interrupt bit set, ends the walk. PS2_VIF_SKIM=0: off.
+std::size_t skim(Unit &u, History &h, const std::uint32_t *words, std::size_t pos, std::size_t count, std::uint64_t base) {
+    static constexpr std::uint8_t kBits[16] = {32, 16, 8, 16, 64, 32, 16, 32, 96, 48, 24, 48, 128, 64, 32, 16};  // of one element, by the command's low four bits
+    const bool adding = u.mode >= 2;  // the row registers change with the data
+    std::uint32_t wl = 0, cl = 0;
+    bool filling = false, held_unpack = false;
+    const auto cycle_changed = [&] { wl = write_length(u), cl = cycle_length(u, wl), filling = wl > cl, held_unpack = (u.cycle & 0xFFu) > wl && u.ofst != 0; };
+    cycle_changed();
+    while (pos < count) {
+        const std::uint32_t cmd = words[pos], op = cmd >> 24;  // (the interrupt bit makes it one that is not known here)
+        if ((op & 0xE0u) == 0x60u) {
+            if (adding || filling) break;
+            const std::uint32_t num = (cmd >> 16) & 0xFFu, need = ((num ? num : 256u) * kBits[op & 15u] + 31u) >> 5;
+            if (pos + 1 + need > count) break;
+            if (!(held_unpack && ((cmd >> 15) & 1u))) u.vu_pending = false;
+            u.num = 0;
+            h.last[h.head++ & 7u] = {cmd, need, base + pos};
+            pos += 1 + need;
+        } else if (op == 0x00u) {
+            h.last[h.head++ & 7u] = {cmd, 0, base + pos};
+            ++pos;
+        } else if (op == 0x14u || op == 0x17u) {  // run_vu
+            u.top = u.tops, u.itop = u.itops;
+            u.dbf = !u.dbf;
+            u.tops = u.base + (u.dbf ? u.ofst : 0);
+            u.vu_pending = u.ofst != 0 && defer_enabled();
+            h.last[h.head++ & 7u] = {cmd, 0, base + pos};
+            ++pos;
+        } else if (op == 0x01u) {
+            u.cycle = cmd & 0xFFFFu;
+            cycle_changed();
+            if ((u.cycle & 0xFFu) <= wl) u.vu_pending = false;
+            h.last[h.head++ & 7u] = {cmd, 0, base + pos};
+            ++pos;
+        } else {
+            break;
+        }
+        u.code = cmd;
+        ++g_commands[1][op];
+    }
+    return pos;
+}
+
 // `base` is the stream position of words[0], for the history.
 std::size_t run(int unit, const std::uint32_t *words, std::size_t count, std::uint64_t base) {
     const bool vu_thread = on_vu_thread();
@@ -597,8 +642,10 @@ std::size_t run(int unit, const std::uint32_t *words, std::size_t count, std::ui
     const Ctx c{side ? g_vu_side : g_units[unit], vu_thread, unit == 1 && gs::queue::vu_active() && !vu_thread};
     Unit &u = c.u;
     History &h = g_hist[side ? 2 : unit];
+    static const bool quick = [] { const char *e = std::getenv("PS2_VIF_SKIM"); return !(e && e[0] == '0') && !std::getenv("PS2_TRACE_VIF1"); }();
     std::size_t pos = 0;
     while (pos < count && !u.stalled) {
+        if (c.dry && quick && (pos = skim(u, h, words, pos, count, base)) >= count) break;
         const std::uint32_t cmd = words[pos];
         const std::size_t start = pos + 1;
         const std::uint32_t need = data_words(cmd, u);
@@ -703,6 +750,8 @@ void describe_vu1() {
     }
 }
 
+static void take_words(int unit, const std::uint32_t *words, std::uint32_t count);
+
 // `count` words, not quadwords: the 64 bits of a DMA tag that a chain with the tag transfer enabled sends ahead of its data are two
 // words, and a command waiting for data (an UNPACK that spans several tags) takes exactly those two.
 void transfer_words(int unit, const std::uint32_t *words, std::uint32_t count) {
@@ -711,6 +760,17 @@ void transfer_words(int unit, const std::uint32_t *words, std::uint32_t count) {
         return;
     }
     if (shadow(unit)) gs::queue::vu().post(gs::queue::kVif1, count, 0, words, count * 4);
+    take_words(unit, words, count);
+}
+
+void transfer_block(const std::uint8_t *data, std::uint32_t qwc) {
+    const void *copy = qwc >= 16 && shadow(1) ? gs::queue::shelf::place(data, qwc * 16) : nullptr;
+    if (!copy) return transfer(1, data, qwc);
+    gs::queue::vu().post_pointer(gs::queue::kVif1, qwc * 4, 0, copy, qwc * 16);
+    take_words(1, reinterpret_cast<const std::uint32_t *>(data), qwc * 4);
+}
+
+static void take_words(int unit, const std::uint32_t *words, std::uint32_t count) {
     Unit &u = state(unit);
     g_hist[hist_index(unit)].received += count;
     if (u.pending.empty() && !u.stalled) {

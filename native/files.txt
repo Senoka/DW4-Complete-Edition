@@ -91,6 +91,7 @@ native/ps2-native-recomp/host/dw4ce_hidden.cpp
 native/ps2-native-recomp/host/dw4ce_icons.cpp
 native/ps2-native-recomp/host/dw4ce_icons.inc
 native/ps2-native-recomp/host/dw4ce_kingdoms.inc
+native/ps2-native-recomp/host/dw4ce_land.cpp
 native/ps2-native-recomp/host/dw4ce_looks.cpp
 native/ps2-native-recomp/host/dw4ce_looks.inc
 native/ps2-native-recomp/host/dw4ce_mainmenu.cpp
@@ -223,6 +224,7 @@ native/ps2-native-recomp/runtime/src/gs/gpu/hwstat.cpp
 native/ps2-native-recomp/runtime/src/gs/gpu/hwstat.hpp
 native/ps2-native-recomp/runtime/src/gs/gpu/mip_span.hpp
 native/ps2-native-recomp/runtime/src/gs/gpu/overlay.hpp
+native/ps2-native-recomp/runtime/src/gs/gpu/run.inl
 native/ps2-native-recomp/runtime/src/gs/gpu/setup.hpp
 native/ps2-native-recomp/runtime/src/gs/gpu/shader_cache.cpp
 native/ps2-native-recomp/runtime/src/gs/gpu/shader_cache.hpp
@@ -290,6 +292,8 @@ native/ps2-native-recomp/runtime/src/vu_jit_web.hpp
 native/ps2-native-recomp/runtime/src/vu_live.cpp
 native/ps2-native-recomp/runtime/src/vu_micro.cpp
 native/ps2-native-recomp/runtime/src/vu_micro.hpp
+native/ps2-native-recomp/runtime/src/vu_native.cpp
+native/ps2-native-recomp/runtime/src/vu_native.hpp
 native/ps2-native-recomp/scripts/autotests.py
 native/ps2-native-recomp/scripts/boot2.awk
 native/ps2-native-recomp/scripts/bootstrap.ps1

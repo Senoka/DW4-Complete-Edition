@@ -28,6 +28,8 @@ extern Mode g_current_mode;  // set by init(); read through mode() on every shap
 inline Mode mode() { return g_current_mode; }
 bool init(Mode m);
 void draw(const State &s, const Vertex *v, int count);
+std::uint32_t run(State &s, const std::uint8_t *corners, std::uint32_t count, bool fogged);  // a strip at once (run.inl)
+inline std::uint32_t g_run_drawn = 0;  // the shapes the last run() took
 extern const bool g_tell_packets;  // PS2_PACKETS=<file>: for every picture, how many corners the game sent in vain (gpu.cpp, packet_over)
 void packet_over(std::uint32_t corners, std::uint64_t shapes);
 void image_begin(const State &s);

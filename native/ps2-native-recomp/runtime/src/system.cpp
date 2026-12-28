@@ -28,6 +28,7 @@
 #include "ps2/state_request.hpp"
 #include "ps2/system.hpp"
 #include "ps2/video.hpp"
+#include "vu_native.hpp"
 
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
@@ -1579,6 +1580,8 @@ int run() {
     if (const std::string path = os::env("PS2_DUMP_AUDIO"); !path.empty()) iop::spu2::dump_audio(path.c_str());
     if (std::getenv("PS2_TRACE_SPU2")) iop::spu2::dump_voices();
     dmac::stats();
+    gs::queue::shelf::stats();
+    vu::native::stats();
     gif::stats();
     vif::stats();
     if (const std::uint64_t skipped = hw::spin_skipped_cycles())
@@ -1642,6 +1645,7 @@ void run_vu_thread() {
         while (in.peek(h, payload)) {
             switch (h.type) {
             case gs::queue::kVif1: vif::transfer_words(1, reinterpret_cast<const std::uint32_t *>(payload), h.arg0); break;
+            case gs::queue::kShelfDone: gs::queue::shelf::read(h.arg0); break;
             case gs::queue::kVif1Write: vif::write(1, h.arg0, h.arg1); break;
             case gs::queue::kGif: gif::transfer(static_cast<int>(h.arg0), payload, h.arg1); break;
             case gs::queue::kPath3Idle: gif::vif1_idle(); break;

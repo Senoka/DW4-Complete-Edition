@@ -7,7 +7,7 @@
 
 namespace ps2::gs::queue {
 
-enum Type : std::uint32_t { kWrap, kGif, kGifReset, kReset, kSoftReset, kVblank, kPresent, kDownload, kVif1, kVif1Write, kVuReset, kState, kVuFence, kDownloadAsync, kPath3Idle, kDownloadTrip, kIdle };
+enum Type : std::uint32_t { kWrap, kGif, kGifReset, kReset, kSoftReset, kVblank, kPresent, kDownload, kVif1, kVif1Write, kVuReset, kState, kVuFence, kDownloadAsync, kPath3Idle, kDownloadTrip, kIdle, kShelfDone };
 
 enum class Role { Emulation, Vu, Render };
 
@@ -59,6 +59,9 @@ public:
     // kLent), and this ring keeps that message's space from its producer until `out`'s consumer has popped the pointer. At most a
     // quarter of this ring is kept so (beyond that its consumer waits for `out`'s consumer), so its producer always finds space. Called once by that thread.
     void lend_into(Ring &out);
+    void post_pointer(Type type, std::uint32_t arg0, std::uint32_t arg1, const void *data, std::uint32_t bytes);  // the ring carries only the pointer; the data stays where it is (a shelf)
+    std::uint64_t written() const { return write_; }  // the producer
+    bool done_to(std::uint64_t at) const { return tail_.load(std::memory_order_acquire) >= at; }
     static constexpr std::uint32_t kLent = 0x40000000u;
     static constexpr std::uint32_t kLendMin = 256;
 
@@ -104,6 +107,19 @@ private:
     // the producer's sleep when the ring is full: on freed_ after setting producer_waiting_; read by the consumer after each pop
     alignas(64) std::atomic<std::uint32_t> freed_{0}, producer_waiting_{0};
 };
+
+// Shelves. A drawing list names the same blocks again and again (the textures of the land: in the largest battles of DW4XL 13 MB went to the vector thread for a picture, 9 of them
+// a second to fifth time). The program stands still while the DMA unit works through one list, so a repeated block is the same: it is copied once, to a shelf, and every use of it
+// is a pointer. A shelf belongs to one list and is free again when both threads are through with that list; if none is free the data go through the ring as before.
+// PS2_SHELF=0: off, 2: every repeat is compared.
+namespace shelf {
+void open();                                                    // the emulation thread: a list begins
+const void *place(const void *data, std::uint32_t bytes);       // the copy of this block on the open shelf (made now, or found), or null
+void close();                                                   // the list has ended
+void read(std::uint32_t which);                                 // the vector thread: through with the list of this shelf
+bool holds(const void *data);                                   // whether this address lies on a shelf
+void stats();
+}
 
 // Page guards (queue.cpp): guard() makes whole pages of guard_page() bytes inaccessible (on) or readable and
 // writable again (off); a touch of a guarded page calls the handler with the address, which returns true when it has made the access

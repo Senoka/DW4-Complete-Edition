@@ -24,6 +24,7 @@ void stats();
 // VIF1 as VU1's thread sees it, for the report of a packet that does not end (vu_micro.cpp).
 void describe_vu1();
 void transfer(int unit, const std::uint8_t *data, std::uint32_t qwc);
+void transfer_block(const std::uint8_t *data, std::uint32_t qwc);  // VIF1, a block named by the DMA list being worked through: it may come again (queue.hpp, shelf)
 void transfer_words(int unit, const std::uint32_t *words, std::uint32_t count);
 // The depth round trip (gs.cpp): a VIF1 DMA (REF tag) whose qwc quadwords at `data` in main memory are exactly a
 // depth download's bytes, still missing there. When VIF1 waits in a DIRECT for exactly these quadwords, they go to the GIF as the

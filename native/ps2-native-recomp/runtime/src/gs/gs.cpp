@@ -1051,7 +1051,8 @@ static const char *gsseq() {
 void write(std::uint32_t reg, std::uint64_t value) {
     State &s = g_state;
     ++g_writes[reg & 127u];
-    constexpr std::uint64_t kVertexRegs = (1ull << 0x01) | (1ull << 0x02) | (1ull << 0x03) | (1ull << 0x04) | (1ull << 0x05) | (1ull << 0x0A) | (1ull << 0x0C) | (1ull << 0x0D);
+    // (PRIM is among them: whoever keeps something made from a set-up compares what PRIM says by itself, SetupCache::attr)
+    constexpr std::uint64_t kVertexRegs = (1ull << 0x00) | (1ull << 0x01) | (1ull << 0x02) | (1ull << 0x03) | (1ull << 0x04) | (1ull << 0x05) | (1ull << 0x0A) | (1ull << 0x0C) | (1ull << 0x0D);
     if (reg >= 64 || !((kVertexRegs >> reg) & 1u)) ++g_setup_generation;
     if (gsseq()) [[unlikely]] {
         static std::uint64_t n = 0, start = std::strtoull(gsseq(), nullptr, 10);
@@ -1284,6 +1285,17 @@ template <bool Xyzf>
     const std::uint32_t triplets = count / 3u;
     const std::uint8_t *p = data;
     for (std::uint32_t t = 0; t < triplets; ++t, p += 48) {
+#ifdef PS2_GPU
+        // The rest of a strip in one go, where nothing but its corners changes from shape to shape
+        if (s.count == 2 && (s.prim & 7u) == 4u && triplets - t >= 2u && gpu_on() && !cpu_raster() && !ui::g_placing && !trace::any()) {
+            if (const std::uint32_t taken = gpu::run(s, p, triplets - t, Xyzf)) {
+                g_writes[Xyzf ? 0x04 : 0x05] += taken;  // (statistics; those without a shape are counted along)
+                g_primitives += gpu::g_run_drawn;
+                t += taken, p += static_cast<std::size_t>(taken) * 48;
+                if (t >= triplets) break;
+            }
+        }
+#endif
         Reg128 q0, q1, q2;
         std::memcpy(&q0, p, 16);
         std::memcpy(&q1, p + 16, 16);

@@ -175,13 +175,96 @@ void Ring::start(std::size_t capacity) {
     wake_bytes_ = wake ? std::strtoull(wake, nullptr, 10) << 10 : kWakeBytes;
 }
 
+namespace shelf {
+namespace {
+constexpr std::uint32_t kShelves = 4, kSize = 8u << 20, kSlots = 1u << 13;
+struct Shelf { std::atomic<bool> read{false}; bool busy = false; std::uint64_t upto = 0; };
+struct Slot { const void *from; std::uint32_t bytes, list, at; };
+Shelf g_shelves[kShelves];
+std::unique_ptr<std::uint8_t[]> g_room;
+std::unique_ptr<Slot[]> g_slots;
+std::atomic<const std::uint8_t *> g_lo{nullptr};
+int g_open = -1;
+std::uint32_t g_list = 0, g_used = 0;
+std::uint64_t g_lists = 0, g_none = 0, g_copied = 0, g_saved = 0, g_wrong = 0;
+int mode() { static const int m = [] { const char *e = std::getenv("PS2_SHELF"); return e && *e ? std::atoi(e) : 1; }(); return m; }
+}
+
+void open() {
+    close();  // one held up half way: its rest goes on without
+    if (!mode() || !g_vu.active()) return;
+    if (!g_room) {
+        g_room = std::make_unique<std::uint8_t[]>(std::size_t{kShelves} * kSize + 64);
+        g_slots = std::make_unique<Slot[]>(kSlots);
+        g_lo.store(reinterpret_cast<const std::uint8_t *>((reinterpret_cast<std::uintptr_t>(g_room.get()) + 63u) & ~std::uintptr_t{63}));
+    }
+    ++g_lists;
+    for (std::uint32_t i = 0; i < kShelves; ++i) {  // the lowest one: it is the likeliest to lie in the cache still
+        Shelf &s = g_shelves[i];
+        if (s.busy && !(s.read.load(std::memory_order_acquire) && g_render.done_to(s.upto))) continue;
+        s.busy = true, s.read.store(false, std::memory_order_relaxed);
+        g_open = static_cast<int>(i), ++g_list, g_used = 0;
+        return;
+    }
+    ++g_none;
+}
+
+const void *place(const void *data, std::uint32_t bytes) {
+    if (g_open < 0) return nullptr;
+    std::uint8_t *const room = const_cast<std::uint8_t *>(g_lo.load(std::memory_order_relaxed)) + static_cast<std::size_t>(g_open) * kSize;
+    std::uint32_t i = (static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(data) >> 4) * 0x9E3779B1u + bytes) >> 19;
+    for (std::uint32_t tries = 0; tries < 8; ++tries, i = (i + 1) & (kSlots - 1)) {
+        Slot &s = g_slots[i];
+        if (s.list == g_list) {
+            if (s.from != data || s.bytes != bytes) continue;
+            g_saved += bytes;
+            if (mode() == 2 && std::memcmp(room + s.at, data, bytes) != 0) ++g_wrong;
+            return room + s.at;
+        }
+        if (g_used + bytes > kSize) return nullptr;
+        s = Slot{data, bytes, g_list, g_used};
+        std::memcpy(room + g_used, data, bytes);
+        g_used += (bytes + 63u) & ~63u, g_copied += bytes;
+        return room + s.at;
+    }
+    return nullptr;
+}
+
+void close() {
+    if (g_open >= 0) g_vu.post(kShelfDone, static_cast<std::uint32_t>(g_open), 0, nullptr, 0);
+    g_open = -1;
+}
+
+void read(std::uint32_t which) {
+    g_shelves[which].upto = g_render.written();
+    g_shelves[which].read.store(true, std::memory_order_release);
+}
+
+bool holds(const void *data) {
+    const std::uint8_t *lo = g_lo.load(std::memory_order_relaxed);
+    return lo && static_cast<const std::uint8_t *>(data) >= lo && static_cast<const std::uint8_t *>(data) < lo + std::size_t{kShelves} * kSize;
+}
+
+void stats() {
+    if (g_lists) std::fprintf(stderr, "[shelf] %llu lists, %llu found no shelf free, %llu KB copied, %llu KB not copied again, %llu repeats differed%s\n", static_cast<unsigned long long>(g_lists),
+                              static_cast<unsigned long long>(g_none), static_cast<unsigned long long>(g_copied >> 10), static_cast<unsigned long long>(g_saved >> 10),
+                              static_cast<unsigned long long>(g_wrong), mode() == 2 ? "" : " (not looked)");
+}
+}
+
+void Ring::post_pointer(Type type, std::uint32_t arg0, std::uint32_t arg1, const void *data, std::uint32_t bytes) {
+    small_ = lazy_;
+    put(Header{static_cast<std::uint32_t>(type) | kLent, bytes, arg0, arg1}, &data, sizeof data);
+}
+
 void Ring::post(Type type, std::uint32_t arg0, std::uint32_t arg1, const void *data, std::uint32_t bytes) {
     small_ = lazy_ && (type == kVif1 || type == kVif1Write || type == kGif || type == kPath3Idle);
     if (lender_ && bytes >= kLendMin && static_cast<const std::uint8_t *>(data) >= lender_->window_lo_ &&
         static_cast<const std::uint8_t *>(data) + bytes <= lender_->window_hi_) {
         post_lent(type, arg0, arg1, data, bytes);
         if (qs_on()) g_qs[0].lent.fetch_add(bytes, std::memory_order_relaxed);
-    } else if (sizeof(Header) + align16(bytes) > spill_above_) [[unlikely]] post_spilled(type, arg0, arg1, data, bytes);
+    } else if (lender_ && bytes >= kLendMin && shelf::holds(data)) post_pointer(type, arg0, arg1, data, bytes);
+    else if (sizeof(Header) + align16(bytes) > spill_above_) [[unlikely]] post_spilled(type, arg0, arg1, data, bytes);
     else put(Header{type, bytes, arg0, arg1}, data, bytes);
     if (wait_stats() && g_role == Role::Emulation && g_tl.armed && !g_tl.have_first_draw && (type == kGif || type == kVif1 || type == kVif1Write)) {
         g_tl.first_draw = now_ns();

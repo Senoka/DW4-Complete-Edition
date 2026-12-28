@@ -262,6 +262,10 @@ void forget();                          // a battle is over, or a state was load
 }
 
 // What players have wished for, and slips of the original (dw4ce_fixes.cpp)
+namespace land {  // which parts of the land are in view: dw4ce_land.cpp
+std::uint32_t row(ps2::Cpu &), box_drawn(ps2::Cpu &), box_seen(ps2::Cpu &), row_empires(ps2::Cpu &), box_drawn_empires(ps2::Cpu &), box_seen_empires(ps2::Cpu &);  // hooks
+std::uint32_t strip_two(ps2::Cpu &), strip_one(ps2::Cpu &);  // hooks
+}
 namespace fixes {
 std::uint32_t styles_joined(ps2::Cpu &), parry_loaded(ps2::Cpu &), musou_begun(ps2::Cpu &), gauge_moves(ps2::Cpu &), bolt_thrown(ps2::Cpu &), bolt_made(ps2::Cpu &), somebody_finished(ps2::Cpu &), thing_hits(ps2::Cpu &), blow_meets(ps2::Cpu &);  // hooks
 void every_frame();

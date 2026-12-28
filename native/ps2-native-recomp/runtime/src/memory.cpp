@@ -70,6 +70,8 @@ void watch_hit(std::uint32_t a, std::uint32_t v, const char *via) {
 // off an address here is at or above the end of main memory, so what is left of that is the scratchpad test and the slow path.
 namespace {
 
+// Main memory by its uncached names, 0x20000000 and 0x30000000: the game writes its drawing lists there. What slow_st* comes to after its other questions (the watch is off here)
+inline std::uint8_t *uncached(std::uint32_t a) { return a - 0x20000000u < 0x20000000u && (a & 0x0FFFFFFFu) < kRamSize ? g_ram + (a & 0x0FFFFFFFu) : nullptr; }
 inline bool scratchpad(std::uint32_t a) { return (a >> 14) == (kScratchpadBase >> 14); }
 inline std::uint8_t *spr_at(std::uint32_t a) { return g_spr + (a & (kScratchpadSize - 1)); }
 
@@ -152,18 +154,21 @@ void st16_other(std::uint32_t a, std::uint16_t v) {
 void st32_other(std::uint32_t a, std::uint32_t v) {
     if (g_watch_on) [[unlikely]] { if (storemap::g_slots) storemap::note(a); return st32_watched(a, v); }
     if (scratchpad(a)) { store(spr_at(a), v); return; }
+    if (std::uint8_t *host = uncached(a)) { ++hw::g_slow_seq; store(host, v); return; }
     slow_st32(a, v);
 }
 
 void st64_other(std::uint32_t a, std::uint64_t v) {
     if (g_watch_on) [[unlikely]] { if (storemap::g_slots) storemap::note(a); return st64_watched(a, v); }
     if (scratchpad(a)) { store(spr_at(a), v); return; }
+    if (std::uint8_t *host = uncached(a)) { ++hw::g_slow_seq; store(host, v); return; }
     slow_st64(a, v);
 }
 
 void st128_other(std::uint32_t a, const Reg128 &v) {
     if (g_watch_on) [[unlikely]] { if (storemap::g_slots) storemap::note(a); return st128_watched(a, v); }
     if (scratchpad(a)) { std::memcpy(spr_at(a), &v, 16); return; }
+    if (std::uint8_t *host = uncached(a)) { ++hw::g_slow_seq; std::memcpy(host, &v, 16); return; }
     slow_st128(a, v);
 }
 
