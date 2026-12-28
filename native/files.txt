@@ -17,6 +17,9 @@ native/launcher/art/seal.png
 native/launcher/build.ps1
 native/launcher/discs.cs
 native/launcher/launcher.ps1
+native/launcher/play.cpp
+native/launcher/play.rc
+native/launcher/play_build.sh
 native/launcher/window.xaml
 native/licenses/directx-shader-compiler.txt
 native/licenses/fidelityfx-fsr.txt

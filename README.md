@@ -31,6 +31,10 @@ Nothing is installed into Windows and no administrator rights are needed. To rem
 **With RecompLauncher:** the same download works with [RecompLauncher](https://recomplauncher.com). It asks for your discs, makes the game
 and starts it, and has the settings on the game's page. Saves are then in `recompdata\saves`, where it can back them up.
 
+**With Steam:** set the game up first. Then, in Steam: *Games*, *Add a Non-Steam Game to My Library*, *Browse*, and choose
+**Play DW4 Complete Edition.exe** in the folder of the game. Leave the file where it is. For full screen write `--fullscreen` into the
+launch options.
+
 (The green **Code** button gives you only the source code, not the game.)
 
 **What you need:** Windows 10 or 11 (64-bit), a graphics card with Direct3D 12 or Vulkan, 8 GB of memory, 2 GB of free space besides the
