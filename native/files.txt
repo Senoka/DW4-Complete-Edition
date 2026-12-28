@@ -155,6 +155,7 @@ native/ps2-native-recomp/recomp/vurecomp.cpp
 native/ps2-native-recomp/recomp/vurecomp_gen.cpp
 native/ps2-native-recomp/recomp/vurecomp_gen.hpp
 native/ps2-native-recomp/recomp/xff2.hpp
+native/ps2-native-recomp/runtime/include/ps2/between.hpp
 native/ps2-native-recomp/runtime/include/ps2/cpu.hpp
 native/ps2-native-recomp/runtime/include/ps2/crash.hpp
 native/ps2-native-recomp/runtime/include/ps2/depth_view.hpp
@@ -194,6 +195,7 @@ native/ps2-native-recomp/runtime/src/dispatch_cache.hpp
 native/ps2-native-recomp/runtime/src/dmac.cpp
 native/ps2-native-recomp/runtime/src/dmac.hpp
 native/ps2-native-recomp/runtime/src/ee_live.cpp
+native/ps2-native-recomp/runtime/src/gs/between.inl
 native/ps2-native-recomp/runtime/src/gs/gif.cpp
 native/ps2-native-recomp/runtime/src/gs/gif.hpp
 native/ps2-native-recomp/runtime/src/gs/gpu/blit.wgsl

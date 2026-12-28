@@ -6,6 +6,7 @@
 #include "ps2/ui.hpp"
 
 #include <cstdint>
+#include <vector>
 
 namespace ps2::gs { void film_over(); }
 
@@ -40,7 +41,14 @@ private:
     bool fresh_ = true;            // the next triangle is the first of its PRIM
 };
 
-void begin();                      // drawing thread: what is drawn from here on goes where the Reader's shapes belong
+struct Kept {                      // where the shapes of a message go, for a picture that is drawn more than once (between.inl)
+    std::vector<ps2::ui::Place> places;
+    std::vector<std::uint32_t> shape_of;
+};
+void ask();                        // drawing thread: where the Reader's shapes belong
+void keep(Kept &k);                // that, taken out
+void use(const Kept &k);           // and in again
+void begin();                      // what is drawn from here on goes there
 void end();
 extern bool g_placing;             // between the two; gs.cpp's kick() looks at it
 void draw(State &s, int needed, void (*now)(State &, int));

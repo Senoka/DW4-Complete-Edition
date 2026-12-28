@@ -606,6 +606,7 @@ std::uint32_t attack_turns(Cpu &c) {
 
 std::uint32_t fog_far(Cpu &) { return g_applied.level ? 0xFA000u : 0u; }
 std::uint32_t level_matrices(Cpu &c) {
+    camera::land(0x4EA9A0, 0x4EA920);
     if (!g_applied.level) return 0;
     set(c, 4, c.r[4].w[0] - 0x56A0u);
     return enter(c, 0x18DEC8, 0xFA2D8);

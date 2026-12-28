@@ -19,6 +19,7 @@
 #include "dw4ce_draw.hpp"
 #include "dw4ce_guest.hpp"
 
+#include "ps2/between.hpp"
 #include "ps2/generated.hpp"
 #include "ps2/memory.hpp"
 #include "ps2/os.hpp"
@@ -97,6 +98,7 @@ int set_of(Settings s) {  // -1: a mix of one's own
     }
     return -1;
 }
+void set_fps(int step) { ps2::between::set(step <= 0 ? 0 : kFps[std::min(step, kFpsSteps)] / kFps[0]); }
 void put_set(Settings &s, int k) {
     for (int r = fx_shadows; r <= fx_edges; ++r)
         if (r != fx_lens || !k) *effect(s, r) = kSets[k][r - fx_shadows];
@@ -138,7 +140,7 @@ void save() {
     const Settings &s = chosen();
     std::fprintf(stderr, "[graphics] %sview distance %d, troop distance %d, soldiers %d, squad size %d, mass battles %s, CPU power %d, resolution %d, %s, field of view %d, camera height %d, sounds at once %d, texture filter %u, detail distance %d, scenery detail %d\n",
                  s.original ? "DW4_ORIGINAL: none of these counts: " : "", s.level_view, s.troop_view, s.troops, s.squad, s.crowded ? "on" : "off", s.power, scale(), widescreen_wanted() ? "16:9" : "4:3", s.fov, s.height, s.sounds, filter_places(s.filter), s.detail, s.objects);
-    std::fprintf(stderr, "[graphics] %s\n", effects_text().c_str());
+    std::fprintf(stderr, "[graphics] %s, FPS unlock %s\n", effects_text().c_str(), s.fps > 0 ? std::to_string(kFps[std::min(s.fps, kFpsSteps)]).c_str() : "off");
     if (g_file.empty()) return;
     std::FILE *f = os::open(g_file, "w");
     if (!f) {
@@ -158,10 +160,11 @@ void save() {
                     "# The second GRAPHICS page, 0 is as in the original: 0 to 3, sunbeams 0 or 1.\nshadows = %d\nambient_occlusion = %d\nlighting = %d\nsurfaces = %d\nglow = %d\ncolors = %d\nsunbeams = %d\ndepth_of_field = %d\nanti_aliasing = %d\n"
                     "# What draws, from the next start on: 0 Direct3D 12, 1 Vulkan. When it cannot start the other one does.\nvulkan = %d\n"
                     "# 1: every picture waits for the screen, even and without tearing. 0: it is shown at once.\nvsync = %d\n"
+                    "# More than 60 pictures a second, at the same speed of the game: 0 off as in the original, or how many at most: 120, 180, 240, 480.\nfps_unlock = %d\n"
                     "# 1: a computer that cannot draw every picture in time leaves some out, and the game keeps its speed. 0: the game goes slower.\nframe_skip = %d\n"
                     "# How a picture smaller than the screen is enlarged: 0 plainly, 1 with AMD FSR.\nupscaling = %d\n"
                     "# 1: the games show the buttons of an Xbox controller.\nxbox_buttons = %d\n",
-                 s.level_view, s.troop_view, s.troops, s.fov, s.height, s.turn ? 1 : 0, s.center ? 1 : 0, s.center_attack ? 1 : 0, s.power, filter_places(s.filter), s.detail, s.objects, s.squad, s.crowded ? 1 : 0, s.turn_lock ? 1 : 0, s.unique ? 1 : 0, s.whistle, s.sounds, s.shadows, s.shade, s.light, s.surfaces, s.glow, s.colors, s.sunbeams, s.lens, s.edges, s.vulkan ? 1 : 0, s.vsync ? 1 : 0, s.frame_skip ? 1 : 0, s.upscaling, s.xbox ? 1 : 0);
+                 s.level_view, s.troop_view, s.troops, s.fov, s.height, s.turn ? 1 : 0, s.center ? 1 : 0, s.center_attack ? 1 : 0, s.power, filter_places(s.filter), s.detail, s.objects, s.squad, s.crowded ? 1 : 0, s.turn_lock ? 1 : 0, s.unique ? 1 : 0, s.whistle, s.sounds, s.shadows, s.shade, s.light, s.surfaces, s.glow, s.colors, s.sunbeams, s.lens, s.edges, s.vulkan ? 1 : 0, s.vsync ? 1 : 0, s.fps > 0 ? kFps[std::min(s.fps, kFpsSteps)] : 0, s.frame_skip ? 1 : 0, s.upscaling, s.xbox ? 1 : 0);
     std::fclose(f);
 }
 
@@ -189,6 +192,9 @@ static std::string about(int row) {
     case fx_lens: return "A soft, blurred distance." + level("Low: only far away.", "Medium.", "High: strong, and nearer.");
     case fx_colors: return "The colors of the picture." + level("Natural.", "Vivid.", "Like a film.");
     case fx_edges: return "No more jagged edges." + level("Low.", "Medium: exact outlines too.", "High: finest.");
+    case fps_unlock:
+        return s.fps <= 0 ? std::string("60 pictures a second,\nas in the original.")
+                          : std::string("Everything moves smoother.\n") + (s.fps >= kFpsSteps ? "As many pictures as possible." : "Up to " + std::to_string(kFps[s.fps]) + " pictures a second.");
     case frame_skip: return s.frame_skip ? "A slow PC skips pictures\nand keeps the full speed." : "On a slow PC\nthe game itself gets slower.";
     case vsync: return s.vsync ? "Pictures wait for your screen.\nEven and without tearing." : "Pictures are shown at once.\nFaster controls, but it may tear.";
     case renderer: {
@@ -259,7 +265,7 @@ void measure_descriptions(const std::function<int(const std::string &)> &width, 
             for (int *k : {&s.level_view, &s.troop_view, &s.detail}) *k = std::clamp(v, 1, 5);
             s.power = std::clamp(v, 1, 4), s.height = v & 3, s.objects = std::min(v, 5), s.filter = std::min(v, kFilters), s.squad = kSquads[v % 3], s.upscaling = v & 1;
             s.fov = v ? std::min(kFov + (v - 1) * kFovStep, kFovMost) : kFovMost;
-            s.whistle = v % 3;
+            s.whistle = v % 3, s.fps = v % (kFpsSteps + 1);
             s.turn = s.center = s.center_attack = s.crowded = s.turn_lock = s.unique = s.vsync = s.frame_skip = s.vulkan = v & 1;
             if (row == effects && v < 4) put_set(s, v);
             if (row == soldiers) for (const int t : kTroops) s.troops = t, look(row);
@@ -297,6 +303,7 @@ bool change(int row, int step) {
     case attack_centering: s.center_attack = !s.center_attack; break;
     case cpu_power: s.power = std::clamp(s.power + step, 1, 4); break;
     case renderer: s.vulkan = !s.vulkan; break;
+    case fps_unlock: s.fps = std::clamp(s.fps + step, 0, kFpsSteps), set_fps(s.fps); break;
     case vsync: s.vsync = !s.vsync, set_vsync(s.vsync); break;
     case frame_skip: s.frame_skip = !s.frame_skip, set_frame_skip(s.frame_skip); break;
     case upscaling: s.upscaling = s.upscaling ? 0 : 1, set_upscaling(s.upscaling); break;
@@ -321,7 +328,8 @@ bool set_defaults(int row) {
     const Settings first;
     switch (page_of(row)) {
     case 0:
-        s.level_view = first.level_view, s.troop_view = first.troop_view, s.troops = first.troops, s.power = heavier(s) ? kMorePower : first.power, s.fov = first.fov, s.height = first.height, s.turn = first.turn, s.center = first.center, s.center_attack = first.center_attack;
+        s.level_view = first.level_view, s.troop_view = first.troop_view, s.troops = first.troops, s.power = heavier(s) ? kMorePower : first.power, s.fps = first.fps, s.fov = first.fov, s.height = first.height, s.turn = first.turn, s.center = first.center, s.center_attack = first.center_attack;
+        set_fps(s.fps);
         break;
     case 1: put_set(s, 0); break;
     default:
@@ -385,7 +393,7 @@ std::uint32_t grey(int row, std::uint32_t alpha) { return off(row) ? alpha * 3 /
 
 // A state saved by an older build brings that build's lettering along, which has other rows: the file's is put back
 void renew_lettering() {
-    constexpr std::uint32_t kVersion = 18;  // build_menu.py's
+    constexpr std::uint32_t kVersion = 19;  // build_menu.py's
     static bool tried = false;
     if (tried || (ld32(kMenu) != kMagic && ld32(kOldMenu) != kMagic) || ld32(kMenu + 4) == kVersion) return;  // (it lay elsewhere up to version 1.2)
     std::FILE *f = os::open(g_options.game_dir + "/menu.bin", "rb");
@@ -521,7 +529,7 @@ void draw_page() {
         bar_of(resolution, scale(), 4), bar_of(texture_filter, s.filter + 1, kFilters + 1), bar_of(detail_distance, s.detail, 5), bar_of(scenery_detail, s.objects + 1, 6);
     } else {
         bar_of(level_view, s.level_view, 5), bar_of(troop_view, s.troop_view, 5), bar_of(soldiers, troop_step() + 1, troop_steps());
-        bar_of(field_of_view, fov_step() + 1, fov_steps()), bar_of(camera_height, s.height + 1, kHeights + 1), bar_of(cpu_power, s.power, 4);
+        bar_of(field_of_view, fov_step() + 1, fov_steps()), bar_of(camera_height, s.height + 1, kHeights + 1), bar_of(cpu_power, s.power, 4), bar_of(fps_unlock, s.fps + 1, kFpsSteps + 1);
     }
     said(b, static_cast<int>(row), alpha);
     text(b, (settings().xbox ? "LB / RB:  Page " : "L1 / R1:  Page ") + std::to_string(which + 1) + " of " + std::to_string(kPages), settings().xbox ? 424 : 444, 36, settings().xbox ? 210 : 190, alpha);  // the letters of an Xbox controller are wider
@@ -878,6 +886,8 @@ void open_settings(const std::string &path) {
         else if (n == "smooth_edges") smooth = value != 0;  // files of 1.2 and before: on or off
         else if (n == "vsync") s.vsync = value != 0;
         else if (n == "frame_skip") s.frame_skip = value != 0;
+        else if (n == "fps_unlock")
+            for (s.fps = 0; s.fps < graphics::kFpsSteps && graphics::kFps[s.fps + 1] <= value;) ++s.fps;
         else if (n == "upscaling") s.upscaling = std::clamp(value, 0, 1);
         else if (n == "xbox_buttons") s.xbox = value != 0;
         else if (n == "vulkan") s.vulkan = value != 0;
@@ -897,6 +907,7 @@ void open_settings(const std::string &path) {
     set_frame_skip(s.frame_skip);
     set_upscaling(s.upscaling);
     settings_from_environment();
+    graphics::set_fps(settings().fps);
     icons::start();
     enhanced::every_frame();  // the graphics card makes the programs for them before the first picture
 }

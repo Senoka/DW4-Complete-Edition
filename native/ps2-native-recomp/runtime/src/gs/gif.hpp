@@ -2,6 +2,8 @@
 
 #include <cstdint>
 
+namespace ps2::gs::ui { struct Kept; }
+
 namespace ps2::state {
 class Stream;
 }
@@ -23,6 +25,15 @@ void transfer_ticket(int path, const gs::TripTicket &ticket, std::uint32_t qwc);
 void end_runaway_kick(std::uint32_t address);
 void render(int path, const std::uint8_t *data, std::uint32_t qwc);
 void render_reset();
+// What a kGif message's path may carry beside the path itself: a packet cut off, a ticket instead of image data, PATH2 and PATH3 data of a 16:9 picture
+// kept together (a head of one quadword before each: path, quadwords), and what set_screen said
+inline constexpr int kEndPacket = 0x100, kTripFlag = 0x200, kTogether = 0x400, kScreen = 0x800;
+// For a picture that is drawn more than once (between.inl): where the flat shapes of such a message go, and the message drawn that way
+void together_places(const std::uint8_t *data, std::uint32_t qwc, gs::ui::Kept &kept);
+void together_draw(const std::uint8_t *data, std::uint32_t qwc, const gs::ui::Kept &kept);
+// Where the drawing thread is in each path's packet: kept and put back when a picture is drawn again
+struct Readers { alignas(8) unsigned char data[4 * 64]; };
+void readers(Readers &r, bool keep);
 void scan_signals(int path, const std::uint8_t *data, std::uint32_t qwc);
 bool busy(int path);
 std::uint32_t read(std::uint32_t a);

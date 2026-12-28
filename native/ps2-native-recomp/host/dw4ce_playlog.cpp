@@ -9,6 +9,7 @@
 #include "dw4ce.hpp"
 #include "dw4ce_addresses.hpp"
 
+#include "ps2/between.hpp"
 #include "ps2/memory.hpp"
 #include "ps2/os.hpp"
 #include "ps2/system.hpp"
@@ -163,12 +164,19 @@ std::string name_of(std::uint32_t number) {
     return name.empty() ? "character " + std::to_string(who) : name;
 }
 
+// With FPS UNLOCK: how many pictures there are with those in between
+std::string shown_text() {
+    const int rate = ps2::between::rate();
+    return rate > 0 ? " (" + std::to_string(rate) + " shown)" : std::string();
+}
+
 std::string settings_text() {
     const Settings &s = settings();
     if (chosen().original) return "DW4_ORIGINAL is on, resolution " + std::to_string(static_cast<int>(video_scale())) + "x";
-    char text[260];
-    std::snprintf(text, sizeof text, "view distance %d, troop distance %d, soldiers %d, squad size %s, mass battles %s, CPU power %d, camera height %d, resolution %dx", s.level_view, s.troop_view, s.troops,
-                  s.squad <= 0 ? "normal" : std::to_string(s.squad).c_str(), s.crowded ? "on" : "off", s.power, s.height, static_cast<int>(video_scale()));
+    char text[290];
+    std::snprintf(text, sizeof text, "view distance %d, troop distance %d, soldiers %d, squad size %s, mass battles %s, CPU power %d, camera height %d, resolution %dx%s", s.level_view, s.troop_view, s.troops,
+                  s.squad <= 0 ? "normal" : std::to_string(s.squad).c_str(), s.crowded ? "on" : "off", s.power, s.height, static_cast<int>(video_scale()),
+                  s.fps > 0 ? (", FPS unlock " + std::to_string(graphics::kFps[std::min(s.fps, graphics::kFpsSteps)])).c_str() : "");
     return text;
 }
 
@@ -415,7 +423,7 @@ void every_frame() {
         const std::uint32_t man = character(0);
         const int walkers = walking_back_and_forth();
         const std::string pacing = walkers ? "; " + std::to_string(walkers) + " walk back and forth" : "";
-        say(wall, "%.0f pictures a second, game speed %d %%, longest %.0f ms; %s%s; health %u, at %.0f %.0f %.0f", g_ten.frames * 1000.0 / wall, speed_of(g_ten), g_ten.longest,
+        say(wall, "%.0f pictures a second%s, game speed %d %%, longest %.0f ms; %s%s; health %u, at %.0f %.0f %.0f", g_ten.frames * 1000.0 / wall, shown_text().c_str(), speed_of(g_ten), g_ten.longest,
             crowd_text(g_ten).c_str(), pacing.c_str(), ld16(man + 0x1DE), ldf(man), ldf(man + 4), ldf(man + 8));
         g_ten = begin(now), g_hitches = 0;
     }

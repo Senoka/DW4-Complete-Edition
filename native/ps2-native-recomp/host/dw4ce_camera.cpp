@@ -15,6 +15,7 @@
 #include "dw4ce_addresses.hpp"
 #include "dw4ce_guest.hpp"
 
+#include "ps2/between.hpp"
 #include "ps2/generated.hpp"
 #include "ps2/memory.hpp"
 #include "ps2/system.hpp"
@@ -37,6 +38,8 @@ constexpr std::uint32_t kRecord = 0x100, kAngle = 0x98, kAngleMore = 0x9C, kMidd
 constexpr std::uint32_t kEach = 0x180;  // the matrices of one kind for six views
 enum Kind { to_screen = 0, clip_copy = 2, cull = 3, clip = 4, screen = 5 };  // how they follow one another; 1 and 6 are the camera's place, without the picture
 constexpr float kNarrow = 0.75f;        // 4:3 in 16:9
+// so much more of the land with pictures in between, whose camera stands a little elsewhere (DW4_BESIDE=1: none, for tests)
+const float kBeside = std::getenv("DW4_BESIDE") ? static_cast<float>(std::atof(std::getenv("DW4_BESIDE"))) : 1.25f;
 
 constexpr std::uint32_t kPitch = 0x20, kTurn = 0x24, kPlace = 0x30, kLooksAt = 0x70, kLines = 0xDC;  // looking down is a pitch below 0, and y grows downwards
 constexpr float kDegree = std::numbers::pi_v<float> / 180.0f;
@@ -226,12 +229,23 @@ void view_made(const Cpu &c, std::uint32_t view) {
     for (std::uint32_t row = 0; row < 64; row += 16) stf(matrix(screen) + row, ldf(matrix(clip) + row) * across + ldf(matrix(clip) + row + 12) * middle);
 }
 
+// The land's own copy of the matrices, just made. What reaches far out of the picture close to the camera is cut there, exactly at the picture's edge
+// (what does not is left to the scissor): a picture in between would show nothing beyond it. So it is cut further out, and the step from there to the
+// screen makes up for it: every place stays the same.
+void land(std::uint32_t clip, std::uint32_t to_screen) {
+    if (!between::on()) return;
+    for (std::uint32_t row = 0; row < 64; row += 16)
+        for (std::uint32_t n = 0; n < 8; n += 4) stf(clip + row + n, ldf(clip + row + n) / kBeside);
+    for (const std::uint32_t n : {0x00u, 0x14u}) stf(to_screen + n, ldf(to_screen + n) * kBeside);
+}
+
 // How wide the view a0 is, in radians: which pieces of the level are drawn is found out by it
 std::uint32_t angle_wanted(Cpu &c) {
-    if (!g_options.widescreen) return 0;
+    const float across = (g_options.widescreen ? 1 / kNarrow : 1.0f) * (between::on() ? kBeside : 1.0f);
+    if (across == 1.0f) return 0;
     const std::uint32_t at = record(c.r[4].w[0]);
     const float half = (ldf(at + kAngle) + ldf(at + kAngleMore)) * std::numbers::pi_v<float> / 360.0f;
-    c.f[0] = std::bit_cast<std::uint32_t>(2 * std::atan(std::tan(half) / kNarrow));
+    c.f[0] = std::bit_cast<std::uint32_t>(2 * std::atan(std::tan(half) * across));
     return kReturn | c.r[31].w[0];
 }
 

@@ -40,6 +40,7 @@ struct Settings {
     bool center = false;   // guarding brings the camera behind the player also while running
     bool xbox = false;     // the buttons of an Xbox controller in the games' texts and pictures
     bool frame_skip = false;  // a computer that is too slow leaves pictures out and keeps the speed of the game, instead of going slower
+    int fps = 0;           // FPS UNLOCK (ps2/between.hpp): pictures in between, 0 none (60 a second, as in the original), then the steps of graphics::kFps
     bool vsync = true;     // every picture waits for the screen's refresh. Off: it is shown at once, which may tear
     bool vulkan = false;   // which interface of the graphics card draws, from the next start on: Vulkan, or Direct3D 12
     bool original = false; // tests (DW4_ORIGINAL=1): none of the above counts
@@ -154,7 +155,7 @@ void every_frame();                        // at every vertical blank, on the em
 
 // The rows of our settings, in both games (dw4ce_menu.cpp): those of the two GRAPHICS pages, the others stand on the games' own pages
 namespace graphics {
-enum Row { level_view, troop_view, soldiers, field_of_view, camera_height, turn_camera, center_camera, attack_centering, cpu_power, defaults,                   // the battle
+enum Row { level_view, troop_view, soldiers, field_of_view, camera_height, turn_camera, center_camera, attack_centering, cpu_power, fps_unlock, defaults,                   // the battle
            effects, fx_shadows, fx_shade, fx_light, fx_surfaces, fx_glow, fx_sunbeams, fx_lens, fx_colors, fx_edges, fx_defaults,                        // the effects
            resolution, upscaling, texture_filter, detail_distance, scenery_detail, aspect, vsync, frame_skip, renderer, buttons, screen_defaults,                           // the screen
            squad_size, mass_battles, turn_lock, unique_officers, horse_whistle, sounds_at_once };
@@ -170,6 +171,7 @@ constexpr int other_page(int row, int way) {                                    
 constexpr int kFilters = 5;       // steps of the texture filter above the original's: blended levels, then 2, 4, 8 and 16 places along a slant
 inline std::uint32_t filter_places(int step) { return step <= 0 ? 0u : 1u << (step - 1); }
 constexpr int kLevels = 3;        // of an effect, besides off
+constexpr int kFps[] = {60, 120, 180, 240, 480}, kFpsSteps = 4;  // pictures a second, at most; more than 480 it cannot do (between::kMostPictures)
 int fx_level(int row);            // where an effect stands
 bool fx_switch(int row);          // it can only be on or off
 int smooth_edges_were(Settings s);
@@ -193,6 +195,7 @@ namespace camera {
 void input(const ps2::Cpu &c, std::uint32_t man, bool guard_begins, bool guards, std::uint32_t pad);  // a player's character gets his (CENTER CAMERA, TURN CAMERA)
 void raise(const ps2::Cpu &c, std::uint32_t view);      // the matrices of a view are about to be made
 void view_made(const ps2::Cpu &c, std::uint32_t view);  // they have been made
+void land(std::uint32_t clip, std::uint32_t to_screen);  // the land got its copy of them
 std::uint32_t angle_wanted(ps2::Cpu &), follows(ps2::Cpu &), follows_attack(ps2::Cpu &);
 }
 

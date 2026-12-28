@@ -10,6 +10,8 @@
 #include "gpu/gpu.hpp"
 #endif
 
+#include "ps2/between.hpp"
+#include "ps2/enhance.hpp"
 #include "ps2/hitch.hpp"
 #include "ps2/memory.hpp"
 #include "ps2/os.hpp"
@@ -20,6 +22,11 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
+#include <condition_variable>
+#include <deque>
+#include <memory>
+#include <thread>
 #include <stdexcept>
 #include <string>
 #include <functional>
@@ -1107,7 +1114,7 @@ void write(std::uint32_t reg, std::uint64_t value) {
     case 0x44: s.dimx = value; break;
     case 0x45: s.dthe = value; break;
     case 0x46: s.colclamp = value; break;
-    case 0x47: case 0x48: s.ctx[reg - 0x47].test = value; break;
+    case 0x47: case 0x48: s.ctx[reg - 0x47].test = static_cast<std::uint32_t>(value); break;  // (the upper half: between.inl)
     case 0x49: s.pabe = value; break;
     case 0x4A: case 0x4B: s.ctx[reg - 0x4A].fba = value; break;
     case 0x4C: case 0x4D:
@@ -1149,7 +1156,7 @@ void write(std::uint32_t reg, std::uint64_t value) {
         break;
 #ifdef PS2_GPU
     case 0x63:  // ours: kDepthViewRegister (ps2/depth_view.hpp)
-        if (gpu_on()) gpu::depth_view(s, value);
+        if (gpu_on() && !between_now()) gpu::depth_view(s, value);  // (who is hidden is asked once for a picture of the game)
         break;
     case 0x64:  // ours: kViewRegister (ps2/enhance.hpp)
         if (gpu_on()) gpu::enhance_view(s, value);
@@ -2225,12 +2232,16 @@ void start_thread() {
 }
 
 std::uint32_t g_present_frame = 0;
+#include "between.inl"
 
 std::uint32_t present_frame() { return g_present_frame; }
 
 void post_present() {
     const DisplayRegs regs = display_regs();
-    queue::post(queue::kPresent, static_cast<std::uint32_t>(frame_count()), 0, &regs, sizeof regs);
+    unsigned char what[sizeof regs + sizeof(std::uint64_t)];
+    const std::uint64_t started = ps2::between::g_started.load(std::memory_order_relaxed);
+    std::memcpy(what, &regs, sizeof regs), std::memcpy(what + sizeof regs, &started, sizeof started);
+    queue::post(queue::kPresent, static_cast<std::uint32_t>(frame_count()), 0, what, sizeof what);
     ++g_posted_presents;
     queue::stats_vblank(static_cast<std::uint32_t>(frame_count()), g_posted_presents - g_presented.load(), kernel::pace_pictures(),
                         kernel::pace_refreshes(), kernel::pace_copies());   // PS2_WAIT_STATS only
@@ -2239,6 +2250,8 @@ void post_present() {
 
 Rendered render_pending(const std::function<void(const DisplayRegs &)> &on_present, double budget_ms) {
     queue::role() = queue::Role::Render;
+    bool between = false;
+    if (const Rendered done = tween::step(on_present, budget_ms, between); between) return done;
     queue::Header h;
     const std::uint8_t *payload = nullptr;
     const auto start = std::chrono::steady_clock::now();
@@ -2360,7 +2373,9 @@ Rendered render_pending(const std::function<void(const DisplayRegs &)> &on_prese
             }
         }
         queue::render().pop(h);
+        tween::g_tween.at_start = presented;
         if (presented) {
+            tween::g_tween.old_way = false;
             const std::uint32_t done = g_presented.fetch_add(1) + 1;
 #ifdef PS2_GPU
             // Two pictures wait behind this one: the next is left out, at most four in a row (the game goes on at its speed with 12 pictures a second or more)

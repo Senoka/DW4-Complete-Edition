@@ -323,6 +323,20 @@
       "defaults": {"vsync": "1"}
     },
     {
+      "id": "fps_unlock",
+      "label": "FPS unlock",
+      "group": "Picture",
+      "help": "More than 60 pictures a second, at the same speed of the game. The number is the most there will be. On a 60 Hz screen Vsync does not hold them back.",
+      "choices": [
+        {"label": "Off", "set": {"fps_unlock": "0"}},
+        {"label": "120", "set": {"fps_unlock": "120"}},
+        {"label": "180", "set": {"fps_unlock": "180"}},
+        {"label": "240", "set": {"fps_unlock": "240"}},
+        {"label": "Highest", "set": {"fps_unlock": "480"}}
+      ],
+      "defaults": {"fps_unlock": "0"}
+    },
+    {
       "id": "frame_skip",
       "label": "Frame skip",
       "group": "Picture",

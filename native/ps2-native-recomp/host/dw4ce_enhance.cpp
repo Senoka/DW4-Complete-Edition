@@ -85,7 +85,7 @@ std::uint64_t view_number(std::uint32_t view) {
         v.sun[0] = -0.45f, v.sun[1] = -0.75f, v.sun[2] = -0.48f;
         for (int i = 0; i < 3; ++i) v.sun_colour[i] = 0.9f, v.sky_colour[i] = 0.55f;
     }
-    v.size = 180;
+    v.size = 180, v.which = view;
     return ps2::enhance::view(v);
 }
 

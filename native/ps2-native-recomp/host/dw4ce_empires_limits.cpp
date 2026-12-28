@@ -225,6 +225,7 @@ std::uint32_t fog_ends(Cpu &) {  // 0x12CCDC, behind that call
 }
 // 0x188B98: the matrices of the view s1 have been copied for drawing the level
 std::uint32_t level_matrices(Cpu &c) {
+    camera::land(kDrawn2, 0x565C80);
     if (level_view() <= 1.0f) return 0;
     const Depth depth(c.r[17].w[0]);
     depth.plain(kDrawn), depth.plain(kDrawn2);

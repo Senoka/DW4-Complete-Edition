@@ -3,6 +3,7 @@
 #include "big_stack_thread.hpp"
 #include "stick_map.hpp"
 
+#include "ps2/between.hpp"
 #include "ps2/system.hpp"
 
 #ifdef _WIN32
@@ -1489,6 +1490,7 @@ public:
         last_ = shown;
     }
     void totals(std::uint64_t &pictures, std::uint64_t &repeated, std::uint64_t &lost) const { pictures = pictures_, repeated = repeated_, lost = lost_; }
+    std::uint64_t refreshed() const { return vblank_.load(); }  // one of the last refreshes
     double hertz() const { return refresh_.load() > 0.0 ? static_cast<double>(SDL_GetPerformanceFrequency()) / refresh_.load() : 0.0; }
 
 private:
@@ -1538,6 +1540,32 @@ private:
     std::int64_t last_ = 0;
 };
 ScreenClock g_screen;
+
+// The performance counter as the runtime's steady clock has it (ns), for FPS UNLOCK (ps2/between.hpp).
+std::uint64_t steady_ns(std::uint64_t ticks) {
+    static const double tick = 1e9 / static_cast<double>(SDL_GetPerformanceFrequency());
+    if (!ticks) return 0;
+    const auto away = static_cast<std::int64_t>(ticks - SDL_GetPerformanceCounter());
+    const auto now = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    return static_cast<std::uint64_t>(static_cast<std::int64_t>(now) + static_cast<std::int64_t>(static_cast<double>(away) * tick));
+}
+void tell_between() {
+    static std::uint64_t told = 0;
+    const std::uint64_t now = SDL_GetPerformanceCounter(), frequency = SDL_GetPerformanceFrequency();
+    if (told && now - told < frequency / 2) return;
+    told = now;
+    ps2::between::Screen s;
+    s.hz = g_screen.hertz();
+    s.follows = static_cast<std::uint64_t>(g_screen.period() * 1e9 / static_cast<double>(frequency) + 0.5);
+    s.timing = [](std::uint64_t &vblank, std::uint64_t &period) {
+        const double hz = g_screen.hertz();
+        const std::uint64_t at = g_screen.refreshed();
+        if (hz <= 0.0 || !at) return false;
+        vblank = steady_ns(at), period = static_cast<std::uint64_t>(1e9 / hz + 0.5);
+        return true;
+    };
+    ps2::between::screen(s);
+}
 
 void pace() {
     if (no_limit()) return;
@@ -1684,7 +1712,7 @@ void show_speed() {
     static const double cores = std::max(1u, std::thread::hardware_concurrency());
     char card[24] = "";
     if (ps2::card_time_known()) std::snprintf(card, sizeof card, "  GPU %.0f%%", (gpu - gpu_start) / (seconds * 10.0));
-    std::snprintf(title, sizeof title, "%.1f fps%s  CPU %.0f%%%s  RAM %.0f MB  audio %.0f ms%s", static_cast<double>(frames) / seconds, dw4ce::speed_text().c_str(),
+    std::snprintf(title, sizeof title, "%.1f fps%s  CPU %.0f%%%s  RAM %.0f MB  audio %.0f ms%s", ps2::between::rate() > 0 ? static_cast<double>(ps2::between::rate()) : static_cast<double>(frames) / seconds, dw4ce::speed_text().c_str(),
                   (cpu - cpu_start) / seconds * 100.0 / cores, card, resident_mb(), queued, stretched);
     g_speed_title = title;
     refresh_title();
@@ -2262,7 +2290,9 @@ int run_window(const std::function<int()> &emulate) {
     ps2::init_graphics();
 #endif
     ps2::g_options.screen_paced = g_audio && !no_limit() && !audio_paced() && g_screen.period() > 0.0;
-    ps2::g_options.on_presented = [] { g_screen.presented(); };
+    ps2::g_options.on_presented = [] {
+        if (!ps2::between::rate()) g_screen.presented();  // (with FPS UNLOCK each picture has its own moment)
+    };
     g_gpu_present = attach_gpu();
     std::fprintf(stderr, "[window] %s\n", g_gpu_present ? "presenting through WebGPU" : "presenting through SDL");
     if (!g_gpu_present && !create_renderer()) return 1;
@@ -2281,6 +2311,8 @@ int run_window(const std::function<int()> &emulate) {
     }
     ps2::g_options.on_vblank = [] {
         const auto t0 = WaitLog::Clock::now();
+        tell_between();
+        ps2::between::frame_started(no_limit() ? 0 : steady_ns(g_last));
         ps2::post_present();
         const auto t1 = WaitLog::Clock::now();
         pace();

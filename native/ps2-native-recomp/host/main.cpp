@@ -6,6 +6,7 @@
 #include "ps2/hide_home.hpp"
 #include "ps2/os.hpp"
 #include "ps2/programs.hpp"
+#include "ps2/between.hpp"
 #include "ps2/system.hpp"
 #include "ps2/ee_live.hpp"
 #include "ps2/iop_live.hpp"
@@ -724,7 +725,8 @@ static int run_threads_headless(const std::function<int()> &emulate) {
     const std::function<void(const std::uint32_t *, std::uint32_t, std::uint32_t)> none, save = [&](const std::uint32_t *rgba, std::uint32_t width, std::uint32_t height) {
         if (!ps2::frame_capture_requested(ps2::picture_frame())) return;
         char name[48];
-        std::snprintf(name, sizeof name, "/frame_%05u.ppm", ps2::picture_frame());
+        if (const int part = ps2::between::part()) std::snprintf(name, sizeof name, "/frame_%05u_%d.ppm", ps2::picture_frame(), part);  // one before the game's own
+        else std::snprintf(name, sizeof name, "/frame_%05u.ppm", ps2::picture_frame());
         if (std::FILE *f = ps2::os::open(pictures + name, "wb")) {
             std::fprintf(f, "P6\n%u %u\n255\n", width, height);
             for (std::uint32_t i = 0; i < width * height; ++i) {

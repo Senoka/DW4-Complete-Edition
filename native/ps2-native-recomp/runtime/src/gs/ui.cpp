@@ -117,10 +117,16 @@ void Reader::vertex(std::uint32_t x, std::uint32_t y, std::uint32_t z, bool draw
     }
 }
 
-void begin() {
+void ask() {
     if (std::any_of(g_shapes.begin(), g_shapes.end(), [](const auto &s) { return s.frame == 0; })) film_over();
     g_places.assign(g_shapes.size(), {});
     if (g_decide && !g_shapes.empty()) g_decide(g_shapes, g_places, g_screen);
+}
+
+void keep(Kept &k) { k.places = g_places, k.shape_of = g_shape_of; }
+void use(const Kept &k) { g_places = k.places, g_shape_of = k.shape_of; }
+
+void begin() {
     g_next = 0;
     g_placing = true;
 }

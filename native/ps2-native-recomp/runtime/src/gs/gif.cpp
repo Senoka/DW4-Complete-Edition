@@ -119,15 +119,11 @@ void walk(Path &p, const std::uint8_t *data, std::uint32_t qwc, Sink &sink) {
 }
 
 // In the path argument of a GIF message: end that path's packet there (end_runaway_kick).
-constexpr int kEndPacket = 0x100;
 // The data of this message are a gs::TripTicket standing for qwc quadwords of image data: a depth download's bytes, sent back
 // unchanged (gs.cpp).
-constexpr int kTripFlag = 0x200;
 // The data are packets of PATH2 and PATH3 that are placed in a 16:9 picture together (ps2/ui.hpp): before each a quadword with its path and
 // its length in quadwords.
-constexpr int kTogether = 0x400;
 // The data are what ps2::ui::set_screen said.
-constexpr int kScreen = 0x800;
 
 // Signs that the GIF is reading something that is not a packet (vertex data taken for a tag, which then sprays the rest over random
 // registers): writes to GS registers that do not exist, and XGKICK packets without an end. A game does neither on purpose. Counted
@@ -435,27 +431,40 @@ void reset() {
     render_reset();
 }
 
+void readers(Readers &r, bool keep) {
+    static_assert(sizeof g_paths <= sizeof r.data);
+    if (keep) std::memcpy(r.data, g_paths, sizeof g_paths);
+    else std::memcpy(g_paths, r.data, sizeof g_paths);
+}
+
 void render_reset() {
     for (Path &p : g_paths) p = Path{};
 }
 
 namespace {
-void render_together(const std::uint8_t *data, std::uint32_t qwc) {
-    const auto each = [&](auto &&what) {
-        for (std::uint32_t at = 0, length[2]; at < qwc; at += 1 + length[1]) {
-            std::memcpy(length, data + static_cast<std::size_t>(at) * 16, sizeof length);
-            what(static_cast<int>(length[0]), data + (static_cast<std::size_t>(at) + 1) * 16, length[1]);
-        }
-    };
+template <class What> void each_together(const std::uint8_t *data, std::uint32_t qwc, What &&what) {
+    for (std::uint32_t at = 0, length[2]; at < qwc; at += 1 + length[1]) {
+        std::memcpy(length, data + static_cast<std::size_t>(at) * 16, sizeof length);
+        what(static_cast<int>(length[0]), data + (static_cast<std::size_t>(at) + 1) * 16, length[1]);
+    }
+}
+void ask_together(const std::uint8_t *data, std::uint32_t qwc) {
     gs::ui::Reader reader;
     Path paths[4];
     std::copy(g_paths, g_paths + 4, paths);
-    each([&](int path, const std::uint8_t *packets, std::uint32_t count) { reader.path = static_cast<std::uint32_t>(path), walk(paths[path], packets, count, reader); });
+    each_together(data, qwc, [&](int path, const std::uint8_t *packets, std::uint32_t count) { reader.path = static_cast<std::uint32_t>(path), walk(paths[path], packets, count, reader); });
+    gs::ui::ask();
+}
+void put_together(const std::uint8_t *data, std::uint32_t qwc) {
     gs::ui::begin();
-    each([](int path, const std::uint8_t *packets, std::uint32_t count) { render(path, packets, count); });
+    each_together(data, qwc, [](int path, const std::uint8_t *packets, std::uint32_t count) { render(path, packets, count); });
     gs::ui::end();
 }
+void render_together(const std::uint8_t *data, std::uint32_t qwc) { ask_together(data, qwc), put_together(data, qwc); }
 }
+
+void together_places(const std::uint8_t *data, std::uint32_t qwc, gs::ui::Kept &kept) { ask_together(data, qwc), gs::ui::keep(kept); }
+void together_draw(const std::uint8_t *data, std::uint32_t qwc, const gs::ui::Kept &kept) { gs::ui::use(kept), put_together(data, qwc); }
 
 void render(int path, const std::uint8_t *data, std::uint32_t qwc) {
     if (path & (kTogether | kScreen)) [[unlikely]] {

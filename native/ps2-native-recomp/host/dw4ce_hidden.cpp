@@ -16,6 +16,7 @@
 #include "dw4ce.hpp"
 #include "dw4ce_addresses.hpp"
 
+#include "ps2/between.hpp"
 #include "ps2/depth_view.hpp"
 #include "ps2/enhance.hpp"
 #include "ps2/generated.hpp"
@@ -288,7 +289,7 @@ std::uint32_t people_begin(Cpu &c) {
     if (view > 5) return 0;  // 0 one player, 1 and 2 the halves of two, 4 events and duels
     std::pair<std::uint32_t, std::uint64_t> writes[2];
     std::uint32_t count = 0;
-    if (enhanced::on()) writes[count++] = {ps2::enhance::kViewRegister, enhanced::view_number(view)};
+    if (enhanced::on() || ps2::between::on()) writes[count++] = {ps2::enhance::kViewRegister, enhanced::view_number(view)};
     if (view > 2 || !on()) {
         if (count) tell(writes, count);
         return 0;

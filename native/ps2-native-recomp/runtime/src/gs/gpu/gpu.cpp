@@ -1,4 +1,5 @@
 #include "gpu.hpp"
+#include "ps2/between.hpp"
 #include "hwdraw.hpp"
 #include "overlay.hpp"
 #include "setup.hpp"
@@ -7319,6 +7320,7 @@ void enhance_view(const State &, std::uint64_t id) {
     if (enhance::g_tracing) enhance::trace_note("the camera of the scene", id);
     if (g_mode == Mode::off || !g_enhancing || g_scene.stage != Scene::kLand) return;
     if (!ps2::enhance::view_of(id, g_scene.job.view)) return;
+    between_view(id, g_scene.job.view.to);
     emit_all();  // the records of the land end here
     g_scene.job.land = static_cast<std::uint32_t>((g_shapes.begin - g_scene.shapes_from) / kPrimWords);
     g_scene.stage = Scene::kPeople;
@@ -7552,6 +7554,29 @@ bool trip_restore(std::uint32_t slot, std::uint32_t offset, std::uint32_t bytes)
     if (g_scale == 1)
         for (std::uint64_t at = r.lo; at < r.hi; at += 8192) g_rendered[(at >> 13) & 511u] = false;
     else mark_rendered(r);
+    if (g_dec_on) stamp_pages(r, g_scale != 1);
+    return true;
+}
+
+static TripCopy g_memory_kept[2];
+void keep_memory(int slot, std::uint32_t offset, std::uint32_t bytes) {
+    TripCopy &t = g_memory_kept[slot & 1];
+    const std::uint64_t size = static_cast<std::uint64_t>(bytes) * g_scale * g_scale;
+    if (t.capacity < size) {
+        if (t.buffer) wgpuBufferRelease(t.buffer);
+        t.buffer = make_buffer(size, WGPUBufferUsage_CopySrc | WGPUBufferUsage_CopyDst);
+        t.capacity = size;
+    }
+    t.scale = g_scale;
+    copy_buffer(g_vram, static_cast<std::uint64_t>(offset) * g_scale * g_scale, t.buffer, 0, size);
+}
+bool put_memory(int slot, std::uint32_t offset, std::uint32_t bytes) {
+    const TripCopy &t = g_memory_kept[slot & 1];
+    const std::uint64_t size = static_cast<std::uint64_t>(bytes) * g_scale * g_scale;
+    if (!t.buffer || t.scale != g_scale || t.capacity < size) return false;
+    copy_buffer(t.buffer, 0, g_vram, static_cast<std::uint64_t>(offset) * g_scale * g_scale, size);
+    const Range r{offset, static_cast<std::uint64_t>(offset) + bytes};
+    mark_rendered(r);
     if (g_dec_on) stamp_pages(r, g_scale != 1);
     return true;
 }
@@ -8224,7 +8249,7 @@ bool present(const DisplaySource &from) {
     const auto acquire_from = PresentLog::Clock::now();
     ps2::hitch::enter_present_stage("waiting for the next screen picture (wgpuSurfaceGetCurrentTexture)");
     const bool faked = fake.hit();
-    if (const WGPUPresentMode now = ps2::vsync() || !g_can_tear || g_mode_asked ? g_synced_mode : WGPUPresentMode_Immediate; now != g_present_mode) {  // VSYNC was switched
+    if (const WGPUPresentMode now = (ps2::vsync() && !ps2::between::past_screen()) || !g_can_tear || g_mode_asked ? g_synced_mode : WGPUPresentMode_Immediate; now != g_present_mode) {  // VSYNC was switched
         g_present_mode = now;
         std::fprintf(stderr, "[gpu] presenting with %s from now on\n", present_mode_name(now));
         configure_surface();

@@ -37,6 +37,7 @@ struct View {
     float sun[3] = {0, -1, 0};   // the way to the sun, length 1
     float sun_colour[3] = {1, 1, 1}, sky_colour[3] = {1, 1, 1};
     float up[3] = {0, -1, 0};    // the way up
+    std::uint32_t which = 0;     // one of several views at the same time, or 0
     float size = 100;            // the height of a person, the measure for everything that has a size
 };
 

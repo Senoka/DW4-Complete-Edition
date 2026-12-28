@@ -22,6 +22,7 @@
 #include "dw4ce_thin.hpp"
 
 #include "ps2/generated.hpp"
+#include "ps2/between.hpp"
 #include "ps2/memory.hpp"
 #include "ps2/system.hpp"
 
@@ -249,6 +250,11 @@ void view_begins(std::uint32_t view) {
 // The parts of the model (s1) of somebody (place s5) are about to be put into the drawing list
 std::uint32_t model_drawn(Cpu &c) {
     const Settings &s = settings();
+    // FPS UNLOCK finds everybody again by this: his packet, sent just before, sets the TEST register, whose upper half the chip does not look at
+    if (ps2::between::on()) {
+        const std::uint32_t at = c.r[21].w[0], packet = ld32(at + (ld32(0x70003FF0) & 1u) * 4);
+        if (in_memory(packet, 0xF0) && ld8(packet + 0x48) == 0x47) st32(packet + 0x44, ps2::between::person((at / 0x3A0 & 0x3FFu) | (ld16(at + 0x398) & 0x3FFFu) << 10 | (ld8(at + 0x39C) & 7u) << 24));
+    }
     if (!mode() || (s.troops <= 24 && s.troop_view <= 1)) return 0;
     const std::uint32_t place = c.r[21].w[0], model = c.r[17].w[0];
     if (ld8(place + 0x39C) != 0) return 0;
