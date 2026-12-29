@@ -2265,7 +2265,13 @@ void post_present() {
 Rendered render_pending(const std::function<void(const DisplayRegs &)> &on_present, double budget_ms) {
     queue::role() = queue::Role::Render;
     bool between = false;
-    if (const Rendered done = tween::step(on_present, budget_ms, between); between) return done;
+    static const bool parts = !os::env("PS2_LOOP_LOG").empty();
+    const auto since = [](std::chrono::steady_clock::time_point t) { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count(); };
+    const auto entered = std::chrono::steady_clock::now();
+    const Rendered done_between = tween::step(on_present, budget_ms, between);
+    if (parts) ps2::g_loop_part[0] += since(entered);
+    if (between) return done_between;
+    auto eight = std::chrono::steady_clock::now();
     queue::Header h;
     const std::uint8_t *payload = nullptr;
     const auto start = std::chrono::steady_clock::now();
@@ -2282,6 +2288,10 @@ Rendered render_pending(const std::function<void(const DisplayRegs &)> &on_prese
     trip::serve_all();
     for (std::uint32_t n = 1; queue::render().peek(h, payload); ++n) {
         trip::serve_all();  // a thread that touched a depth download's memory waits for its bytes
+        if (parts && !(n & 7u)) {
+            if (const double ms = since(eight); ms > ps2::g_loop_part[2]) ps2::g_loop_part[2] = ms, ps2::g_loop_part[3] = h.type;
+            eight = std::chrono::steady_clock::now();
+        }
         if (!(n & 7u) && std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count() > budget_ms) return Rendered::busy;
         bool presented = false;
         hitch::Clock::time_point step_start{};
@@ -2308,7 +2318,11 @@ Rendered render_pending(const std::function<void(const DisplayRegs &)> &on_prese
             g_present_frame = h.arg0;
 #ifdef PS2_GPU
             if (gpu_on() && gpu::leaving_out()) gpu::end_left_out(), g_left_out.fetch_add(1);
-            else on_present(regs);
+            else {
+                const auto from = std::chrono::steady_clock::now();
+                on_present(regs);
+                if (parts) ps2::g_loop_part[1] += since(from);
+            }
 #else
             on_present(regs);
 #endif

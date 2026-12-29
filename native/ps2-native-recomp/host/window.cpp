@@ -2360,6 +2360,36 @@ int run_window(const std::function<int()> &emulate) {
         ps2::wake_render_thread();
     });
     const std::function<void(const std::uint32_t *, std::uint32_t, std::uint32_t)> copy = show_pixels, none;
+    // PS2_LOOP_LOG=<file>: one line per picture, where the window thread's time went: asking Windows for events (all, the longest one, how often), drawing,
+    // asleep because nothing had been handed over yet (all, how often); and how long the vector thread had nothing to do. Three clock reads a pass.
+    std::FILE *const loop_log = [] { const std::string path = ps2::os::env("PS2_LOOP_LOG"); return path.empty() ? nullptr : ps2::os::open(path.c_str(), "w"); }();
+    if (loop_log) {
+        std::fprintf(loop_log, "frame wall_ms poll_ms poll_max polls draw_ms idle_ms idles vu_idle_ms between_ms present_ms longest_ms kind\n");
+        double poll_ms = 0, poll_max = 0, draw_ms = 0, idle_ms = 0;
+        unsigned polls = 0, idles = 0;
+        auto picture = WaitLog::Clock::now();
+        auto polled = picture - std::chrono::seconds(1);
+        const double poll_every = std::atof(ps2::os::env("PS2_POLL_EVERY").c_str());  // tests: at most once in so many milliseconds
+        std::uint64_t vu_before = ps2::vu_thread_idle_ns();
+        while (!done.load()) {
+            const auto a = WaitLog::Clock::now();
+            if (std::chrono::duration<double, std::milli>(a - polled).count() >= poll_every) poll(), polled = a;
+            const auto b = WaitLog::Clock::now();
+            const double p = std::chrono::duration<double, std::milli>(b - a).count();
+            poll_ms += p, poll_max = std::max(poll_max, p), ++polls;
+            const ps2::Rendered got = ps2::render_pending(g_gpu_present, g_gpu_present ? none : copy, show_speed, 8.0);
+            const auto c = WaitLog::Clock::now();
+            draw_ms += std::chrono::duration<double, std::milli>(c - b).count();
+            if (got == ps2::Rendered::idle) ps2::wait_render_work(4), idle_ms += WaitLog::ms(c), ++idles;
+            if (got == ps2::Rendered::presented) {
+                const std::uint64_t vu = ps2::vu_thread_idle_ns();
+                std::fprintf(loop_log, "%u %.2f %.2f %.2f %u %.2f %.2f %u %.2f %.2f %.2f %.2f %.0f\n", ps2::picture_frame(), std::chrono::duration<double, std::milli>(c - picture).count(), poll_ms, poll_max, polls, draw_ms, idle_ms, idles, static_cast<double>(vu - vu_before) / 1e6, ps2::g_loop_part[0], ps2::g_loop_part[1], ps2::g_loop_part[2], ps2::g_loop_part[3]);
+                std::fill(ps2::g_loop_part, ps2::g_loop_part + 4, 0.0);
+                picture = c, vu_before = vu, poll_ms = poll_max = draw_ms = idle_ms = 0, polls = idles = 0;
+            }
+        }
+        std::fclose(loop_log);
+    }
     while (!done.load()) {
         if (ps2::hitch::on()) {  // PS2_HITCH_LOG=<ms>: the window's own event handling
             const auto p0 = WaitLog::Clock::now();

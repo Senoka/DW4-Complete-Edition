@@ -1362,9 +1362,8 @@ void boot(std::uint32_t entry, const std::vector<std::string> &args) {
 //   PS2_IDEAL=a,b,c    ideal logical processor of the emulation, vector-unit and window threads ('-' leaves one alone)
 //   PS2_AFFINITY=a,b,c hex masks of the logical processors each of the same three threads may use ('-' leaves one alone)
 //   PS2_PRIO=a,b,c     thread priority (-2 to 2) of the same three
-//   PS2_FAST_CORES=0   Processors with fast and small cores (Intel since the 12th generation): the three threads and the helpers are asked to stay
-//                      on the fast ones, unless there are fewer than four. A frame that lands on a small core takes about 1.7 times as long, and
-//                      Windows moves the busiest thread there now and then. This switches that off
+//   PS2_FAST_CORES=n   Processors with fast and small cores (Intel since the 12th generation): Windows chooses the core of every thread. For comparisons:
+//                      1 = all threads share one list of the fast cores (up to 1.20), 3 = each main thread has fast cores of its own
 //   PS2_CORES=1        every 3 s: on which logical processors each thread was, from samples taken once per frame or work item
 #ifdef _WIN32
 extern "C" {
@@ -1409,23 +1408,33 @@ const std::vector<unsigned long> &fast_cores() {
     static const std::vector<unsigned long> fast = [] {
         std::vector<unsigned long> found;
         const std::string wanted = os::env("PS2_FAST_CORES");
-        if (wanted == "0") return found;
-        struct Core { unsigned long id; std::uint8_t core, speed; };
+        if (wanted.empty() || wanted == "0") {
+            std::fprintf(stderr, "[cores] chosen by Windows\n");
+            return found;
+        }
+        struct Core { unsigned long id; std::uint8_t core, speed, rank; };
         std::vector<Core> all;
         unsigned long bytes = 0;
         GetSystemCpuSetInformation(nullptr, 0, &bytes, GetCurrentProcess(), 0);
         std::vector<std::uint8_t> room(bytes);
         if (!bytes || !GetSystemCpuSetInformation(room.data(), bytes, &bytes, GetCurrentProcess(), 0)) return found;
-        for (std::size_t at = 0; at + 24 <= bytes;) {  // SYSTEM_CPU_SET_INFORMATION: size, type, id, group (2), logical (1), core (1), cache (1), node (1), efficiency class (1)
+        for (std::size_t at = 0; at + 24 <= bytes;) {  // SYSTEM_CPU_SET_INFORMATION: size, type, id, group (2), logical (1), core (1), cache (1), node (1), efficiency class (1), flags (1), scheduling class (1)
             std::uint32_t size, type, id;
             std::memcpy(&size, &room[at], 4), std::memcpy(&type, &room[at + 4], 4), std::memcpy(&id, &room[at + 8], 4);
-            if (type == 0) all.push_back({id, room[at + 15], room[at + 18]});
+            if (type == 0) all.push_back({id, room[at + 15], room[at + 18], room[at + 20]});
             if (!size) break;
             at += size;
         }
         std::uint8_t best = 0, least = 255;
         for (const Core &c : all) best = std::max(best, c.speed), least = std::min(least, c.speed);
         if (best == least) return found;
+        // The cores Windows holds for the best ones (they clock higher) come first, for the game's own thread; the first core of the processor, where Windows does much of its own work, last, for the
+        // helpers. (With the game on the first two its thread took 6.1 ms a picture instead of 5.4 in the largest battle; i9-14900KF, 2026-12-28.)
+        const std::uint8_t first = all.front().core;
+        std::stable_sort(all.begin(), all.end(), [first](const Core &a, const Core &b) {
+            if (a.rank != b.rank) return a.rank > b.rank;
+            return (a.core == first) < (b.core == first);
+        });
         std::vector<std::uint8_t> cores;
         for (const Core &c : all)
             if (c.speed == best) {
@@ -1439,8 +1448,29 @@ const std::vector<unsigned long> &fast_cores() {
     return fast;
 }
 
-void stay_on_fast_cores() {
-    if (const auto &fast = fast_cores(); !fast.empty()) SetThreadSelectedCpuSets(GetCurrentThread(), fast.data(), static_cast<unsigned long>(fast.size()));
+// Each of the three main threads (0 to 2, as Who) gets fast cores of its own, the helpers (3) those that are left. All of them on one common list, as it was up to 1.20, let Windows put two or
+// three of them on ONE core for seconds, with the others empty: the drawing thread stood ready without a core for 57 % of the time (1 % otherwise), 50,000 changes a second, 25 to 45
+// pictures a second instead of 60 (the owner's battles of 2026-12-28; runs/threadstate.py). Cores of their own were no answer either: a thread has to wait then whenever something else is on
+// its two. With a busy PC beside the dense fight (runs/busy121.sh, 5,195 pictures each): cores of their own 228 late, the common list 1, no rule 0, and no rule is the fastest in the largest
+// battle too. So since 1.21 nothing is asked of Windows unless PS2_FAST_CORES says so; with PS2_QOS=1 the threads stayed on the fast cores by themselves.
+void stay_on_fast_cores(int thread) {
+    const auto &fast = fast_cores();
+    if (fast.empty()) return;
+    static const bool common = os::env("PS2_FAST_CORES") == "1" || os::env("PS2_FAST_CORES") == "2";
+    const std::size_t each = fast.size() >= 6 ? 2 : 1, from = common ? 0 : static_cast<std::size_t>(thread) * each;
+    std::size_t to = common ? fast.size() : thread < 3 ? from + each : fast.size(), start = from;
+    if (!common && thread == 3 && to < from + 2) start = 0;  // too few left for the helpers: they go where there is room
+    // The helpers go where Windows puts them: held to the last two fast cores they cost 7 % in the largest battle (177 pictures a second without a rule, 165 with it, 2026-12-28).
+    static const bool hold_helpers = os::env("PS2_HELPER_CORES") == "1";
+    if (!common && thread == 3 && !hold_helpers) return;
+    const bool set = SetThreadSelectedCpuSets(GetCurrentThread(), fast.data() + start, static_cast<unsigned long>(to - start)) != 0;
+    static std::atomic<unsigned> told{0};
+    if (!(told.fetch_or(1u << thread) & 1u << thread)) {
+        static const char *const names[] = {"the game", "the vector unit", "the drawing", "helpers"};
+        std::string ids;
+        for (std::size_t i = start; i < to; ++i) ids += " " + std::to_string(fast[i]);
+        std::fprintf(stderr, "[cores] %s: fast cores%s%s\n", names[thread], ids.c_str(), set ? "" : " (Windows refused)");
+    }
 }
 #endif
 
@@ -1459,7 +1489,7 @@ void thread_tune(Who who) {
     }
     const std::string ideal = tune_item("PS2_IDEAL", static_cast<int>(who));
     if (!ideal.empty() && ideal != "-") SetThreadIdealProcessor(GetCurrentThread(), static_cast<unsigned long>(std::atoi(ideal.c_str())));
-    if (tune_item("PS2_AFFINITY", static_cast<int>(who)).empty()) stay_on_fast_cores();
+    if (tune_item("PS2_AFFINITY", static_cast<int>(who)).empty()) stay_on_fast_cores(static_cast<int>(who));
     const std::string mask = tune_item("PS2_AFFINITY", static_cast<int>(who));
     if (!mask.empty() && mask != "-") SetThreadAffinityMask(GetCurrentThread(), std::strtoull(mask.c_str(), nullptr, 16));
     const std::string prio = tune_item("PS2_PRIO", static_cast<int>(who));
@@ -1503,7 +1533,7 @@ void tune_helper_thread() {
 #ifdef _WIN32
     struct { unsigned long version, control, state; } steady{1, 1, 0};  // never throttled, as PS2_QOS above
     SetThreadInformation(GetCurrentThread(), 4, &steady, sizeof steady);
-    stay_on_fast_cores();
+    stay_on_fast_cores(3);
 #endif
 }
 
@@ -1621,7 +1651,11 @@ std::atomic<double> g_vu_idle_ms{0.0};
 double vu_thread_idle_ms() { return g_vu_idle_ms.load(); }
 std::uint64_t vu1_interpreted_calls() { return vu::interpreted_calls(); }
 
+double g_loop_part[4] = {};
+std::atomic<std::uint64_t> g_vu_idle_ns{0};
+std::uint64_t vu_thread_idle_ns() { return g_vu_idle_ns.load(std::memory_order_relaxed); }
 void run_vu_thread() {
+    static const bool count_idle = !os::env("PS2_LOOP_LOG").empty();
     gs::queue::role() = gs::queue::Role::Vu;
     gs::queue::Ring &in = gs::queue::vu();
     crash::enter_thread(crash::Thread::VectorUnit);
@@ -1687,6 +1721,7 @@ void run_vu_thread() {
             }
         }
         if (!found) in.wait_for_work(50);
+        if (count_idle) g_vu_idle_ns.fetch_add(static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - start).count()), std::memory_order_relaxed);
         g_vu_idle_ms.store(g_vu_idle_ms.load() + std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
     }
 }

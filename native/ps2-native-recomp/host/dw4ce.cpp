@@ -723,10 +723,21 @@ std::uint32_t squad_restored(Cpu &c) {
     return 0;
 }
 
+// A new card: the game advises beginners to take the EASY difficulty and asks whether to set it.
+// Not asked any more (the owner, 2026-12-28). NO does nothing but close the window, so the way on is the one of NO: the difficulty stays as it is, OPTIONS changes it.
+// DW4_ASK_EASY=1: asked, for recordings and test scripts that answer it at a certain picture.
+std::uint32_t easy_asked(Cpu &) {
+    static const bool ask = [] { const char *v = std::getenv("DW4_ASK_EASY"); return v && *v == '1'; }();
+    if (ask) return 0;
+    std::fprintf(stderr, "[start] the question for beginners is left out\n");
+    return ENTER(0x14EEF0);
+}
+
 // ---------------------------------------------------------------- the hooks
 #define HOOK(address, function) {address, function}
 constexpr Hook kHooks[] = {
     HOOK(0x1606F4, battle_starts),
+    HOOK(0x14EE00, easy_asked),
     HOOK(0x1DF640, near_people::program_started),
     HOOK(0x1D73F8, far_people::new_turn),
     HOOK(0x1D7688, far_people::pose_wanted),

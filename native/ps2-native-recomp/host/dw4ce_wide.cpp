@@ -63,6 +63,10 @@ float moved(float x0, float x1) {
 
 Place squeezed(float b) { return {Place::move, kSmaller, b, 1, 0}; }
 Place taller(float middle) { return {Place::move, 1, 0, 1 / kSmaller, middle * (1 - 1 / kSmaller)}; }   // as wide as the screen, cut at top and bottom
+Place gridded() {    // three tiles across, 744 wide in all: from edge to edge, and as much higher
+    constexpr float a = kWidth / 744;
+    return {Place::move, a, 0, a / kSmaller, 0};
+}
 Place stretched(float split) {                                                               // from the left edge to the right one
     Place p = squeezed(0);
     p.split = split, p.bx2 = kFree;
@@ -74,7 +78,7 @@ Place filled(float left, float right, float b = kMiddle) {                      
     return p;
 }
 
-// Empires: the fine grid behind the pages of a paused battle
+// Empires: the fine grid behind the pages of a paused battle and those before one
 bool grid(const Shape &s) { return s.z == 2 && s.prim == 6 && s.texture == kFrames && std::fabs(s.u0 - 880) < 1 && std::fabs(s.u1 - 1006) < 1 && s.x1 - s.x0 == 250; }
 
 // Where a piece will stand when its page has come to rest (dw4ce_wide_rests.hpp), below 0 where that is not known
@@ -414,6 +418,8 @@ struct Screen {
     bool proposal = false;
     // CHANGE RANK: two lists of the same size side by side, GENERALS and LIEUTENANTS, with the bright frame around the chosen one. They stay side by side in the middle
     Box lists;
+    // GOLD and what else stands in a row with it at the top right. As wide as its number, so it had a slightly different place for every sum, and slid there whenever a page came
+    Box gold;
     // PERSONNEL: the card of an officer or a thing opens from its middle beside the column of choices. It is one with that column from the start (up to 1.16 it opened in the middle
     // and leapt to the column when it was wide enough to touch it)
     bool column = false, card = false;
@@ -426,7 +432,9 @@ struct Screen {
             if (a.z < 0xFFC1 || !nine(i)) continue;
             Box b;
             for (int k = i; k < i + 9; ++k) b.add(shapes[k]);
-            proposal |= a.z == 0xFFC1 && b.y0 == 350 && b.y1 == 386 && b.x1 - b.x0 == 404;
+            // what the chosen card costs, or the column of officers itself: with REJECT ALL chosen nothing stands at the right. (Up to 1.20 the first alone: the column went 3 to the right there)
+            proposal |= a.z == 0xFFC1 && ((b.y0 == 350 && b.y1 == 386 && b.x1 - b.x0 == 404) || (b.x0 == 22 && b.x1 == 202));
+            if (a.z == 0xFFC1 && b.y0 == 14 && b.y1 == 50 && b.x0 > 320 && b.x1 < kWidth) gold.x0 = std::min(gold.x0, b.x0), gold.y0 = 14, gold.x1 = std::max(gold.x1, b.x1), gold.y1 = 50;
             if (a.z == 0xFFC2 && corner(i, 148, 200) && nine(i + 9) && shapes[i + 9].z == a.z) {
                 Box c;
                 for (int k = i + 9; k < i + 18; ++k) c.add(shapes[k]);
@@ -663,6 +671,7 @@ struct Screen {
     // What needs no neighbours to be placed; true if the shape is done
     bool by_itself(int i, bool main_menu, bool modes, bool road, std::uint32_t ground) {
         const Shape &s = shapes[i];
+        if (empires && grid(s)) return places[i] = gridded(), stays = true;    // before a battle. (Up to 1.20 in the middle, with a bare strip at each side)
         if (strips && s.y0 <= 0 && s.y1 >= 448 && s.z <= 1) return places[i] = {Place::move, 0.8f, 64, 0.8f / kSmaller, 224 * (1 - 0.8f / kSmaller)}, true;    // the game draws them from -80 to 720
         if (strips && s.z == 0xA && s.y0 > 270 && s.y1 < 402) return places[i] = squeezed(82), true;     // the name on the chosen one
         if (!empires && s.z <= editor::kFrontDepth && s.z + 4 >= editor::kFrontDepth && editor::on()) return places[i] = squeezed(0), true;    // the officer editor's page, also with a question over it
@@ -671,7 +680,8 @@ struct Screen {
         if (in_header(i)) return places[i] = squeezed(at_right(s) ? kFree : 0), true;
         if (in_book(s)) return places[i] = squeezed(!s.textured || s.texture == 0x2CE0 || (s.x0 + s.x1) / 2 >= book ? kFree : 0), true;
         if (empires && (asked[i] || in_talk(s))) return places[i] = squeezed(kMiddle), stays = true;
-        if (proposal && wide[i] < 0 && s.z >= 0xFFC0 && s.z <= 0xFFC4 && s.y0 >= 40 && s.y1 <= 402) return places[i] = squeezed(s.x0 + s.x1 < 2 * 219 ? 0 : kFree), stays = true;
+        if (proposal && wide[i] < 0 && s.z >= 0xFFC0 && s.z <= 0xFFC4 && s.y1 > 51 && s.y1 <= 402) return places[i] = squeezed(s.x0 + s.x1 < 2 * 219 ? 0 : kFree), stays = true;
+        if (gold.x1 >= 600 && wide[i] < 0 && s.prim == 6 && s.z >= 0xFFC1 && s.z <= 0xFFC4 && s.y0 >= 14 && s.y1 <= 50 && s.x0 + s.x1 > 2 * gold.x0 && s.x0 + s.x1 < 2 * gold.x1) return places[i] = squeezed(kFree), stays = true;
         if (lists.x1 > lists.x0 && wide[i] < 0 && s.prim == 6 && s.z >= 0xFFC1 && s.z <= 0xFFC7 && s.x0 + s.x1 > 2 * lists.x0 && s.x0 + s.x1 < 2 * lists.x1 && s.y0 + s.y1 > 2 * lists.y0 && s.y0 + s.y1 < 2 * lists.y1)
             return places[i] = squeezed(kMiddle), stays = true;
         if (column && card && wide[i] < 0 && s.prim == 6 && s.z >= 0xFFC1 && s.z <= 0xFFC4 && s.x0 + s.x1 > 2 * 151 && s.x0 + s.x1 < 2 * 466 && s.y0 + s.y1 > 2 * 120 && s.y0 + s.y1 < 2 * 306)
@@ -829,8 +839,7 @@ struct Screen {
         for (int i = 0; i < n; ++i) {
             const Shape &s = shapes[i];
             if (empires && grid(s)) {    // three tiles across, 744 wide in all: from edge to edge, and as much higher
-                constexpr float a = kWidth / 744;
-                places[i] = {Place::move, a, 0, a / kSmaller, 0};
+                places[i] = gridded();
                 continue;
             }
             if (s.frame != kPicture || nothing(s) || wide[i] >= 0 || s.y0 >= 224 || glare(i)) continue;

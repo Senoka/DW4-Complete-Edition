@@ -209,6 +209,8 @@ Rendered render_pending(bool surface, const std::function<void(const std::uint32
                         const std::function<void()> &before_present, double budget_ms);
 void wait_render_work(int timeout_ms);
 void wake_render_thread();
+extern double g_loop_part[4];  // PS2_LOOP_LOG, the window thread alone: ms in the step for pictures in between, in handing a picture to the screen, the longest stretch of eight messages, and its kind
+std::uint64_t vu_thread_idle_ns();  // PS2_LOOP_LOG: how long the vector thread had nothing to do so far
 bool copy_frame(std::vector<std::uint32_t> &rgba, std::uint32_t &width, std::uint32_t &height);
 bool parse_press(const std::string &spec, Press &press);
 bool parse_axis(const std::string &spec, AxisPress &press);
