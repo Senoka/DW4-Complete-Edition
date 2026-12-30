@@ -599,7 +599,9 @@ bool in_the_middle(std::uint32_t place) {
         if (means(ld8(at), ld8(at + kFileOf), place)) return true;
     return false;
 }
-bool in_xtreme(std::uint32_t place) { return ld8(kXtremeRuns) && means(ld8(kXtremeNumber), officers::xtreme_file(), place); }
+bool in_xtreme(std::uint32_t place) {
+    return (ld8(kXtremeRuns) && means(ld8(kXtremeNumber), officers::xtreme_file(), place)) || xtreme::plays_elsewhere([place](std::uint32_t number, std::uint32_t note) { return means(number, note, place); });
+}
 // SELECT FILE notes it for its four rows when it begins, a bit each for those who may be changed. Another page has other people
 void locks() {
     const std::uint32_t page = ld32(kFilePage);

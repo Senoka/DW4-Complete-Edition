@@ -38,6 +38,7 @@ struct Settings {
     // from the lists of players (dw4ce_fixes.cpp)
     int names = 0;         // NAMES AND LIFE: 0 they come and go, 1 always, 2 always over those with a name (officers, captains, messengers), over the others when the player has them on (L2)
     bool ally_bars = false;  // ALLY BARS (dw4ce_bars.cpp): allied soldiers have life bars too
+    bool fps_shown = false;  // FPS DISPLAY: pictures a second and the longest of them, at the top
     bool morale_row = false; // MORALE: the stars beside the enemy's name at the top in one row with a line below, as in Dynasty Warriors 2
     int bars = 0;            // HEALTH BARS: 0 the game's, 1 one for a squad with a block for each who is left, 2 for everybody one like those of Dynasty Warriors 2
     bool musou_pause = true;  // MUSOU PAUSE: everything stands still for a moment when a player begins a Musou attack
@@ -91,6 +92,21 @@ void every_frame();
 // The four officers one can make, the same in both games (dw4ce_edited.cpp)
 struct Made { std::uint32_t figure, voice, type, skill, colour, parts[4], moves; };  // what is chosen in the officer editor
 
+namespace fps {  // how many pictures a second (dw4ce_fps.cpp)
+void counted(double pictures, double longest_ms);  // from the window, once a second
+std::uint32_t drawn(ps2::Cpu &);
+}
+namespace pause {  // SETTINGS in the pause of a battle (dw4ce_pause.cpp)
+std::uint32_t asked(ps2::Cpu &), page(ps2::Cpu &), asked_empires(ps2::Cpu &), page_empires(ps2::Cpu &), drawn_empires(ps2::Cpu &);
+bool drawn(const ps2::Cpu &), help_text(ps2::Cpu &);
+void forget();
+extern const std::uint32_t kEmpiresPage, kEmpiresPicture;  // where it goes round in Empires (dw4ce_empires.cpp: the setup looks for such places there)
+}
+namespace xtreme {  // the saves of Xtreme Mode (dw4ce_xtreme.cpp)
+std::uint32_t page(ps2::Cpu &), left(ps2::Cpu &);
+void to_card(), gained_read();
+bool plays_elsewhere(const std::function<bool(std::uint32_t, std::uint32_t)> &is_he);
+}
 namespace dw2 {  // the stages of Dynasty Warriors 2 (dw4ce_dw2.cpp)
 int stage(), side();  // which of them is played, -1: none; and on which side
 bool there();  // the player has the disc: the mode is in the menu
@@ -195,7 +211,9 @@ enum Row { level_view, troop_view, soldiers, field_of_view, camera_height, turn_
            weapon_loot, rare_weapon_loot, stage_difficulty, bodyguard_force,
            ally_bars, health_bars,  // (in both games; behind the others for the sake of the pictures with the names)
            sounds_at_once, sound_distance,
-           enemy_morale };  // on the SETTINGS page of both games, last because the pictures with the names are full: its name stands beside DEFAULT (XL) and SURFACES (Empires)
+           enemy_morale,
+           fps_display };  // only on the page in the pause (dw4ce_pause.cpp), OPTION has no row left
+            // on the SETTINGS page of both games, last because the pictures with the names are full: its name stands beside DEFAULT (XL) and SURFACES (Empires)
                                                                     // these in Xtreme Legends only
 constexpr int kPages = 3, kAllRows = squad_size, kMostRows = effects > resolution - effects ? effects : resolution - effects;  // of all pages, and of the longest one
 constexpr int page_of(int row) { return row >= resolution ? 2 : row >= effects ? 1 : 0; }
@@ -386,6 +404,9 @@ constexpr std::uint32_t kRankPlaces = 50, kXtremePlaces = 10, kAllPlaces = kRank
 bool speaks_as_officer(std::uint32_t player);                 // one of them, or an edited officer with one of their voices
 bool officer(std::uint32_t number);                             // 47 or 48
 std::uint32_t record_of_player(std::uint32_t number), name_of(std::uint32_t record), portrait_of(std::uint32_t record);
+constexpr std::size_t kXtremeKept = 300 * 24 + 4;                   // what they have in the Xtreme mode, and who plays it
+void xtreme_kept(std::uint8_t *to), xtreme_keep(const std::uint8_t *from);
+std::uint32_t xtreme_file_of(const std::uint8_t *kept);
 std::uint32_t xtreme_number(), xtreme_record(), xtreme_file();  // who plays the Xtreme mode: his number, and which officer if he is one
 std::uint32_t rank_record(std::uint32_t place);                 // which officer is at this place
 void set_rank_record(std::uint32_t place, std::uint32_t record);

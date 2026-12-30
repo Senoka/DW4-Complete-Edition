@@ -334,6 +334,7 @@ void stars_and_bar(std::uint32_t first, std::uint32_t life, std::uint32_t list, 
     if (static bool told = false; !told) told = true, std::fprintf(stderr, "[bars] the enemy's morale as in Dynasty Warriors 2: %d, %u bytes\n", morale, quads * 16);
 }
 // XL 0x1883DC, Empires 0x1832FC: s0 the display's packet, already in the drawing list, s1 what is known about the enemy, his squad in it
+void look() { first_look(); }
 std::uint32_t morale(Cpu &c) {
     const std::uint32_t is = c.r[17].w[0], packet = c.r[16].w[0], squad = ld32(is + 0x21DC), first = packet + 0xAC0;
     // The strip with the name: the right corners of its middle and the four of its soft end. What the game had there is kept (as a difference) and put back

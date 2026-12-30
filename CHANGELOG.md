@@ -2,6 +2,17 @@
 
 What is new in each version, the newest first. The download is on the [releases page](../../releases/latest).
 
+## New in 1.24: settings in the middle of a battle, and five saves for Xtreme Mode
+
+- **Settings in the pause menu, in both games.** Pause a battle and press Square (X on an Xbox controller). Resolution, view distance, effects, camera, life bars, sound and more change at once, so you can see what each one looks like and what it costs. How many soldiers there are, the squads, weapon loot and the difficulty are laid down while a battle loads; those stay in OPTION.
+- (OPTIONAL) **FPS display.** How many pictures a second are shown, and how long the slowest one of the last second took, at the top of the picture. Turn it on on the new page in the pause menu, or in RecompLauncher.
+- **Five saves for Xtreme Mode.** On the first page of the mode L1 and R1 go from one to the next. A run you already have is the first one. Each save keeps its own officer, gold, items and play time. As always, a run is kept when you choose SAVE PROGRESS.
+- **FULL SCREEN, ON is borderless.** It was before, the description says so now.
+
+All three were asked for on GitHub.
+
+**Not tried enough yet:** the settings page with two players, and Xtreme Mode played over many missions from the second to fifth save. Reports are welcome.
+
 ## New in 1.23.2: the launcher in the look of Dynasty Warriors 4
 
 - **The launcher looks like the game's main menu now:** the moving fire, the two weapons, the title, the lettering of the menu, the game's font, the scroll and the life bar as the bar of the setup. All of it is Dynasty Warriors 4's own and is read from your disc when the launcher opens; none of it is in the download. Before you have added a disc the window is plain.

@@ -441,6 +441,14 @@
       "defaults": {"vsync": "1"}
     },
     {
+      "id": "fps_display",
+      "label": "FPS display",
+      "group": "Picture",
+      "help": "How many pictures a second are shown, and how long the slowest of them took, at the top of the picture.",
+      "choices": [{"label": "Off", "set": {"fps_display": "0"}}, {"label": "On", "set": {"fps_display": "1"}}],
+      "defaults": {"fps_display": "0"}
+    },
+    {
       "id": "fps_unlock",
       "label": "FPS unlock",
       "group": "Picture",

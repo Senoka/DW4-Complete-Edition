@@ -162,6 +162,7 @@ void save() {
                     "# 1: the names and life bars over people near you are always shown. 2: only those of officers, captains and messengers are. 0: they come and go, as in the original.\nnames_and_life = %d\n"
                     "# 1: soldiers of your side have life bars like the enemy's.\nally_bars = %d\n"
                     "# 1: the morale of an enemy beside his name at the top as in Dynasty Warriors 2, in one row with a line that fills up to the next star.\nmorale_row = %d\n"
+                    "# 1: how many pictures a second are shown, and how long the slowest of them took, stands at the top of the picture.\nfps_display = %d\n"
                     "# Life bars over heads: 0 as in the original, 1 one for a squad with a block for everybody who is left, 2 like those of Dynasty Warriors 2.\nhealth_bars = %d\n"
                     "# 1: the battle stands still for a moment when a player begins a Musou attack, as in the original. 0: it goes on.\nmusou_pause = %d\n"
                     "# 1: filling the Musou gauge by hand, from half or less, gives 30 seconds of a random bonus and some life.\ncharge_reward = %d\n"
@@ -182,7 +183,7 @@ void save() {
                     "# 1: the game fills the whole screen (F11 switches too). 2: exclusive, the screen itself is set for the game.\nfull_screen = %d\n"
                     "# To what 2 sets it: size, and pictures a second. 0: the desktop's size, and the best rate for 60 pictures a second (60, 120, 240).\nexclusive_width = %d\nexclusive_height = %d\nexclusive_hertz = %d\n"
                     "# 1: the games show the buttons of an Xbox controller.\nxbox_buttons = %d\n",
-                 s.level_view, s.troop_view, s.troops, s.fov, s.height, s.turn, s.center ? 1 : 0, s.center_attack ? 1 : 0, s.power, filter_places(s.filter), s.detail, s.objects, s.squad, s.crowded ? 1 : 0, s.turn_lock ? 1 : 0, s.unique ? 1 : 0, s.whistle, s.names, s.ally_bars ? 1 : 0, s.morale_row ? 1 : 0, s.bars, s.musou_pause ? 1 : 0, s.charge_reward ? 1 : 0, s.smart_cpu ? 1 : 0, s.fixes ? 1 : 0, s.loot ? 1 : 0, s.rare_loot ? 1 : 0, s.stage_choice ? 1 : 0, s.force ? 1 : 0, s.sounds, s.reach, s.shadows, s.shadow_reach, s.shade, s.light, s.surfaces, s.glow, s.colors, s.sunbeams, s.lens, s.edges, s.vulkan ? 1 : 0, s.vsync ? 1 : 0, s.fps > 0 ? kFps[std::min(s.fps, kFpsSteps)] : 0, s.frame_skip ? 1 : 0, s.upscaling, full_screen::mode(s.full), full_screen::width.load(), full_screen::height.load(), full_screen::hertz.load(), s.xbox ? 1 : 0);
+                 s.level_view, s.troop_view, s.troops, s.fov, s.height, s.turn, s.center ? 1 : 0, s.center_attack ? 1 : 0, s.power, filter_places(s.filter), s.detail, s.objects, s.squad, s.crowded ? 1 : 0, s.turn_lock ? 1 : 0, s.unique ? 1 : 0, s.whistle, s.names, s.ally_bars ? 1 : 0, s.morale_row ? 1 : 0, s.fps_shown ? 1 : 0, s.bars, s.musou_pause ? 1 : 0, s.charge_reward ? 1 : 0, s.smart_cpu ? 1 : 0, s.fixes ? 1 : 0, s.loot ? 1 : 0, s.rare_loot ? 1 : 0, s.stage_choice ? 1 : 0, s.force ? 1 : 0, s.sounds, s.reach, s.shadows, s.shadow_reach, s.shade, s.light, s.surfaces, s.glow, s.colors, s.sunbeams, s.lens, s.edges, s.vulkan ? 1 : 0, s.vsync ? 1 : 0, s.fps > 0 ? kFps[std::min(s.fps, kFpsSteps)] : 0, s.frame_skip ? 1 : 0, s.upscaling, full_screen::mode(s.full), full_screen::width.load(), full_screen::height.load(), full_screen::hertz.load(), s.xbox ? 1 : 0);
     std::fclose(f);
 }
 
@@ -217,7 +218,7 @@ static std::string about(int row) {
     case full_view: 
         switch (full_screen::mode(s.full)) {
         case full_screen::kWindow: return "The game is in a window.\nF11 switches this as well.";
-        case full_screen::kFull: return "The game fills your screen.\nF11 switches this as well.";
+        case full_screen::kFull: return "Borderless full screen.\nF11 switches this as well.";
         default: break;
         }
         if (screens::is_open()) return s.xbox ? "Up and down: choose.\nA: take it.  Y: back." : "Up and down: choose.\nX: take it.  Triangle: back.";
@@ -244,6 +245,7 @@ static std::string about(int row) {
         return std::string(s.whistle == 2 ? "D-pad up" : s.xbox ? "L3 (press LS)" : "L3") + " calls your horse.\nHold it to get on, too.";
     }
     case ally_bars: return s.ally_bars ? "Soldiers of your side have\nlife bars too." : "No life bars over soldiers of\nyour side, as in the original.";
+    case fps_display: return s.fps_shown ? "Pictures a second, and how long\nthe slowest of them took." : "How many pictures a second\nare shown: not shown.";
     case enemy_morale: return s.morale_row ? "An enemy's morale in one row,\nas in Dynasty Warriors 2." : "The stars beside an enemy's\nname as in the original.";
     case health_bars: return s.bars == 2 ? "Slim life bars, as in\nDynasty Warriors 2." : s.bars ? "One life bar for each squad,\nand how many of it are left." : "Life bars as in the original.";
     case names_and_life: return s.names == 2 ? std::string("Always for officers, captains\nand messengers. Others: ") + (s.xbox ? "LT." : "L2.") : s.names ? "Names and life of people\nnear you are always shown." : "Names and life come and go,\nas in the original.";
@@ -282,6 +284,7 @@ bool switched_on(int row) {
     case unique_officers: return s.unique;
     case names_and_life: return s.names;
     case ally_bars: return s.ally_bars;
+    case fps_display: return s.fps_shown;
     case enemy_morale: return s.morale_row;
     case health_bars: return s.bars != 0;
     case musou_pause: return s.musou_pause;
@@ -319,7 +322,7 @@ void measure_descriptions(const std::function<int(const std::string &)> &width, 
         std::replace(shown.begin(), shown.end(), '\n', '|');
         std::fprintf(stderr, "[texts] %s row %d, %d lines, %d of %d: %s\n", fits ? "fits" : "TOO LONG", row, lines, widest, most, shown.c_str());
     };
-    for (int row = 0; row <= enemy_morale; ++row)
+    for (int row = 0; row <= fps_display; ++row)
         for (int n = 0; n < 0x20; ++n) {
             Settings &s = chosen();
             s = before, s.original = n & 0x10, s.xbox = n & 8;
@@ -355,6 +358,7 @@ bool change(int row, int step) {
     case unique_officers: s.unique = !s.unique; break;
     case names_and_life: s.names = (s.names + step + 3) % 3; break;
     case ally_bars: s.ally_bars = !s.ally_bars; break;
+    case fps_display: s.fps_shown = !s.fps_shown; break;
     case enemy_morale: s.morale_row = !s.morale_row; break;
     case health_bars: s.bars = (s.bars + step + 3) % 3; break;
     case musou_pause: s.musou_pause = !s.musou_pause; break;
@@ -1021,6 +1025,7 @@ void open_settings(const std::string &path) {
         else if (n == "turn_lock") s.turn_lock = value != 0;
         else if (n == "names_and_life") s.names = std::clamp(static_cast<int>(value), 0, 2);
         else if (n == "ally_bars") s.ally_bars = value != 0;
+        else if (n == "fps_display") s.fps_shown = value != 0;
         else if (n == "morale_row") s.morale_row = value != 0;
         else if (n == "health_bars") s.bars = std::clamp(static_cast<int>(value), 0, 2);
         else if (n == "squad_bars") s.bars = value != 0;  // (the tenth package of 1.22, never public)

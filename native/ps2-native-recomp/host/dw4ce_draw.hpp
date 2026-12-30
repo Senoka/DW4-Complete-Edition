@@ -3,6 +3,7 @@
 // Drawing on the game's 2D screens the way the game does it: packets for the graphics chip in our own memory, put into the drawing list of the
 // picture that is being made. Coordinates are those of the menus, 640 x 448.
 
+#include "dw4ce.hpp"
 #include "ps2/memory.hpp"
 
 #include <algorithm>
@@ -14,7 +15,10 @@ namespace dw4ce::draw {
 using namespace ps2;
 
 constexpr std::uint32_t kBuffer = 0x70003FF0, kFieldLines = 0x70003FF4, kDrawList = 0x44DD80;
-constexpr std::uint32_t kFontTex0 = 0x458F50, kFontWidths = 0x300600;
+constexpr std::uint32_t kFontTex0 = 0x458F50, kFontWidths = 0x300600;  // of Xtreme Legends; Empires has them elsewhere
+inline bool empires() { return dw4ce::running() == dw4ce::Game::Empires; }
+inline std::uint32_t font_at() { return empires() ? 0x4BE210u : kFontTex0; }
+inline std::uint32_t widths_at() { return empires() ? 0x374C60u : kFontWidths; }
 
 struct Packet {
     std::uint32_t start, at;
@@ -28,7 +32,7 @@ struct Packet {
     }
 };
 
-inline std::uint32_t draw_list() { return kDrawList + (ld32(kBuffer) & 1) * 0x20; }
+inline std::uint32_t draw_list() { return (empires() ? 0x4B3800u : kDrawList) + (ld32(kBuffer) & 1) * 0x20; }
 
 // The game's 0x102DC0: one more reference in the drawing list
 inline void link(std::uint32_t address, std::uint32_t quads, std::uint32_t vif1 = 0) {
@@ -100,11 +104,11 @@ inline void field(Packet &p, Box b, std::uint32_t colour, std::uint32_t alpha, i
     p.two(xy(b.x + b.w, b.y + b.h), 0x05);
 }
 
-inline int advance(char ch) { return static_cast<int>(ld32(kFontWidths + (static_cast<unsigned char>(ch) - 0x20) * 4)) + 1; }
+inline int advance(char ch) { return static_cast<int>(ld32(widths_at() + (static_cast<unsigned char>(ch) - 0x20) * 4)) + 1; }
 
 // A text in the game's own font, broken between words at `width`
 inline void text(Packet &p, const std::string &s, int x0, int y, int width, std::uint32_t alpha, int z = 6, std::uint32_t colour = 0x808080) {
-    const std::uint64_t font = ld64(kFontTex0);
+    const std::uint64_t font = ld64(font_at());
     int x = x0;
     for (std::size_t i = 0; i < s.size(); ++i) {
         if (s[i] == '\n') {
@@ -129,7 +133,7 @@ inline void line(Packet &p, const std::string &s, int x0, int y, int room, std::
     for (const char ch : s) wide += static_cast<unsigned char>(ch) >= 0x20 ? advance(ch) : 0;
     if (wide <= room) return text(p, s, x0, y, 1000, alpha, z, colour);
     const float by = static_cast<float>(room) / static_cast<float>(wide);
-    const std::uint64_t font = ld64(kFontTex0);
+    const std::uint64_t font = ld64(font_at());
     float x = static_cast<float>(x0);
     for (const char ch : s) {
         const int n = static_cast<unsigned char>(ch) - 0x20;

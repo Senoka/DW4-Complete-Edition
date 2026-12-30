@@ -99,6 +99,7 @@ native/ps2-native-recomp/host/dw4ce_files.hpp
 native/ps2-native-recomp/host/dw4ce_fixes.cpp
 native/ps2-native-recomp/host/dw4ce_force.cpp
 native/ps2-native-recomp/host/dw4ce_force.hpp
+native/ps2-native-recomp/host/dw4ce_fps.cpp
 native/ps2-native-recomp/host/dw4ce_gear.cpp
 native/ps2-native-recomp/host/dw4ce_gear.hpp
 native/ps2-native-recomp/host/dw4ce_guest.hpp
@@ -122,6 +123,7 @@ native/ps2-native-recomp/host/dw4ce_officer_moves.cpp
 native/ps2-native-recomp/host/dw4ce_officer_names.cpp
 native/ps2-native-recomp/host/dw4ce_officer_painting.cpp
 native/ps2-native-recomp/host/dw4ce_officers.cpp
+native/ps2-native-recomp/host/dw4ce_pause.cpp
 native/ps2-native-recomp/host/dw4ce_playlog.cpp
 native/ps2-native-recomp/host/dw4ce_screens.hpp
 native/ps2-native-recomp/host/dw4ce_squads.cpp
@@ -133,6 +135,7 @@ native/ps2-native-recomp/host/dw4ce_unique.inc
 native/ps2-native-recomp/host/dw4ce_whistle.cpp
 native/ps2-native-recomp/host/dw4ce_wide.cpp
 native/ps2-native-recomp/host/dw4ce_wide_rests.hpp
+native/ps2-native-recomp/host/dw4ce_xtreme.cpp
 native/ps2-native-recomp/host/full_screen.hpp
 native/ps2-native-recomp/host/keymap.cpp
 native/ps2-native-recomp/host/keymap.hpp

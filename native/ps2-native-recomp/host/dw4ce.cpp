@@ -169,7 +169,7 @@ void check_sizes() {
 }  // namespace
 
 // The main menu: whatever was remembered of a battle goes. Also when it was left with Select + Start in the middle of it, where no end of a battle is ever seen.
-void battle_is_over() { far_people::forget(), hidden::forget(), far_models::forget(), objects::forget(), squads::forget(), whistle::forget(), fixes::forget(), loot::forget(), stage::forget(), force::forget(); }
+void battle_is_over() { far_people::forget(), hidden::forget(), far_models::forget(), objects::forget(), squads::forget(), whistle::forget(), fixes::forget(), loot::forget(), stage::forget(), force::forget(), pause::forget(); }
 
 namespace {
 
@@ -881,6 +881,11 @@ constexpr Hook kHooks[] = {
     HOOK(0x15FB90, force::may_enter),
     HOOK(0x147FA0, force::middle_saved),
     HOOK(0x14D650, force::briefing_over),
+    HOOK(0x1ADF30, xtreme::page),
+    HOOK(0x12E830, fps::drawn),
+    HOOK(0x21DF90, pause::asked),
+    HOOK(0x21D750, pause::page),
+    HOOK(0x14BEF0, xtreme::left),
     HOOK(0x147710, force::set_up),
     HOOK(0x160938, force::orders),
     HOOK(0x24ECC0, force::page),

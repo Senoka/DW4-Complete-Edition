@@ -1759,6 +1759,9 @@ void show_speed() {
         cpu_start = process_cpu_seconds();
         gpu_start = ps2::gpu_busy_ms();
     }
+    static std::uint64_t before = 0, longest = 0;  // for FPS DISPLAY
+    if (before && now - before < 5 * SDL_GetPerformanceFrequency()) longest = std::max<std::uint64_t>(longest, now - before);
+    before = now;
     ++frames;
     const double seconds = static_cast<double>(now - start) / static_cast<double>(SDL_GetPerformanceFrequency());
     if (seconds < 1.0) return;
@@ -1773,6 +1776,8 @@ void show_speed() {
     if (ps2::card_time_known()) std::snprintf(card, sizeof card, "  GPU %.0f%%", (gpu - gpu_start) / (seconds * 10.0));
     std::snprintf(title, sizeof title, "%.1f fps%s  CPU %.0f%%%s  RAM %.0f MB  audio %.0f ms%s", ps2::between::rate() > 0 ? static_cast<double>(ps2::between::rate()) : static_cast<double>(frames) / seconds, dw4ce::speed_text().c_str(),
                   (cpu - cpu_start) / seconds * 100.0 / cores, card, resident_mb(), queued, stretched);
+    dw4ce::fps::counted(ps2::between::rate() > 0 ? static_cast<double>(ps2::between::rate()) : static_cast<double>(frames) / seconds, static_cast<double>(longest) * 1000.0 / static_cast<double>(SDL_GetPerformanceFrequency()));
+    longest = 0;
     g_speed_title = title;
     refresh_title();
     start = now;

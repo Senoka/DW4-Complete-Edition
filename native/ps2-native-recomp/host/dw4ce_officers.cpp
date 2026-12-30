@@ -165,6 +165,7 @@ void load() {
         }
     }
     std::fclose(f);
+    xtreme::gained_read();
     unique::gained();
 }
 
@@ -387,6 +388,27 @@ std::uint32_t xtreme_file() {  // which edited one, as dw4ce_edited.cpp notes it
     const std::uint32_t file = ld32(kXtremePlays) - kFileThere;
     return file < edited::kShelf ? 0x80 | file : 0;
 }
+// For the saves of the mode (dw4ce_xtreme.cpp)
+static_assert(kXtremeKept >= kNames * kGainedSize + 4);
+void xtreme_kept(std::uint8_t *to) {
+    if (ld32(kMark) != kMarkValue) load();
+    std::memset(to, 0, kXtremeKept);
+    for (std::uint32_t i = 0; i < kNames * kGainedSize; ++i) to[4 + i] = static_cast<std::uint8_t>(ld8(kXtreme + i));
+    const std::uint32_t who = ld32(kXtremePlays);
+    std::memcpy(to, &who, 4);
+}
+void xtreme_keep(const std::uint8_t *from) {
+    if (ld32(kMark) != kMarkValue) load();
+    std::uint32_t who = 0;
+    std::memcpy(&who, from, 4);
+    st32(kXtremePlays, who < ld32(kRecordCount) || who - kFileThere < edited::kShelf ? who : 0);
+    for (std::uint32_t i = 0; i < kNames * kGainedSize; ++i) st8(kXtreme + i, from[4 + i]);
+}
+std::uint32_t xtreme_file_of(const std::uint8_t *kept) {
+    std::uint32_t who = 0;
+    std::memcpy(&who, kept, 4);
+    return who - kFileThere < edited::kShelf ? 0x80 | (who - kFileThere) : 0;
+}
 std::uint32_t record_of_player(std::uint32_t number) { return record_of(number); }
 std::uint32_t name_of(std::uint32_t record) { return ld16(record_at(record)); }
 std::uint32_t portrait_of(std::uint32_t record) {  // as 0x153160: those above 60 have the portrait 48
@@ -502,6 +524,7 @@ std::uint32_t from_last(Cpu &) {  // 0x13AA90 back to what was saved last
 std::uint32_t to_card(Cpu &c) {  // 0x13ABB0
     edited::written_xl(c);
     save();
+    xtreme::to_card();
     return 0;
 }
 

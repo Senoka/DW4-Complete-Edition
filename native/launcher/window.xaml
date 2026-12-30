@@ -57,7 +57,7 @@
         <Rectangle x:Name="BandPaper" Margin="0,8,0,0"/>
         <Image x:Name="BandRod" Stretch="Fill" Height="16" VerticalAlignment="Top"/>
         <StackPanel Orientation="Horizontal" VerticalAlignment="Top" Margin="36,20,0,0" Height="34">
-          <CheckBox x:Name="Full" Style="{StaticResource Switch}" VerticalAlignment="Center"/>
+          <CheckBox x:Name="Full" Style="{StaticResource Switch}" VerticalAlignment="Center" ToolTip="Borderless: the game fills your screen and you can switch to other windows at any time"/>
           <CheckBox x:Name="Exclusive" Style="{StaticResource Switch}" Margin="30,0,0,0" VerticalAlignment="Center" Visibility="Collapsed" ToolTip="Sets your screen for the game while you play. Can be smoother on slow PCs; switching to other windows takes longer"/>
           <Button x:Name="Mode" Style="{StaticResource Word}" Content="Automatic" FontSize="18" Margin="24,0,0,0" VerticalAlignment="Center" Visibility="Collapsed" ToolTip="Which resolution and refresh rate the screen is set to"/>
         </StackPanel>

@@ -79,6 +79,10 @@ std::uint32_t unknown_mode(Cpu &c) {
 #define HOOK(address, function) {address, function}
 constexpr Hook kHooks[] = {
     HOOK(0x12E128, logos),
+    HOOK(0x12EA60, fps::drawn),
+    HOOK(0x21AA40, pause::asked_empires),
+    HOOK(0x2194B4, pause::page_empires),
+    HOOK(0x1ABAB0, pause::drawn_empires),
     HOOK(0x1F265C, menu_buttons),
     HOOK(0x1F2BF0, menu_drawn),
     HOOK(0x1F28EC, menu_ends),
@@ -242,3 +246,7 @@ void every_frame() {
 }
 
 }  // namespace dw4ce::empires
+
+namespace dw4ce::pause {
+const std::uint32_t kEmpiresPage = ENTER(0x2194B4), kEmpiresPicture = ENTER(0x2190E0);
+}
