@@ -60,7 +60,7 @@ constexpr std::uint32_t kFirstSprite = 50, kSpriteRoom = 50;  // those of the bu
 constexpr std::uint32_t kPictures = 26, kLabels = 10, kWords = 14, kIcons = 15, kRowNames = 8, kChoices = 22, kChoicesLit = 23, kBar = 17, kBarLit = 18;
 
 // ---------------------------------------------------------------- ours: the file, then what has to stay with a saved state
-constexpr std::uint32_t kFile = 0x3E00000, kFileRoom = 0x20000, kMagic = 0x45344544, kVersion = 23;
+constexpr std::uint32_t kFile = 0x3E00000, kFileRoom = 0x20000, kMagic = 0x45344544, kVersion = 25;
 constexpr std::uint32_t kReady = kFile + kFileRoom, kPhase = kReady + 4, kStep = kReady + 8, kRow = kReady + 12, kTex0 = kReady + 16;
 constexpr std::uint32_t kGuests = kReady + 0x40, kGuestsPhase = kGuests + 4, kGuestsStep = kGuests + 8, kGuestsRow = kGuests + 12, kGuestsSay = kGuests + 16, kGuestsSet = kGuests + 20;  // our rows on another page: which page
 constexpr std::uint32_t kPageTexture = 0x3100;  // in video memory, between the background (its last page ends at 0x30CC) and the font (0x34C0): on the sheet of the weapons (weapon_sheet)
@@ -120,6 +120,7 @@ constexpr int name_row(int row) {  // where its name is in the page's picture: a
     if (row == graphics::full_view) return name_row(graphics::fx_colors);  // these share a row: kShares
     if (row == graphics::fx_reach) return name_row(graphics::fx_glow);
     if (row == graphics::ally_bars) return name_row(graphics::soldiers);
+    if (row == graphics::enemy_morale) return name_row(graphics::fx_surfaces);
     if (row == graphics::health_bars) return name_row(graphics::cpu_power);
     if (row == graphics::battle_fixes) return name_row(graphics::fx_light);
     if (row == graphics::vsync) return name_row(graphics::buttons);
@@ -195,7 +196,7 @@ void word(Sprites &p, int x, int y, bool ours, int u, int v, bool lit) {
 void on_or_off(Sprites &p, int x, int y, bool on) { word(p, x, y, false, 0, 48, on), word(p, x + 84, y, false, 0, 72, !on); }
 void name(Sprites &p, int x, int y, int row) {
     // names that share a row of the picture: from where on, and how wide (HALVES in build_menu_emp.py)
-    static constexpr struct { int row, at, w; } kShares[] = {{graphics::fx_glow, 0, 42}, {graphics::fx_reach, 42, 118}, {graphics::buttons, 0, 80}, {graphics::vsync, 80, 80}, {graphics::fx_colors, 0, 58}, {graphics::effects, 0, 80}, {graphics::full_view, 58, 102},
+    static constexpr struct { int row, at, w; } kShares[] = {{graphics::fx_glow, 0, 42}, {graphics::fx_reach, 42, 118}, {graphics::buttons, 0, 80}, {graphics::vsync, 80, 80}, {graphics::fx_colors, 0, 58}, {graphics::effects, 0, 80}, {graphics::fx_shadows, 0, 80}, {graphics::fx_surfaces, 0, 80}, {graphics::enemy_morale, 80, 80}, {graphics::full_view, 58, 102},
                                                             {graphics::soldiers, 0, 80}, {graphics::ally_bars, 80, 80}, {graphics::cpu_power, 0, 72}, {graphics::health_bars, 72, 88}, {graphics::fx_light, 0, 62}, {graphics::battle_fixes, 62, 98}};
     for (const auto &h : kShares)
         if (h.row == row) return p.add(kOwnTexture, {x + (kNameW - h.w) / 2, y + p.middle - kOwnH / 2, h.w, kOwnH}, h.at, kOwnH * name_row(row));
@@ -353,7 +354,7 @@ struct Guests {
     bool says;
 };
 constexpr Guests kGuestRows[] = {
-    {0, 0x6AE064, 1, 2, {{graphics::squad_size, graphics::mass_battles, graphics::unique_officers}, {graphics::names_and_life, graphics::health_bars, graphics::ally_bars}, {graphics::horse_whistle, graphics::musou_pause, graphics::charge_reward}, {graphics::smarter_cpu, graphics::battle_fixes, -1}}, {214, 253, 292}, 3, 4, {60, 0, 160, 28}, {232, 0, 358, 28}, 5, 5, 0, true},
+    {0, 0x6AE064, 1, 2, {{graphics::squad_size, graphics::mass_battles, graphics::unique_officers}, {graphics::names_and_life, graphics::health_bars, graphics::ally_bars}, {graphics::horse_whistle, graphics::musou_pause, graphics::charge_reward}, {graphics::smarter_cpu, graphics::battle_fixes, graphics::enemy_morale}}, {214, 253, 292}, 3, 4, {60, 0, 160, 28}, {232, 0, 358, 28}, 5, 5, 0, true},
     {2, 0x6AE07C, 2, 4, {{graphics::sounds_at_once, graphics::sound_distance}}, {233, 267}, 2, 1, {50, 0, 160, 28}, {222, 0, 368, 28}, 0, 0, 9, false},
 };
 int row_of(const Guests &g, int i) { return g.rows[ld32(kGuestsSet) % static_cast<std::uint32_t>(g.sets)][i]; }
@@ -408,6 +409,8 @@ void show_guests(const Cpu &c, const Guests &g) {
             name(p, g.name.x, y, r);
             if (r == squad_size) word(p, 232, y, false, 0, 96, squad_step() == 0), word(p, 316, y, true, 0, kOwnH * kWordRow, squad_step() == 1), word(p, 400, y, true, 80, kOwnH * kWordRow, squad_step() == 2);
             else if (r == horse_whistle) word(p, 232, y, true, 0, kOwnH * (kWordRow + 5), s.whistle == 1), word(p, 316, y, true, 80, kOwnH * (kWordRow + 5), s.whistle == 2), word(p, 400, y, false, 0, 72, !s.whistle);
+            else if (r == names_and_life) word(p, 232, y, false, 0, 48, s.names == 1), word(p, 316, y, true, 80, kOwnH * name_row(fx_shadows), s.names == 2), word(p, 400, y, false, 0, 72, !s.names);  // NAMED stands beside SHADOWS
+            else if (r == enemy_morale) word(p, 232, y, false, 0, 96, !s.morale_row), word(p, 316, y, true, 80, kOwnH * (kWordRow + 6), s.morale_row);
             else if (r == health_bars) word(p, 232, y, false, 0, 96, !s.bars), word(p, 316, y, true, 0, kOwnH * (kWordRow + 6), s.bars == 1), word(p, 400, y, true, 80, kOwnH * (kWordRow + 6), s.bars == 2);
             else if (r == sounds_at_once) bar(p, y, s.sounds, kMostSounds);
             else if (r == sound_distance) bar(p, y, s.reach, kMostReach);

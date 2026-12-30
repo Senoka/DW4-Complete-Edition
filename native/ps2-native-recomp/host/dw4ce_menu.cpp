@@ -159,8 +159,9 @@ void save() {
                     "# 0: the stick turns you while you attack, as in Empires. 1: attacks turn to the enemy, as in the original Xtreme Legends.\nturn_lock = %d\n"
                     "# 1: the better known officers have weapons and moves that suit them. 0: plain ones, as in the original.\nunique_officers = %d\n"
                     "# Your horse comes when you call it, and held down the button also puts you on it: 1 with L3, 2 with up on the D-pad (which then no longer walks), 0 never, as in the original.\nhorse_whistle = %d\n"
-                    "# 1: the names and life bars over people near you are always shown. 0: they come and go, as in the original.\nnames_and_life = %d\n"
+                    "# 1: the names and life bars over people near you are always shown. 2: only those of officers, captains and messengers are. 0: they come and go, as in the original.\nnames_and_life = %d\n"
                     "# 1: soldiers of your side have life bars like the enemy's.\nally_bars = %d\n"
+                    "# 1: the morale of an enemy beside his name at the top as in Dynasty Warriors 2, in one row with a line that fills up to the next star.\nmorale_row = %d\n"
                     "# Life bars over heads: 0 as in the original, 1 one for a squad with a block for everybody who is left, 2 like those of Dynasty Warriors 2.\nhealth_bars = %d\n"
                     "# 1: the battle stands still for a moment when a player begins a Musou attack, as in the original. 0: it goes on.\nmusou_pause = %d\n"
                     "# 1: filling the Musou gauge by hand, from half or less, gives 30 seconds of a random bonus and some life.\ncharge_reward = %d\n"
@@ -181,7 +182,7 @@ void save() {
                     "# 1: the game fills the whole screen (F11 switches too). 2: exclusive, the screen itself is set for the game.\nfull_screen = %d\n"
                     "# To what 2 sets it: size, and pictures a second. 0: the desktop's size, and the best rate for 60 pictures a second (60, 120, 240).\nexclusive_width = %d\nexclusive_height = %d\nexclusive_hertz = %d\n"
                     "# 1: the games show the buttons of an Xbox controller.\nxbox_buttons = %d\n",
-                 s.level_view, s.troop_view, s.troops, s.fov, s.height, s.turn, s.center ? 1 : 0, s.center_attack ? 1 : 0, s.power, filter_places(s.filter), s.detail, s.objects, s.squad, s.crowded ? 1 : 0, s.turn_lock ? 1 : 0, s.unique ? 1 : 0, s.whistle, s.names ? 1 : 0, s.ally_bars ? 1 : 0, s.bars, s.musou_pause ? 1 : 0, s.charge_reward ? 1 : 0, s.smart_cpu ? 1 : 0, s.fixes ? 1 : 0, s.loot ? 1 : 0, s.rare_loot ? 1 : 0, s.stage_choice ? 1 : 0, s.force ? 1 : 0, s.sounds, s.reach, s.shadows, s.shadow_reach, s.shade, s.light, s.surfaces, s.glow, s.colors, s.sunbeams, s.lens, s.edges, s.vulkan ? 1 : 0, s.vsync ? 1 : 0, s.fps > 0 ? kFps[std::min(s.fps, kFpsSteps)] : 0, s.frame_skip ? 1 : 0, s.upscaling, full_screen::mode(s.full), full_screen::width.load(), full_screen::height.load(), full_screen::hertz.load(), s.xbox ? 1 : 0);
+                 s.level_view, s.troop_view, s.troops, s.fov, s.height, s.turn, s.center ? 1 : 0, s.center_attack ? 1 : 0, s.power, filter_places(s.filter), s.detail, s.objects, s.squad, s.crowded ? 1 : 0, s.turn_lock ? 1 : 0, s.unique ? 1 : 0, s.whistle, s.names, s.ally_bars ? 1 : 0, s.morale_row ? 1 : 0, s.bars, s.musou_pause ? 1 : 0, s.charge_reward ? 1 : 0, s.smart_cpu ? 1 : 0, s.fixes ? 1 : 0, s.loot ? 1 : 0, s.rare_loot ? 1 : 0, s.stage_choice ? 1 : 0, s.force ? 1 : 0, s.sounds, s.reach, s.shadows, s.shadow_reach, s.shade, s.light, s.surfaces, s.glow, s.colors, s.sunbeams, s.lens, s.edges, s.vulkan ? 1 : 0, s.vsync ? 1 : 0, s.fps > 0 ? kFps[std::min(s.fps, kFpsSteps)] : 0, s.frame_skip ? 1 : 0, s.upscaling, full_screen::mode(s.full), full_screen::width.load(), full_screen::height.load(), full_screen::hertz.load(), s.xbox ? 1 : 0);
     std::fclose(f);
 }
 
@@ -243,8 +244,9 @@ static std::string about(int row) {
         return std::string(s.whistle == 2 ? "D-pad up" : s.xbox ? "L3 (press LS)" : "L3") + " calls your horse.\nHold it to get on, too.";
     }
     case ally_bars: return s.ally_bars ? "Soldiers of your side have\nlife bars too." : "No life bars over soldiers of\nyour side, as in the original.";
+    case enemy_morale: return s.morale_row ? "An enemy's morale in one row,\nas in Dynasty Warriors 2." : "The stars beside an enemy's\nname as in the original.";
     case health_bars: return s.bars == 2 ? "Slim life bars, as in\nDynasty Warriors 2." : s.bars ? "One life bar for each squad,\nand how many of it are left." : "Life bars as in the original.";
-    case names_and_life: return s.names ? "Names and life of people\nnear you are always shown." : "Names and life come and go,\nas in the original.";
+    case names_and_life: return s.names == 2 ? std::string("Always for officers, captains\nand messengers. Others: ") + (s.xbox ? "LT." : "L2.") : s.names ? "Names and life of people\nnear you are always shown." : "Names and life come and go,\nas in the original.";
     case musou_pause: return s.musou_pause ? "The battle stops as you begin\na Musou, as in the original." : "The battle goes on\nwhile you begin a Musou.";
     case charge_reward: return s.charge_reward ? "Fill the Musou gauge by hand\nfor a bonus and some life." : "Filling the Musou gauge gives\nno more, as in the original.";
     case smarter_cpu: return s.smart_cpu ? "Officers parry you and finish\ntheir combos." : "Officers fight\nas in the original.";
@@ -280,6 +282,7 @@ bool switched_on(int row) {
     case unique_officers: return s.unique;
     case names_and_life: return s.names;
     case ally_bars: return s.ally_bars;
+    case enemy_morale: return s.morale_row;
     case health_bars: return s.bars != 0;
     case musou_pause: return s.musou_pause;
     case charge_reward: return s.charge_reward;
@@ -316,7 +319,7 @@ void measure_descriptions(const std::function<int(const std::string &)> &width, 
         std::replace(shown.begin(), shown.end(), '\n', '|');
         std::fprintf(stderr, "[texts] %s row %d, %d lines, %d of %d: %s\n", fits ? "fits" : "TOO LONG", row, lines, widest, most, shown.c_str());
     };
-    for (int row = 0; row <= sound_distance; ++row)
+    for (int row = 0; row <= enemy_morale; ++row)
         for (int n = 0; n < 0x20; ++n) {
             Settings &s = chosen();
             s = before, s.original = n & 0x10, s.xbox = n & 8;
@@ -350,8 +353,9 @@ bool change(int row, int step) {
     case mass_battles: s.crowded = !s.crowded; break;
     case turn_lock: s.turn_lock = !s.turn_lock; break;
     case unique_officers: s.unique = !s.unique; break;
-    case names_and_life: s.names = !s.names; break;
+    case names_and_life: s.names = (s.names + step + 3) % 3; break;
     case ally_bars: s.ally_bars = !s.ally_bars; break;
+    case enemy_morale: s.morale_row = !s.morale_row; break;
     case health_bars: s.bars = (s.bars + step + 3) % 3; break;
     case musou_pause: s.musou_pause = !s.musou_pause; break;
     case charge_reward: s.charge_reward = !s.charge_reward; break;
@@ -417,7 +421,7 @@ void set_battle_defaults() {
     Settings &s = chosen();
     const Settings first;
     s.squad = first.squad, s.crowded = first.crowded, s.turn_lock = first.turn_lock, s.unique = first.unique, s.whistle = first.whistle;
-    s.names = first.names, s.ally_bars = first.ally_bars, s.bars = first.bars, s.musou_pause = first.musou_pause, s.charge_reward = first.charge_reward, s.smart_cpu = first.smart_cpu, s.fixes = first.fixes;
+    s.names = first.names, s.ally_bars = first.ally_bars, s.bars = first.bars, s.morale_row = first.morale_row, s.musou_pause = first.musou_pause, s.charge_reward = first.charge_reward, s.smart_cpu = first.smart_cpu, s.fixes = first.fixes;
     if (running() == Game::Xl) s.loot = first.loot, s.rare_loot = first.rare_loot, s.stage_choice = first.stage_choice, s.force = first.force;  // Empires has no such rows
 }
 void set_sound_defaults() {
@@ -447,7 +451,7 @@ constexpr std::uint32_t kPressed = 0x362D18, kRepeated = 0x362D1C;  // buttons o
 
 constexpr std::uint32_t kState = 11, kScreenAdjust = 3;  // our state number in the menu, and the one our row stands below
 constexpr int kLabelRow = 30, kCell = 96, kWideCell = 124, kCellRow = 32, kPageTbp = 0x2580, kWordAtLabel = 132;  // from there on EXCLUSIVE stands beside BUTTONS and DEFAULT (AT_LABEL in build_menu.py)
-enum Word { normal, large, huge, no, yes, narrow_picture, wide_picture, fsr, ps2_buttons, xbox_buttons, directx, with_l3 = 5, with_up, invert = 5, by_squad, like_dw2 };  // the words of the choices; with_l3 and with_up are those of HORSE WHISTLE on the Settings page, invert is on the first page
+enum Word { normal, large, huge, no, yes, narrow_picture, wide_picture, fsr, ps2_buttons, xbox_buttons, directx, with_l3 = 5, with_up, invert = 5, by_squad, like_dw2, only_named };  // the words of the choices; with_l3 and with_up are those of HORSE WHISTLE on the Settings page, invert is on the first page
 
 using namespace graphics;
 using namespace draw;
@@ -456,24 +460,25 @@ using namespace draw;
 constexpr int label_y(int row) { return resets(row) ? 360 : 86 + (row - first_of(page_of(row))) * (page_of(row) ? 22 : 24); }  // those pages have a row more, and the box with the words begins below it
 // The lettering is in four pictures: of the first GRAPHICS page (with the two of the SOUND page as its last labels), of the other two, and of our rows on the Settings page
 enum Letters { first_page, second_page, third_page, settings_rows };
-constexpr int kLabels[] = {effects + 4, rows_of(1), rows_of(2), ally_bars - squad_size};  // (the picture of the Settings rows is full: ALLY BARS and SQUAD BARS are the last on the first one)
+constexpr int kLabels[] = {effects + 5, rows_of(1), rows_of(2), ally_bars - squad_size};  // (the picture of the Settings rows is full: ALLY BARS and SQUAD BARS are the last on the first one)
 Letters sheet_of(int row) { return row >= ally_bars ? first_page : row >= squad_size ? settings_rows : static_cast<Letters>(page_of(row)); }
-int label_of(int row) { return row == ally_bars || row == health_bars ? effects + 2 + row - ally_bars : row >= sounds_at_once ? effects + row - sounds_at_once : row >= squad_size ? row - squad_size : row - first_of(page_of(row)); }    // its place in its picture
+int label_of(int row) { return row == enemy_morale ? label_of(defaults) : row == ally_bars || row == health_bars ? effects + 2 + row - ally_bars : row >= sounds_at_once ? effects + row - sounds_at_once : row >= squad_size ? row - squad_size : row - first_of(page_of(row)); }    // its place in its picture
 constexpr int kReachAt = 84;
 // Where its label is in that picture. FULL SCREEN stands in the row of VSYNC, from column 97 on (BESIDE in build_menu.py)
 draw::Box label_box(int row) {
+    if (row == defaults) return {0, label_of(row) * kLabelRow, kWordAtLabel, kLabelRow};  // MORALE stands beside it
     // SHADOW DISTANCE likewise, in the row of GLOW
     if (row == fx_reach) return {kReachAt, (label_of(fx_glow) - 1) * kLabelRow, 256 - kReachAt, kLabelRow};
     if (page_of(row) == 1 && row > fx_reach) return {0, (label_of(row) - 1) * kLabelRow, row == fx_glow ? kReachAt : 256, kLabelRow};
     return row == full_view ? draw::Box{97, label_of(vsync) * kLabelRow, 159, kLabelRow} : draw::Box{0, (label_of(row) - (row == screen_defaults)) * kLabelRow, row == vsync ? 97 : row == buttons || row == screen_defaults ? kWordAtLabel : 256, kLabelRow};
 }
-constexpr int kLabelRows[] = {kLabels[0], kLabels[1] - 1, kLabels[2] - 1, kLabels[3]};
-std::uint32_t end_of(int row) { return ld32(kEnds + static_cast<std::uint32_t>(label_of(row) + std::accumulate(kLabels, kLabels + sheet_of(row), 0)) * 4); }  // and its width
+constexpr int kLabelRows[] = {kLabels[0] - 1, kLabels[1] - 1, kLabels[2] - 1, kLabels[3]};
+std::uint32_t end_of(int row) { return ld32(kEnds + static_cast<std::uint32_t>((row == enemy_morale ? kLabels[0] - 1 : label_of(row)) + std::accumulate(kLabels, kLabels + sheet_of(row), 0)) * 4); }  // and its width
 
 // The Settings page: the game's rows are DIFFICULTY, EVENTS and DEFAULT, ours up to five before the last. We have four pages of them: L1 and R1 change them over
 enum SettingsRow { difficulty, events, our_first, our_last = our_first + 4, settings_default };
 constexpr int kOurs = our_last - our_first + 1, kOurSets = 4;
-constexpr int kOrder[kOurSets][kOurs] = {{squad_size, mass_battles, turn_lock, unique_officers, horse_whistle}, {names_and_life, health_bars, ally_bars, -1, -1}, {musou_pause, charge_reward, smarter_cpu, battle_fixes, -1},
+constexpr int kOrder[kOurSets][kOurs] = {{squad_size, mass_battles, turn_lock, unique_officers, horse_whistle}, {names_and_life, health_bars, ally_bars, enemy_morale, -1}, {musou_pause, charge_reward, smarter_cpu, battle_fixes, -1},
                                          {weapon_loot, rare_weapon_loot, stage_difficulty, bodyguard_force, -1}};  // -1: not there
 int g_our_set = 0;
 constexpr int kSettingsRows = 8, kSettingsY[kSettingsRows] = {88, 158, 189, 220, 251, 282, 313, 344}, kChoiceX[3] = {285, 370, 455}, kSquadX[3] = {285, 377, 464};
@@ -485,7 +490,7 @@ std::uint32_t grey(int row, std::uint32_t alpha) { return off(row) ? alpha * 3 /
 
 // A state saved by an older build brings that build's lettering along, which has other rows: the file's is put back
 void renew_lettering() {
-    constexpr std::uint32_t kVersion = 28;  // build_menu.py's
+    constexpr std::uint32_t kVersion = 30;  // build_menu.py's
     static bool tried = false;
     if (tried || (ld32(kMenu) != kMagic && ld32(kOldMenu) != kMagic) || ld32(kMenu + 4) == kVersion) return;  // (it lay elsewhere up to version 1.2)
     std::FILE *f = os::open(g_options.game_dir + "/menu.bin", "rb");
@@ -659,7 +664,9 @@ void draw_settings() {
         const int which = setting_of(r), y = kSettingsY[r];
         if (which == squad_size) for (int i = 0; i < 3; ++i) word(a, letters, kSquadX[i], y, static_cast<Word>(normal + i), squad_step() == i, grey(which, alpha), settings_rows);
         else if (which == horse_whistle) for (int i = 0; i < 3; ++i) word(a, letters, kSquadX[i], y, i == 2 ? no : i ? with_up : with_l3, s.whistle == (i + 1) % 3, grey(which, alpha), settings_rows);
+        else if (which == enemy_morale) word(a, letters, kSquadX[0], y, normal, !s.morale_row, grey(which, alpha), settings_rows);  // DW2 likewise
         else if (which == health_bars) word(a, letters, kSquadX[0], y, normal, !s.bars, grey(which, alpha), settings_rows);  // the other two words are in the other picture
+        else if (which == names_and_life) word(a, letters, kSquadX[0], y, yes, s.names == 1, grey(which, alpha), settings_rows), word(a, letters, kSquadX[2], y, no, !s.names, grey(which, alpha), settings_rows);  // and NAMED between them
         else on_or_off(a, letters, y, switched_on(which), grey(which, alpha), settings_rows);
     }
     std::uint32_t quads = a.close();
@@ -668,9 +675,11 @@ void draw_settings() {
     if (others) {
         const std::uint64_t names = send_letters(first_page);
         for (std::uint32_t r = our_first; ours(r) && !unused(r); ++r)
-            if (sheet_of(setting_of(r)) == first_page) sprite(n, names, {0, label_of(setting_of(r)) * kLabelRow, 256, kLabelRow}, {74, kSettingsY[r], 256, kLabelRow}, grey(setting_of(r), alpha));
+            if (sheet_of(setting_of(r)) == first_page) sprite(n, names, {setting_of(r) == enemy_morale ? kWordAtLabel : 0, label_of(setting_of(r)) * kLabelRow, setting_of(r) == enemy_morale ? 256 - kWordAtLabel : 256, kLabelRow}, {74, kSettingsY[r], setting_of(r) == enemy_morale ? 256 - kWordAtLabel : 256, kLabelRow}, grey(setting_of(r), alpha));
         for (std::uint32_t r = our_first; ours(r) && !unused(r); ++r)
-            if (setting_of(r) == health_bars)
+            if (setting_of(r) == names_and_life) word(n, names, kSquadX[1], kSettingsY[r], only_named, s.names == 2, grey(names_and_life, alpha));
+            else if (setting_of(r) == enemy_morale) word(n, names, kSquadX[1], kSettingsY[r], like_dw2, s.morale_row, grey(enemy_morale, alpha));
+            else if (setting_of(r) == health_bars)
                 for (int i = 1; i < 3; ++i) word(n, names, kSquadX[i], kSettingsY[r], i == 1 ? by_squad : like_dw2, s.bars == i, grey(health_bars, alpha));
         quads = n.close();
         link(n.start, quads);
@@ -1010,8 +1019,9 @@ void open_settings(const std::string &path) {
         else if (n == "horse_whistle") s.whistle = std::clamp(static_cast<int>(value), 0, 2);
         else if (n == "unique_officers") s.unique = value != 0;
         else if (n == "turn_lock") s.turn_lock = value != 0;
-        else if (n == "names_and_life") s.names = value != 0;
+        else if (n == "names_and_life") s.names = std::clamp(static_cast<int>(value), 0, 2);
         else if (n == "ally_bars") s.ally_bars = value != 0;
+        else if (n == "morale_row") s.morale_row = value != 0;
         else if (n == "health_bars") s.bars = std::clamp(static_cast<int>(value), 0, 2);
         else if (n == "squad_bars") s.bars = value != 0;  // (the tenth package of 1.22, never public)
         else if (n == "musou_pause") s.musou_pause = value != 0;

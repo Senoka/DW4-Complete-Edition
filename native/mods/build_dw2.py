@@ -529,19 +529,38 @@ def shape(polys):
     return struct.pack('<8f4I', *lo, 1., *hi, 1., len(faces), len(points), 0, 0) + b''.join(faces) + b''.join(struct.pack('<4f', *p, 1.) for p in points)
 
 
+def crossed(o, d, P):
+    """Does the ray from o along d go through the face P"""
+    for i in range(1, len(P) - 1):
+        a, b, c = P[0], P[i], P[i + 1]
+        e, f, s = [b[k] - a[k] for k in range(3)], [c[k] - a[k] for k in range(3)], [o[k] - a[k] for k in range(3)]
+        h = d[1] * f[2] - d[2] * f[1], d[2] * f[0] - d[0] * f[2], d[0] * f[1] - d[1] * f[0]
+        det = sum(e[k] * h[k] for k in range(3))
+        if abs(det) < 1e-9:
+            continue
+        q = s[1] * e[2] - s[2] * e[1], s[2] * e[0] - s[0] * e[2], s[0] * e[1] - s[1] * e[0]
+        u, v = sum(s[k] * h[k] for k in range(3)) / det, sum(d[k] * q[k] for k in range(3)) / det
+        if u >= 0 and v >= 0 and u + v <= 1 and sum(f[k] * q[k] for k in range(3)) / det > 1e-3:
+            return True
+    return False
+
+
 def outward(polys):
-    """DW2 does not care on which side a face is seen: outwards here, a single sheet on both"""
+    """DW2 does not care on which side a face is seen, here it only holds from the side it looks to. So outwards: where a ray leaves the solid without meeting another
+    face, or meets an even number. By the middle of the whole (up to 1.23.1) a walk along a wall, lower than its battlements, looked down: one fell through it.
+    What cannot be told, a single sheet, an open solid, is there on both sides"""
     L = [(p, normal(p)) for p in polys if len(p) >= 3]
-    L = [(p, n) for p, n in L if n]
-    if not L:
-        return []
-    pts = [q for p, _ in L for q in p]
-    mid = [sum(q[i] for q in pts) / len(pts) for i in range(3)]
-    side = lambda p, n: sum(n[i] * (sum(q[i] for q in p) / len(p) - mid[i]) for i in range(3))
-    s = [side(p, n) for p, n in L]
-    if max(map(abs, s)) < 5:
-        return [p for p, _ in L] + [p[::-1] for p, _ in L]
-    return [p if x >= 0 else p[::-1] for (p, _), x in zip(L, s)]
+    L, out = [(p, n) for p, n in L if n], []
+    for p, n in L:
+        mid, odd = [sum(q[i] for q in p) / len(p) for i in range(3)], []
+        for s in (1, -1):
+            d, o = [s * n[k] + (.0137, .0291, .0173)[k] for k in range(3)], [mid[k] + s * n[k] * .5 for k in range(3)]      # (a little aslant: never along an edge)
+            odd.append(sum(crossed(o, d, q) for q, _ in L if q is not p) % 2)
+        if odd != [1, 0]:
+            out.append(p)
+        if odd != [0, 1]:
+            out.append(p[::-1])
+    return out
 
 
 END = bytes(0x30)
@@ -907,7 +926,7 @@ def small_map(game, xl, stage):
             continue
         L = M[q['model']]
         xs, zs = [[v for s in L for v in s['pos'][k::3]] for k in (0, 2)]
-        if max(max(xs) - min(xs), max(zs) - min(zs)) < 1500:
+        if max(max(xs) - min(xs), max(zs) - min(zs)) < 3000:
             continue        # what is small would only be a speck
         R = turn(q['rot'])
         stand.append((L, lambda p, R=R, t=q['pos']: moved(p, R, t)))

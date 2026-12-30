@@ -59,8 +59,9 @@ class Ways:
         return [p for p in L if len(p) == 4] or [struct.pack('<2H', 50 * x + 25, 50 * z + 25)]
 
     def heads(s, side=0):
-        """The first file: how many points a block has, which ways are shut, its squares of 1,000 (0x80 = no post), its marks (2 = way in from outside,
-        0x10, 0x20 = whose it is)"""
+        """The first file: how many points a block has, which ways are shut, its squares of 1,000 (0x80 = no post), its marks (2 = way in from outside).
+        0x10 and 0x20 say in DW2 whose the block is. Here they mean that nobody in it is seen on the map or can be attacked (0x167380): with them no squad ever
+        fought another one out of the player's sight (1.23). None of this game's own maps has them."""
         count, squares, marks = bytearray(1024), bytearray(), bytearray()
         for x, z in s.blocks:
             count[32 * x + z] = len(s.points(x, z))
@@ -68,8 +69,7 @@ class Ways:
                 v = s.bb[80 * (5 * x + i // 5) + 5 * z + i % 5]
                 squares.append(0x80 if v & 8 or v & 3 == 3 else 0)
             v = s.at(2 * x + 1, 2 * z + 1)
-            whose = v & 0x30 if side == 0 else (v & 0x10) << 1 | (v & 0x20) >> 1
-            marks.append(whose | (2 if v & 4 else 0))
+            marks.append(2 if v & 4 else 0)
         return sections([bytes(count), s.shut(0), bytes(squares), bytes(marks)])
 
     def roads(s):
@@ -182,9 +182,15 @@ def person(game, unit):
 # What the sixteen programs of DW2 (0x268270 on, one for each stage and side) do with the armies, without their scenes and words: when somebody has fallen or so
 # many seconds have passed (one of them is enough), armies come that were not there, or those attack who held their places. A general: (0 ours, 1 theirs, his number)
 COME, ATTACK, ALL = 0x0B, 0x14, None
+MARCH = 0x114       # ours: those of an army who wait march, its captain stays at his gate
+# In DW2 every Yellow Turban waits until He Jin has fallen: nobody ever came out (the first report on 1.23). Its program for who plays the Yellow Turbans sends their
+# inner armies out when the captain before them has fallen, the one for who fights them leaves that away: here both have it. And the garrisons before the three
+# gates march after one, two and three minutes.
+OUT = lambda k: [([60], MARCH, [(k, 7)]), ([120], MARCH, [(k, 6)]), ([180], MARCH, [(k, 10)])]
+INNER = lambda k: [([(k, 7)], ATTACK, [(k, 5)]), ([(k, 6)], ATTACK, [(k, 11)]), ([(k, 10)], ATTACK, [(k, 4)]), ([(k, 3)], ATTACK, [(k, ALL)])]
 RULES = {
-    (0, 0): [([(1, 4), 900], COME, [(1, 1)])],
-    (0, 1): [([(0, 7)], ATTACK, [(0, 5)]), ([(0, 6)], ATTACK, [(0, 11)]), ([(0, 10)], ATTACK, [(0, 4)]), ([(0, 3)], ATTACK, [(0, ALL)])],
+    (0, 0): [([(1, 4), 900], COME, [(1, 1)])] + INNER(1) + OUT(1),
+    (0, 1): INNER(0) + OUT(0),
     (1, 0): [([(1, 7), (1, 4), 300], COME, [(1, 2)]), ([(1, 8), 1500], COME, [(1, 0)])],
     (1, 1): [([(0, 12), (0, 9)], ATTACK, [(0, 200)])],
     (2, 0): [([300], ATTACK, [(1, 2)]), ([(1, 1), (0, 15)], ATTACK, [(1, 0)]), ([(1, 1), 900], COME, [(1, 0)]), ([(1, 6)], ATTACK, [(0, ALL)])],
@@ -290,7 +296,7 @@ def battle(game, xl, stage, side, host):
     for when, what, whom in rules:
         when = [(0, CLOCK, w, 3) if isinstance(w, int) else fell(*w) for w in when if isinstance(w, int) or w[1] in number[w[0]]]
         whom = [(k, number[k][i]) for k, n in whom for i in ({r[15] for _, r in army[k]} if n is ALL else (n,)) if i in number[k]]
-        dos = [(COME, 0, k, i) for k, i in whom] if what == COME else [(ATTACK, 0, k, i, was, 1) for k, i in whom for was in (2, 7)]
+        dos = [(COME, 0, k, i) for k, i in whom] if what == COME else [(ATTACK, 0, k, i, was, 1) for k, i in whom for was in ((2,) if what == MARCH else (2, 7))]
         dos += [(ATTACK, 2, k, i, 7, o) for w, k, i, o in late if w == 65535 and what == ATTACK and (k, number[k].get(army[k][i][1][15])) in whom]
         if when and dos:
             E.append(event(5, when, dos[:250], any_=True))

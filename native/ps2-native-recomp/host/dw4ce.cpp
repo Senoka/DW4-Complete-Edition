@@ -929,6 +929,7 @@ constexpr Hook kHooks[] = {
     HOOK(0x130140, officers::file_wanted),
     HOOK(0x17B7B0, dw2::begins),
     HOOK(0x1B1E40, dw2::thing_hit),
+    HOOK(0x1883DC, bars::morale),
     HOOK(0x20B2D0, dw2::scene),
     HOOK(0x130800, officers::file_wanted),
     HOOK(0x12E4B0, officers::file_freed),

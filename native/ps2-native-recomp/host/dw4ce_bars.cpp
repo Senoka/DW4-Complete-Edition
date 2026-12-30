@@ -35,6 +35,8 @@ namespace {
 constexpr std::uint32_t kReturn = 1u;
 constexpr std::uint32_t kOurs = own::kBars.at, kRoom = 0x2F000, kEach = 0xE00, kSlim = 0x380;  // the bars of two pictures, then the points of the names; what one takes at most: of a squad, of a person
 static_assert(kOurs + 2 * kRoom + 256 * 16 <= own::kBars.end);
+constexpr std::uint32_t kMoraleEach = 0x600, kMoraleRoom = 2 * kMoraleEach;  // the plate with the morale, for two players: the last piece of the room for the bars of the second picture
+std::uint32_t g_morale_used = 0;
 constexpr std::uint64_t kPicture = 0x8007E206294439C0ull;               // the one with frames and numbers
 constexpr float kNear = 700, kFar = 3200;  // between these two a squad's bar rises
 constexpr int kLeast = 24;  // people: more than two rows are not shown
@@ -175,16 +177,18 @@ int height(int most) { return most < 2 ? kHigh : kHigh + kStrip; }
 }  // namespace
 
 // Does the person `who` get a bar? `asked`: the player has bars switched on (SELECT)
-void decide(std::uint32_t who, bool asked, bool &bar) {
+void decide(std::uint32_t who, bool asked, bool named, std::uint32_t player, bool &bar) {
     if (who >= people()) return;
     if (settings().ally_bars && asked) bar = true;
+    // NAMED: the game itself never writes a name over privates, archers and the like (names 0x126 to 0x15F); they get their bar only when the player has switched bars on with L2
+    if (settings().names == 2 && !named && !fixes::bars_chosen(player)) bar = false;
     if (settings().bars == 1 && bar && !squad_shown_by(who)) bar = false;
 }
 
 // Empires 0x195AF8: s4 the person who is drawn, s1 the player's part of the bars (the word with the answer is behind them, 16 before the next part), fp the bar
 std::uint32_t asked_empires(Cpu &c) {
     bool bar = c.r[30].w[0] != 0;
-    decide(ld16(c.r[20].w[0] + 0x398), ld32(c.r[17].w[0] + empires::bars_shown(1) - empires::bars_shown(0) - 16) != 0, bar);
+    decide(ld16(c.r[20].w[0] + 0x398), ld32(c.r[17].w[0] + empires::bars_shown(1) - empires::bars_shown(0) - 16) != 0, c.r[23].w[0] != 0, c.r[17].w[0] + 0x7380 == empires::bars_shown(1), bar);
     c.r[30].sd[0] = bar;
     return 0;
 }
@@ -230,7 +234,7 @@ std::uint32_t draw_bar(Cpu &c, std::uint32_t who) {
     if (at != frame_count()) at = frame_count(), g_used = 0;
     first_look();
     const std::uint32_t takes = squads ? kEach : kSlim;
-    if (g_used + takes > kRoom) return c.r[31].w[0] | kReturn;
+    if (g_used + takes > kRoom - 2 * kMoraleRoom) return c.r[31].w[0] | kReturn;
     const int most = squads ? std::clamp(g_most[s->at], 1, kLeast) : 1, left = squads ? std::clamp(s->left, 1, most) : 1;
     // whose life: of a squad that of him who carries its bar, whoever it hangs on
     const std::uint32_t man = squads ? character(s->carrier) : 0;
@@ -288,6 +292,73 @@ std::uint32_t draw_name(Cpu &c, std::uint32_t who) {
     const int high = height(std::clamp(g_most[s->at], 1, kLeast));
     st32(to, ld32(to) - static_cast<std::uint32_t>(wide * 8)), st32(to + 4, static_cast<std::uint32_t>(risen(static_cast<std::int32_t>(ld32(to + 4)), s->at) - (high + 6) * 8));
     c.r[9].sd[0] = static_cast<std::int32_t>(to);
+    return 0;
+}
+
+// MORALE. Beside the name of the enemy at the top both games show the morale of his army, a star for each hundred, up to eight, in two short rows (XL 0x1882B0, Empires 0x1831A0). In Dynasty
+// Warriors 2 (0x2C41E0, its places at 0x3A8570, and a picture of it from the owner, 2026-12-30) the strip with the name goes on beyond the life bar, and there, on the same strip, the stars stand
+// in one row, each touching the next, and 2 lines below them a yellow bar as long as eight stars, that sinks with the morale and is full again a star lower. The same here, all of it with what
+// this game has: its strip made longer, its star, and its life bar's metal in yellow.
+// `first`: the first of the eight stars, 0x90 each: picture +0x58, clamp +0x60, colour +0x68, corners +0x70 and +0x80 (in the picture), +0x78 and +0x88. `life`: the shape behind the life:
+// picture +0x18, clamp +0x20, then colour, corner in the picture and place for each of four corners. x, y: where the stars begin; `slant`: sixteenths of a dot to the left for each line down
+void stars_and_bar(std::uint32_t first, std::uint32_t life, std::uint32_t list, int morale, int x, int y, int slant) {
+    constexpr std::uint32_t kStar = 0x90;
+    if (ld32(list + 8) | (ld32(list) & 15)) return;
+    if (static std::uint64_t at = 0; at != frame_count()) at = frame_count(), g_morale_used = 0;
+    first_look();
+    if (g_morale_used + kMoraleEach > kMoraleRoom) return;
+    for (std::uint32_t i = 0; i < 8; ++i) st8(first + i * kStar + 0x6B, 0);  // theirs are not shown (the game sets that anew for every picture)
+    Packet p(kOurs + 2 * kRoom - kMoraleRoom * 2 + (ld32(0x70003FF0) & 1) * kMoraleRoom + g_morale_used);
+    const std::uint32_t tag = p.at;
+    p.two(0, 0xE);
+    const Place o{x * 16 + 0x6C00, 0x7900 + y * 8, static_cast<std::uint32_t>(ld64(first + 0x78) >> 32)};
+    constexpr int kLong = 8 * 8, kBelow = 11, kThick = 4;
+    const int many = std::clamp(morale / 100, 0, 8), rest = many == 8 ? kLong : morale % 100 * kLong / 100;
+    const auto metal = [&](int wide, std::uint32_t left, std::uint32_t right, std::uint32_t alpha) {
+        for (int k = 0; k < 4; ++k) {
+            const int line = kBelow + (k & 2 ? kThick : 0);
+            Place q = o;
+            q.x -= slant * line;
+            put(p, 0x01, colour(k & 1 ? right : left, alpha)), put(p, 0x03, ld64(life + 0x30 + static_cast<std::uint32_t>(k) * 0x18)), put(p, 0x05, corner(q, k & 1 ? wide : 0, line));
+        }
+    };
+    put(p, 0x42, 0x44), put(p, 0x14, 0x60), put(p, 0x08, ld64(life + 0x20)), put(p, 0x06, ld64(life + 0x18));
+    put(p, 0x00, 0x15C), metal(kLong, 0x080808, 0x080808, 0x60);
+    if (rest) put(p, 0x00, 0x15C), metal(rest, 0x0A7484, 0x3C989C, 0x80);
+    put(p, 0x08, ld64(first + 0x60)), put(p, 0x06, ld64(first + 0x58)), put(p, 0x00, 0x156), put(p, 0x01, colour(0x808080, 0x80));
+    for (int i = 0; i < many; ++i) put(p, 0x03, ld64(first + 0x70)), put(p, 0x05, corner(o, i * 8, 0)), put(p, 0x03, ld64(first + 0x80)), put(p, 0x05, corner(o, (i + 1) * 8, 8));
+    st64(tag, 0x1000000000008000ull | ((p.at - tag) / 16 - 1));
+    const std::uint32_t quads = p.close(), to = ld32(list);
+    g_morale_used += (quads * 16 + 0x3F) & ~0x3Fu;
+    st32(to, 0x30000000u | quads), st32(to + 4, p.start), st32(to + 8, 0), st32(to + 12, 0), st32(list, to + 16);
+    if (static bool told = false; !told) told = true, std::fprintf(stderr, "[bars] the enemy's morale as in Dynasty Warriors 2: %d, %u bytes\n", morale, quads * 16);
+}
+// XL 0x1883DC, Empires 0x1832FC: s0 the display's packet, already in the drawing list, s1 what is known about the enemy, his squad in it
+std::uint32_t morale(Cpu &c) {
+    const std::uint32_t is = c.r[17].w[0], packet = c.r[16].w[0], squad = ld32(is + 0x21DC), first = packet + 0xAC0;
+    // The strip with the name: the right corners of its middle and the four of its soft end. What the game had there is kept (as a difference) and put back
+    constexpr std::uint32_t kCorners[] = {0x170, 0x1A0, 0x228, 0x240, 0x258, 0x270};
+    struct Longer { int by = 0, at = 0; };
+    static std::map<std::uint32_t, Longer> all;
+    Longer &mine = all[packet];
+    if (mine.by && ld16(packet + kCorners[0]) != mine.at) mine = {};  // the game has set it anew
+    const bool wanted = settings().morale_row && ld32(is + 0x21C0) && squad;
+    int x = 0xFFFF, y = 0xFFFF;  // where the game's stars stand: with two players each half has them elsewhere
+    for (std::uint32_t i = 0; i < 8; ++i) x = std::min<int>(x, ld16(first + i * 0x90 + 0x78)), y = std::min<int>(y, ld16(first + i * 0x90 + 0x7A));
+    x += 14 * 16;  // beyond the longest name
+    const int by = wanted ? std::max(x + 68 * 16 - (ld16(packet + kCorners[0]) - mine.by), 0) : 0;
+    if (by != mine.by) {
+        for (const std::uint32_t k : kCorners) st16(packet + k, static_cast<std::uint16_t>(ld16(packet + k) - mine.by + by));
+        mine = {by, ld16(packet + kCorners[0])};
+    }
+    if (wanted) stars_and_bar(first, packet + 0x530, 0x44DD80 + (ld32(0x70003FF0) & 1) * 0x20, ld16(0x46C5DC + ld8(squad + 0x4E) * 0x1040u + ld8(squad + 0x55) * 0x1A0u), (x - 0x6C00) / 16, (y - 0x7900) / 8, 5);
+    return 0;
+}
+std::uint32_t morale_empires(Cpu &c) {
+    const std::uint32_t is = c.r[17].w[0], packet = c.r[16].w[0], squad = ld32(is + 0x1B7C);
+    if (!settings().morale_row || c.r[18].w[0] || !ld32(is + 0x1B60) || !squad) return 0;
+    st16(packet + 0x308, 0x6C00 + 404 * 16);  // the strip with name and rank, 334 in the original; the game writes it anew for every picture
+    stars_and_bar(packet + 0x790, packet + 0x50, 0x4B3800 + (ld32(0x70003FF0) & 1) * 0x20, ld16(0x4D7B94 + ld8(squad + 0x4E) * 420u + ld8(squad + 0x55) * 42u), 332, 43, 0);
     return 0;
 }
 

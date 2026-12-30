@@ -42,9 +42,22 @@ class Above:
                 y = a * y0 + b * y1 + c * y2
                 if y > s.high[z][x] + (0 if solid else 40):
                     continue
-                if solid:
+                if solid or s.high[z][x] > 1e8:     # (a river between its banks, where there is no other ground)
                     s.high[z][x] = y
                 s.colour[z][x] = tuple(o * (1 - part) + part * v for o, v in zip(s.colour[z][x], C))
+
+    def close(s, rounds=5):
+        """Dots nothing lies on, along the foot of the hills: like those beside them"""
+        for _ in range(rounds):
+            new = []
+            for z in range(DOTS):
+                for x in range(DOTS):
+                    if s.high[z][x] > 1e8:
+                        N = [(j, i) for j in range(max(z - 1, 0), min(z + 2, DOTS)) for i in range(max(x - 1, 0), min(x + 2, DOTS)) if s.high[j][i] < 1e8]
+                        if len(N) > 2:
+                            new.append((z, x, sum(s.high[j][i] for j, i in N) / len(N), tuple(sum(s.colour[j][i][k] for j, i in N) / len(N) for k in range(3))))
+            for z, x, y, c in new:
+                s.high[z][x], s.colour[z][x] = y, c
 
     def strips(s, L, tone, move=None, solid=True, part=1., dull=1.):
         for q in L:
@@ -64,6 +77,12 @@ def brief(tones, points, tiles, hills, things, water):
     """points: those of .stg; tiles: which picture each kind of square has; hills: strips of the land; things: (strips, how they stand in the land); water:
     strips -> the colour of each dot, the height at each corner of the net"""
     A = Above()
+    # The land darkens single points: the shade of a tree or a tent, soft in the battle. From above, without the trees, those were black specks: each point is as
+    # bright as the brighter ones of the 25 around it, and between the points it goes over from one to the other
+    def bright(x, z):
+        L = sorted((sum(q[4:7]), q[4:7]) for j in range(max(z - 2, 0), min(z + 3, 161)) for i in range(max(x - 2, 0), min(x + 3, 161)) for q in (points[161 * j + i],) if q[9] & 7)
+        return L[len(L) * 4 // 5][1] if L else (128, 128, 128)
+    shine = [[bright(x, z) for x in range(161)] for z in range(161)]
     tone = lambda t: tones.get(t, ((60, 55, 45), 1.))
     for z in range(DOTS):
         for x in range(DOTS):
@@ -74,12 +93,14 @@ def brief(tones, points, tiles, hills, things, water):
             q = points[161 * j + i + 1], points[161 * j + 161 + i], points[161 * j + 162 + i]
             fx, fz = x * 160 / DOTS - i, z * 160 / DOTS - j
             A.high[z][x] = (p[3] * (1 - fx) + q[0][3] * fx) * (1 - fz) + (q[1][3] * (1 - fx) + q[2][3] * fx) * fz
-            A.colour[z][x] = tuple(v * w / 128 for v, w in zip(tone(tiles[p[8]])[0], p[4:7]))
+            light = [(shine[j][i][k] * (1 - fx) + shine[j][i + 1][k] * fx) * (1 - fz) + (shine[j + 1][i][k] * (1 - fx) + shine[j + 1][i + 1][k] * fx) * fz for k in range(3)]
+            A.colour[z][x] = tuple(v * w / 128 for v, w in zip(tone(tiles[p[8]])[0], light))
     A.strips(hills, tone)
     for L, move in things:
         A.strips(L, tone, move, dull=.8)
     for L in water:
         A.strips(L, lambda t: ((44, 74, 104), 1.), solid=False, part=.55)
+    A.close()
     known = sorted(y for row in A.high for y in row if y < 1e8)
     low, top = known[len(known) * 9 // 10], known[len(known) // 200]        # where nothing is, the land is flat
     H = [[y if y < 1e8 else low for y in row] for row in A.high]

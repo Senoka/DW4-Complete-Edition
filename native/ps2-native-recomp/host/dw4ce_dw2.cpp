@@ -203,6 +203,25 @@ bool sky(Cpu &c) {  // 0x130930
 
 // DW4_DW2_GROUND=<x>:<z>[:<from which height>], for tests: how high the game finds the ground there, at the beginning and every 200 pictures
 void ground_said(const Cpu &c) {
+    // DW4_DW2_FLOORS=<file>, lines "x y z": where a floor should be (runs/dw2floors.py); each is asked from a little above it
+    if (static const char *floors = std::getenv("DW4_DW2_FLOORS"); floors && stage() >= 0)
+        if (std::FILE *f = std::fopen(floors, "rb")) {
+            float p[3];
+            int asked = 0, gone = 0;
+            while (std::fscanf(f, "%f %f %f", &p[0], &p[1], &p[2]) == 3) {
+                Guest h(c);
+                const std::uint32_t place = h.scratch;
+                const float from[] = {p[0], p[1] - 60, p[2], 1.0f};
+                for (std::uint32_t i = 0; i < 4; ++i) st32(place + 4 * i, std::bit_cast<std::uint32_t>(from[i]));
+                h.arg(0, place);
+                h.call(0x136160);
+                const float found = std::bit_cast<float>(h.w.f[0]);
+                ++asked;
+                if (found > p[1] + 40) ++gone, std::fprintf(stderr, "[floors] none at %.0f %.0f %.0f, the ground there is %.0f\n", static_cast<double>(p[0]), static_cast<double>(p[1]), static_cast<double>(p[2]), static_cast<double>(found));
+            }
+            std::fclose(f);
+            std::fprintf(stderr, "[floors] stage %d: %d asked, %d not there\n", stage(), asked, gone);
+        }
     static const char *at = std::getenv("DW4_DW2_GROUND");
     if (!at || stage() < 0) return;
     float x = 0, z = 0, from = -2030;

@@ -18,6 +18,7 @@
 #include "ps2/system.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <array>
 #include <cmath>
 #include <cstdio>
@@ -39,22 +40,29 @@ void set(Reg128 &r, std::uint32_t v) { r.sd[0] = static_cast<std::int32_t>(v); }
 
 // The battles by their years. For each side: who leads it, whose army that is, and the battle of this game with the same name and the same side, which lends
 // its name, the names of the sides and how hard it is
+// The colour of an army is that of the uniforms its soldiers wear in these battles (KINGDOMS in mods/build_dw2_armies.py), whichever side the player is on
+enum Colour : std::uint8_t { wei, wu, shu, yellow, purple };
+struct Shade {
+    std::uint32_t plain, bright, glow;  // of its words, of the chosen one's, and of the glow behind that (blue, green, red)
+};
+constexpr Shade kShades[] = {{0xD09860, 0xF0D8C0, 0x804C32}, {0x5858D8, 0xC8C8F0, 0x302090}, {0x60B868, 0xC8E8CC, 0x307030}, {0x48B8D0, 0xC0E8F0, 0x186878}, {0xC878B0, 0xF0D0E8, 0x803868}};
 struct Side {
     const char *leader, *army;
     std::uint8_t battle;
+    Colour colour;
 };
 constexpr struct {
     int year;
     Side sides[2];
 } kBattles[kEight] = {
-    {184, {{"He Jin", "Han Forces", 0x20}, {"Zhang Jiao", "Yellow Turbans", 0x21}}},
-    {191, {{"Yuan Shao", "Allied Forces", 0x30}, {"Dong Zhuo", "Dong Zhuo's Forces", 0x31}}},
-    {200, {{"Cao Cao", "Cao Cao's Forces", 0x18}, {"Yuan Shao", "Yuan Shao's Forces", 0x19}}},
-    {208, {{"Liu Bei", "Liu Bei's Forces", 0x56}, {"Cao Cao", "Cao Cao's Forces", 0x55}}},
-    {208, {{"Sun Quan", "Allied Forces", 0x44}, {"Cao Cao", "Cao Cao's Forces", 0x43}}},
-    {215, {{"Sun Quan", "Wu Forces", 0x0A}, {"Cao Cao", "Wei Forces", 0x09}}},
-    {222, {{"Sun Quan", "Wu Forces", 0x00}, {"Liu Bei", "Shu Forces", 0x01}}},
-    {234, {{"Liu Bei", "Shu Forces", 0x07}, {"Cao Cao", "Wei Forces", 0x06}}},
+    {184, {{"He Jin", "Han Forces", 0x20, purple}, {"Zhang Jiao", "Yellow Turbans", 0x21, yellow}}},
+    {191, {{"Yuan Shao", "Allied Forces", 0x30, yellow}, {"Dong Zhuo", "Dong Zhuo's Forces", 0x31, purple}}},
+    {200, {{"Cao Cao", "Cao Cao's Forces", 0x18, wei}, {"Yuan Shao", "Yuan Shao's Forces", 0x19, yellow}}},
+    {208, {{"Liu Bei", "Liu Bei's Forces", 0x56, shu}, {"Cao Cao", "Cao Cao's Forces", 0x55, wei}}},
+    {208, {{"Sun Quan", "Allied Forces", 0x44, wu}, {"Cao Cao", "Cao Cao's Forces", 0x43, wei}}},
+    {215, {{"Sun Quan", "Wu Forces", 0x0A, wu}, {"Cao Cao", "Wei Forces", 0x09, wei}}},
+    {222, {{"Sun Quan", "Wu Forces", 0x00, wu}, {"Liu Bei", "Shu Forces", 0x01, shu}}},
+    {234, {{"Liu Bei", "Shu Forces", 0x07, shu}, {"Cao Cao", "Wei Forces", 0x06, wei}}},
 };
 
 // ---------------------------------------------------------------- what is kept
@@ -108,6 +116,7 @@ struct Page {
     int waits = 0, time = 0;
     float slide = 0;        // the frame goes from one to the next
     bool chosen = false;
+    bool picking = false;   // the battle is chosen, now the side is, as in Free Mode
     std::array<std::uint64_t, kEight> painting{}, name{};
     std::uint64_t halberd = 0;
     std::array<int, kEight> name_left{};  // where the letters begin in each: they stand in the middle of their pictures
@@ -118,6 +127,7 @@ void sound(const Cpu &c, std::uint32_t which) {
     g.arg(0, which), g.call(0x19A800);
 }
 
+constexpr std::uint32_t kWeaponSheet = 0x3100;
 // All pictures of the page into the console's memory, and the way for each to the card's
 bool take_pictures(const Cpu &c) {
     Page &p = g_page;
@@ -135,7 +145,7 @@ bool take_pictures(const Cpu &c) {
         std::fprintf(stderr, "[dw2] no room for the pictures of the timeline\n");
         return false;
     }
-    std::uint32_t to = p.pictures, place = 0x2300, colours = 0x3D40, block = kBlocks;
+    std::uint32_t to = p.pictures, place = 0x2300, colours = 0x3D40, block = kBlocks, names = 0;
     p.count = 0;
     for (int s = 0; s < kEight; ++s) {
         const auto &file = all[static_cast<std::size_t>(s)];
@@ -150,9 +160,14 @@ bool take_pictures(const Cpu &c) {
                 std::memcpy(&v, file.data() + from + i, 8), st64(to + i, v);
             }
             for (std::uint32_t i = 0; i < kBlock; i += 8) st64(block + i, 0);
-            g.arg(0, block), g.arg(1, to), g.arg(2, place), g.arg(3, colours), g.call(0x133240);
+            // A name is 144 x 24 dots of 4 bits, a quarter of its two pages: four of them lie below one another there, 4 and 16 blocks on
+            constexpr std::uint32_t kQuarter[] = {0, 4, 16, 20};
+            const std::uint32_t here = place, quarter = static_cast<std::uint32_t>(s) % 4;
+            if (k == 1 && !quarter) names = place;
+            g.arg(0, block), g.arg(1, to), g.arg(2, k == 1 ? names + kQuarter[quarter] : place), g.arg(3, colours), g.call(0x133240);
             g.arg(0, block), g.arg(1, 1), place = g.call(0x133060);
             g.arg(0, block), g.arg(1, 1), colours = g.call(0x133020);
+            if (k == 1 && quarter) place = here;
             (k == 0 ? p.painting[static_cast<std::size_t>(s)] : k == 1 ? p.name[static_cast<std::size_t>(s)] : p.halberd) = ld64(block + 0x110);
             if (k == 1) {
                 const std::uint32_t dots = to + 16 + ld16(to + 28), clut = dots + ld32(to + 24), wide = ld16(to + 36), high = ld16(to + 38);
@@ -170,7 +185,10 @@ bool take_pictures(const Cpu &c) {
         }
     }
     std::fprintf(stderr, "[dw2] timeline: %d pictures, %u KB, the card's memory up to %X, colours up to %X\n", p.count, static_cast<unsigned>(room / 1024), place, colours);
-    return place <= 0x3D40 && colours <= 0x4000;
+    // From 0x3100 on lies the sheet with the pictures of all weapons, which the game sends when it starts and never again (0x1C8CB0): up to 1.23 the last paintings
+    // lay on it, and from the first look at the timeline on weapons had garbled colours, in every mode, until the game was started anew
+    if (place > kWeaponSheet) std::fprintf(stderr, "[dw2] the pictures of the timeline do not fit before the weapons\n");
+    return place <= kWeaponSheet && colours <= 0x4000;
 }
 
 // A piece of a picture turned round, left for right
@@ -193,6 +211,11 @@ void words(draw::Packet &t, const std::string &s, int x, int y, int room, int z,
     draw::line(t, s, x, y, narrow(std::min(pieces::width_of(s), room)), 0x80, z, colour);
 }
 
+// Two marks out of the sheet with the pieces of every page and battle (1,024 x 256 at 0x39C0), each with the colours it is drawn in: the star that stands beside the names
+// of great officers, here for a victory, and the cross, here for a battle that is not open yet. (The game has no picture for a victory, only words.)
+constexpr std::uint64_t in_sheet(std::uint64_t colours) { return 0x39C0ull | 16ull << 14 | 0x14ull << 20 | 10ull << 26 | 8ull << 30 | 1ull << 34 | colours << 37 | 1ull << 61; }
+constexpr std::uint32_t kGreen = 0x40D048;
+void star(draw::Packet &t, int x, int y, int size, std::uint32_t colour) { draw::sprite(t, in_sheet(0x3F23), {248, 152, 8, 8}, {x, y, narrow(size), size}, 0x80, 0xFFC0, true, colour); }
 void draw_page(const Cpu &c) {
     using namespace draw;
     Page &p = g_page;
@@ -200,8 +223,10 @@ void draw_page(const Cpu &c) {
     if (p.time < 3)  // the pictures stay in the card's memory; the first two times both halves of the drawing list bring them
         for (int i = 0; i < p.count; ++i) upload(kBlocks + static_cast<std::uint32_t>(i) * kBlock);
     constexpr int kZ = 0xFFC0;
-    constexpr std::uint32_t kPlain = 0x808080, kBright = 0xE0E0E0, kGold = 0x40A0C0, kGrey = 0x505050, kBlue = 0xC09060, kRed = 0x5050C0;
-    Packet t(mine);
+    constexpr std::uint32_t kPlain = 0x808080, kBright = 0xE0E0E0, kGold = 0x40A0C0, kGrey = 0x505050;
+    // Everything on it is the game's own: the paintings are Dynasty Warriors 2's; names, halberd, font, windows, glow and dots this game's. Its pieces for the picture lie
+    // first in the memory (0 the glow of the box, 0x100 the box, 0x900 and 0x1100 the two windows, 0x1900 the glow of the timeline), then our packets
+    Packet t(mine + 0x1A00);
     const auto at = [](const auto &a, int i) { return a[static_cast<std::size_t>(i)]; };
     const bool open = open_now(p.stage);
     // behind everything the painting, which fades over from the one before
@@ -211,23 +236,25 @@ void draw_page(const Cpu &c) {
     };
     if (p.since < 16) backdrop(p.before, 0x80);
     backdrop(p.stage, static_cast<std::uint32_t>(std::min(p.since, 16) * 8));
-    // the two bands for the words
-    for (int i = 0; i < 6; ++i) field(t, {0, 0, 640, 100 + i * 5}, 0, 0x16, kZ), field(t, {0, 306 - i * 5, 640, 142 + i * 5}, 0, 0x18, kZ);
-    field(t, {0, 126, 640, 1}, 0x406070, 0x50, kZ), field(t, {0, 280, 640, 1}, 0x406070, 0x50, kZ);
+    pieces::put(c, t.start, t.close());
+    pieces::window(c, mine + 0x900, -40, 20, 720, 108), pieces::window(c, mine + 0x1100, -40, 278, 720, 126);
+    p.slide += (static_cast<float>(p.stage) - p.slide) * 0.3f;
+    if (open) {
+        const int middle_of = static_cast<int>(static_cast<float>(kFirst) + p.slide * static_cast<float>(across())) + thumb() / 2, wide_as = thumb() + narrow(84);
+        pieces::glow(c, mine + 0x1900, middle_of - wide_as / 2, 355 - thumb_high() - 40, wide_as, thumb_high() + 56, 0x80);
+    }
+    t = Packet((t.at + 0x3F) & ~0x3Fu);
 
     sprite(t, at(p.name, p.stage), {0, 0, 144, 24}, {40 - narrow(at(p.name_left, p.stage) * 7 / 4), 30, narrow(252), 42}, 0x80, kZ, true, open ? 0x808080 : 0x484848);
     const std::string year = "A.D. " + std::to_string(kBattles[p.stage].year);
     words(t, year, 604 - narrow(pieces::width_of(year)), 42, 200, kZ, kGold);
     if (open) {
-        const Side &mine_ = kBattles[p.stage].sides[p.side], &theirs = kBattles[p.stage].sides[1 - p.side];
-        words(t, "You fight for", 40 + narrow(0), 78, 110, kZ, kGrey);
-        words(t, mine_.leader, 40 + narrow(118), 78, 110, kZ, kBright), words(t, mine_.army, 40 + narrow(232), 78, 180, kZ, kBlue);
-        words(t, "against", 40 + narrow(0), 100, 110, kZ, kGrey);
-        words(t, theirs.leader, 40 + narrow(118), 100, 110, kZ, kPlain), words(t, theirs.army, 40 + narrow(232), 100, 180, kZ, kRed);
-        const int won = at(std::to_array(g_kept.won), p.stage);
-        const std::string state = won == 3 ? "Won with both sides" : won >> p.side & 1 ? "Won" : won ? "Won with the other side" : "Not won yet";
-        words(t, state, 604 - narrow(pieces::width_of(state)), 100, 240, kZ, won >> p.side & 1 ? kGold : kPlain);
-    } else words(t, "Win the battle before this one first.", 40 + narrow(0), 88, 500, kZ, kPlain);
+        for (int i = 0; i < 2; ++i) {
+            const Side &who = kBattles[p.stage].sides[i];
+            words(t, who.leader, 40, 78 + i * 22, 126, kZ, kShades[who.colour].plain), words(t, who.army, 40 + narrow(136), 78 + i * 22, 200, kZ, kShades[who.colour].plain);
+            if (g_kept.won[p.stage] >> i & 1) star(t, 40 + narrow(144 + std::min(pieces::width_of(who.army), 200)), 80 + i * 22, 16, kGreen);
+        }
+    } else sprite(t, in_sheet(0x3F16), {1000, 96, 18, 18}, {40, 82, narrow(24), 24}, 0x80, kZ, true, 0xA0A0FF);
 
     // the halberd: its shaft as long as the eight, bright as far as history has come, its head at the end of it
     int reached = 0;
@@ -245,26 +272,37 @@ void draw_page(const Cpu &c) {
     turned(t, p.halberd, {0, 0, 438, 190}, {last - 1, kShaft - 37, narrow(170), 80}, 0x80, kZ, true, end ? 0x909090 : 0x404040);
 
     // the frame goes over from one to the other
-    p.slide += (static_cast<float>(p.stage) - p.slide) * 0.3f;
     for (int turn = 0; turn < 2; ++turn)
         for (int i = 0; i < kEight; ++i) {
             const float near = std::max(0.0f, 1.0f - std::fabs(p.slide - static_cast<float>(i)));
             if ((i == p.stage) != (turn == 1)) continue;  // the chosen one lies over its neighbours
             const int more = static_cast<int>(near * 24), w = thumb() + narrow(more), h = thumb_high() + more * 7 / 10, x = thumb_x(i) - narrow(more) / 2, y = 355 - thumb_high() - more;
             const bool can = open_now(i);
-            const std::uint32_t edge = i == p.stage ? (p.time / 2 % 32 < 16 ? 0x50B0D8u : 0x4090B0u) : can ? 0x606060u : 0x303030u;
-            field(t, {x - 2, y - 2, w + 4, h + 4}, 0x101010, 0x80, kZ), field(t, {x - 1, y - 1, w + 2, h + 2}, edge, 0x80, kZ);
             sprite(t, at(p.painting, i), {0, 0, 320, 224}, {x + 1, y + 1, w - 2, h - 2}, 0x80, kZ, true, !can ? 0x202020 : i == p.stage ? 0x909090 : 0x686868);
-            // where it stands on the shaft
             const int knot = thumb_x(i) + thumb() / 2;
-            field(t, {knot - 1, y + h + 2, 3, kShaft - 5 - y - h}, edge, 0x80, kZ);
             const std::string number = std::to_string(kBattles[i].year);
             words(t, number, knot - narrow(pieces::width_of(number)) / 2, 384, 60, kZ, !can ? kGrey : i == p.stage ? kBright : kGold);
-            // won: a mark for each side
+            // won: a star for each side, in the colour of its army
             for (int s = 0; s < 2; ++s)
-                if (g_kept.won[i] >> s & 1) field(t, {knot - narrow(9) + s * narrow(10), kShaft - 3, narrow(8), 7}, s ? 0x4848D0 : 0xD08848, 0x80, kZ);
+                if (g_kept.won[i] >> s & 1) star(t, g_kept.won[i] == 3 ? knot - narrow(16) + s * narrow(17) : knot - narrow(15) / 2, kShaft - 8, 15, kShades[kBattles[i].sides[s].colour].plain);
         }
     pieces::put(c, t.start, t.close());
+    if (!p.picking) return;
+    // The battle is chosen: a box asks for the side
+    const int w = narrow(360), x = 320 - w / 2, y = 150;
+    pieces::window(c, mine + 0x100, x, y, w, 92);
+    const Shade &chosen = kShades[kBattles[p.stage].sides[p.side].colour];
+    pieces::glow(c, mine, x + narrow(8), y + 16 + p.side * 32, w - narrow(16), 28, 0x80);
+    st32(mine + 16 + 0x68, chosen.glow | 0x80000000u);
+    Packet b((t.at + 0x3F) & ~0x3Fu);
+    for (int i = 0; i < 2; ++i) {
+        const Side &who = kBattles[p.stage].sides[i];
+        const std::uint32_t colour = i == p.side ? kShades[who.colour].bright : kShades[who.colour].plain;
+        words(b, who.army, x + narrow(30), y + 20 + i * 32, 190, kZ, colour), words(b, who.leader, x + narrow(232), y + 20 + i * 32, 100, kZ, colour);
+        if (g_kept.won[p.stage] >> i & 1) star(b, x + narrow(334), y + 22 + i * 32, 16, kGreen);
+    }
+    pieces::put(c, b.start, b.close());
+    if (b.at > mine + kPacketRoom) std::fprintf(stderr, "[dw2] the timeline needs more room: %X\n", b.at - mine);
 }
 
 }  // namespace
@@ -294,6 +332,7 @@ std::uint32_t choose(Cpu &c) {
         g.arg(0, 13), g.arg(1, 0xFFFE), g.arg(2, 0), g.call(0x1B0660);
     }
     const std::uint32_t pressed = ld32(kPressed), repeated = ld32(kRepeated);
+    const auto foot = [&] { g.arg(0, 13), g.arg(1, 0xFFFE), g.arg(2, 0), g.call(0x1B0660); };  // it asks for its words (help_text) only then
     const auto fade_out = [&] {
         g.arg(0, 1), g.arg(1, 16), g.arg(2, 0), g.call(0x1AE1B0);
         g.arg(0, 0), g.call(0x1B0A00);
@@ -302,9 +341,11 @@ std::uint32_t choose(Cpu &c) {
     else if (p.step == 1) {
         const int next = std::clamp(p.stage + (repeated & kRight ? 1 : repeated & kLeft ? -1 : 0), 0, kEight - 1);
         if (ld32(kReset)) p.chosen = false, p.step = 2, fade_out();
-        else if (next != p.stage) p.before = p.stage, p.stage = next, p.since = 0, p.side = 0, sound(c, 0);
-        else if ((repeated & (kUp | kDown)) && open_now(p.stage)) p.side ^= 1, sound(c, 0);
-        else if ((pressed & kTriangle) || ((pressed & kCross) && open_now(p.stage))) {
+        else if (p.picking && (pressed & kTriangle)) p.picking = false, foot(), sound(c, 4);
+        else if (p.picking && (repeated & (kUp | kDown))) p.side ^= 1, sound(c, 0);
+        else if (!p.picking && next != p.stage) p.before = p.stage, p.stage = next, p.since = 0, p.side = 0, sound(c, 0);
+        else if (!p.picking && (pressed & kCross) && open_now(p.stage)) p.picking = true, foot(), sound(c, 2);
+        else if ((pressed & kTriangle) || (p.picking && (pressed & kCross))) {
             p.chosen = (pressed & kTriangle) == 0, p.step = 2;
             sound(c, p.chosen ? 2 : 4), fade_out();
         }
@@ -343,9 +384,10 @@ void mode_named() {
 // The line of buttons at the foot of our page
 bool help_text(Cpu &c) {
     if (!g_page.open) return false;
-    static constexpr char kWords[] = "\x1bMFBattle  \x1bMGSide  \x1bMAEnter  \x1bMBBack";
+    // what the pad does now: first the battle is chosen, then the side
+    const std::string words = std::string(g_page.picking ? "\x1bMGSide" : "\x1bMFBattle") + "  \x1bMAEnter  \x1bMBBack";
     constexpr std::uint32_t kText = own::kDw2.at + 0x1F00;
-    for (std::uint32_t i = 0; i < sizeof kWords; ++i) st8(kText + i, static_cast<std::uint8_t>(kWords[i]));
+    for (std::uint32_t i = 0; i <= words.size(); ++i) st8(kText + i, static_cast<std::uint8_t>(words[i]));
     set(c.r[7], kText);
     return true;
 }
@@ -378,7 +420,53 @@ std::uint32_t mode_over(Cpu &c) {
 }
 
 // Select and Start on the pages behind a battle: the way is to the main menu then
+// For tests (DW4_ARMIES=<frames>): where the armies of a battle are: for each side and army how many squads and people are left, their middle, and how many have which order
+void tell_armies() {
+    static const char *told = std::getenv("DW4_ARMIES");
+    static const std::uint64_t every = told ? std::strtoull(told, nullptr, 10) : 0;
+    if (!every || frame_count() % every || !ld32(0x3626B0)) return;
+    int near = 0, states[2][16] = {};
+    for (std::uint32_t i = 0; i < 255; ++i) {
+        const std::uint32_t a = 0x490CF0 + i * 0x68;
+        if (!ld8(a + 0x50)) continue;
+        ++states[0][ld8(a + 0x64) & 15];
+        for (std::uint32_t j = 0; j < 255; ++j) {
+            const std::uint32_t b = 0x490CF0 + (j + 255) * 0x68;
+            if (!ld8(b + 0x50)) continue;
+            const float dx = std::bit_cast<float>(ld32(a + 0x10)) - std::bit_cast<float>(ld32(b + 0x10)), dz = std::bit_cast<float>(ld32(a + 0x14)) - std::bit_cast<float>(ld32(b + 0x14));
+            if (dx * dx + dz * dz > 2500.0f * 2500.0f || ++near > 6) continue;
+            for (const std::uint32_t q : {a, b}) {
+                std::fprintf(stderr, "[near] frame %llu squad %u:", static_cast<unsigned long long>(frame_count()), (q - 0x490CF0) / 0x68);
+                for (std::uint32_t o = 0; o < 0x68; o += 4) std::fprintf(stderr, " %08X", ld32(q + o));
+                std::fputc('\n', stderr);
+            }
+        }
+    }
+    for (std::uint32_t j = 0; j < 255; ++j) if (const std::uint32_t b = 0x490CF0 + (j + 255) * 0x68; ld8(b + 0x50)) ++states[1][ld8(b + 0x64) & 15];
+    std::fprintf(stderr, "[near] frame %llu: %d pairs closer than 2,500; states", static_cast<unsigned long long>(frame_count()), near);
+    for (int k = 0; k < 2; ++k) for (int o = 0; o < 16; ++o) if (states[k][o]) std::fprintf(stderr, " %d/%d:%d", k, o, states[k][o]);
+    std::fputc('\n', stderr);
+    for (std::uint32_t k = 0; k < 2; ++k) {
+        struct Army { int squads = 0, people = 0, order[10] = {}; double x = 0, z = 0; } armies[32];
+        const std::uint32_t rows = ld32(0x3626B0 + 4 * k), n = std::min(ld32(0x3626A8 + 4 * k), 255u);
+        for (std::uint32_t i = 0; i < n; ++i) {
+            const std::uint32_t at = 0x490CF0 + (i + k * 255) * 0x68, of = ld8(rows + i * 16 + 10);
+            if (!ld8(at + 0x50) || of >= 32) continue;
+            Army &a = armies[of];
+            ++a.squads, a.people += ld8(at + 0x50), ++a.order[std::min<int>(ld8(rows + i * 16 + 11), 9)];
+            a.x += std::bit_cast<float>(ld32(at + 0x10)), a.z += std::bit_cast<float>(ld32(at + 0x14));
+        }
+        for (int i = 0; i < 32; ++i)
+            if (const Army &a = armies[i]; a.squads) {
+                std::fprintf(stderr, "[armies] frame %llu side %u army %d: %d squads %d people at %.0f %.0f orders", static_cast<unsigned long long>(frame_count()), k, i, a.squads, a.people, a.x / a.squads, a.z / a.squads);
+                for (int o = 0; o < 10; ++o) if (a.order[o]) std::fprintf(stderr, " %d:%d", o, a.order[o]);
+                std::fputc('\n', stderr);
+            }
+    }
+}
+
 void every_frame() {
+    tell_armies();
     if (g_again && ld32(kReset)) g_again = false;
 }
 

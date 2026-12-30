@@ -2,13 +2,32 @@
 
 What is new in each version, the newest first. The download is on the [releases page](../../releases/latest).
 
+## New in 1.23.1: the armies of DW2 Mode fight
+
+Update and press **Update the game**: your DW2 Mode is made again from your disc by itself.
+
+- **Fixed: in DW2 Mode the armies did not fight.** In all eight battles soldiers walked past each other, and hardly anybody attacked you. They fight all over the field now, and officers announce their battles.
+- **Fixed: the small map of DW2 Mode showed no armies.** Both sides are on it now, in red and blue.
+- **Fixed: the Yellow Turbans never came out.** The troops in front of their three gates march after one, two and three minutes, and the armies inside follow when the captain of their gate has fallen.
+- **Fixed: weapons with garbled colors.** From the first visit to DW2 Mode's timeline on, spears and other weapons had wrong colors, in the other modes too, until the game was started again.
+- **Fixed: falling through walls and floors in DW2 Mode.** Walkways on fortress walls, gates and other floors were open at many places, in all eight battles.
+- **Fixed: black spots on the large map** before a battle and in the pause.
+- **Choosing the side works as in Free Mode:** choose the battle, and a box asks which army you fight for. Each army has the color of its uniforms, whichever side you take. The timeline shows more with pictures and less with words: a green star beside the army you have won with, a red cross where a battle is not open yet. Everything on it comes from the two games.
+
+**Good to know:** DW2 Mode is harder than in 1.23, because the enemy fights back. At Yi Ling, Wu Zhang Plains and on the side of the Yellow Turbans you start right beside enemy officers. The Yellow Turban Rebellion is also one of the heaviest battles for your PC, with some 270 enemies near you at the start. If it is slow, choose fewer SOLDIERS or a shorter VIEW DISTANCE.
+
+### Both games
+
+- (OPTIONAL) **Life bars for people with a name only.** SETTINGS, NAMES AND LIFE has a third choice, NAMED: officers, captains, lieutenants and messengers always show their life, ordinary soldiers do not. L2 (LT) still switches on the soldiers' bars. In Empires at GAME SETTINGS.
+- (OPTIONAL) **Morale as in Dynasty Warriors 2.** SETTINGS, MORALE, DW2: when you attack somebody, the strip with their name at the top is longer, with the morale of their army on it: a row of stars, and a bar below that sinks with the morale. Drawn with Dynasty Warriors 4's own pieces; you do not need the disc of Dynasty Warriors 2 for it.
+
 ## New in 1.23: DW2 Mode and exclusive full screen
 
 (OPTIONAL) **The eight battlefields of Dynasty Warriors 2**, from your own disc of it (USA, a `.cue` with its `.bin`, or an `.iso`). Without that disc everything is as before.
 
 - **In the launcher:** press *Discs*, add your disc of Dynasty Warriors 2, then *Add DW2 Mode*.
 - **DW2 MODE** stands in the main menu behind FREE MODE (Xtreme Legends).
-- **A timeline** from 184 to 234: Yellow Turban Rebellion, Hu Lao Gate, Guan Du, Chang Ban, Chi Bi, He Fei, Yi Ling, Wu Zhang Plains. Each battle opens when the one before it is won. Up and down choose the side you fight on; a mark shows with which side you have won.
+- **A timeline** from 184 to 234: Yellow Turban Rebellion, Hu Lao Gate, Guan Du, Chang Ban, Chi Bi, He Fei, Yi Ling, Wu Zhang Plains. Each battle opens when the one before it is won. Then you choose the side you fight on; a mark shows with which side you have won.
 - **From Dynasty Warriors 2:** the land, castles, camps, ships, water, sky, light, snow and rain, where the armies stand, who leads them, and which way they march. **From Dynasty Warriors 4:** the people, their moves, music and voices.
 - **Gates and drawbridges** open in the battle itself when the captain who guards them falls.
 - No scenes, only army against army. Weapons, bodyguards, levels and your other settings work as in Free Mode, two players too.

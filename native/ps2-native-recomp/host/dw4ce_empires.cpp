@@ -223,6 +223,7 @@ constexpr Hook kHooks[] = {
     HOOK(0x6A77B8, option_frame),
     HOOK(0x6A5930, option_sprite),
     HOOK(0x6A5638, option_letters),
+    HOOK(0x1832FC, bars::morale_empires),
 };
 
 }  // namespace

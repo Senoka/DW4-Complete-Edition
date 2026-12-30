@@ -38,7 +38,7 @@ float ldf(std::uint32_t at) { return std::bit_cast<float>(ld32(at)); }
 // what the two programs have at different addresses
 struct Of {
     std::uint32_t shown, shown_size;   // for each player: 1, the names and bars are drawn
-    std::uint32_t saved, saved_size;   // bit 0: what the player has chosen with SELECT, kept with his other settings
+    std::uint32_t saved, saved_size;   // bit 0: what the player has chosen with L2, kept with his other settings
     std::uint32_t next_flags;          // what the coming step of the game shall do; the four below
     std::uint32_t styles, records;     // the list of loaded styles, up to 0x44, and what belongs to each, 0x20 bytes
     std::uint32_t use_item;            // (item, character): its effect, and its name on the screen
@@ -250,6 +250,8 @@ std::uint32_t thing_hits(Cpu &c) {
     if (ld16(man + 0x40) == 212 && !(ld32(at) & 0x08000000) && (ld32(ld32(man + 0x60) + kFlags) & 0x08000000)) st32(at, ld32(at) | 0x08000000);
     return 0;
 }
+
+bool bars_chosen(std::uint32_t player) { return ld8(of().saved + (player & 1) * of().saved_size) & 1; }
 
 void every_frame() {
     const Of &o = of();

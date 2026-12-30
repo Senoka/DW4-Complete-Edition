@@ -36,8 +36,9 @@ struct Settings {
     int upscaling = 0;     // how a picture smaller than the screen is enlarged: 0 plainly, 1 with AMD's FSR 1 (ps2/video.hpp)
     int whistle = 1;       // HORSE WHISTLE: the player's horse comes (dw4ce_whistle.cpp). 0 off, 1 with L3, 2 with up on the D-pad
     // from the lists of players (dw4ce_fixes.cpp)
-    bool names = false;    // NAMES AND LIFE: over people near by they are always there
+    int names = 0;         // NAMES AND LIFE: 0 they come and go, 1 always, 2 always over those with a name (officers, captains, messengers), over the others when the player has them on (L2)
     bool ally_bars = false;  // ALLY BARS (dw4ce_bars.cpp): allied soldiers have life bars too
+    bool morale_row = false; // MORALE: the stars beside the enemy's name at the top in one row with a line below, as in Dynasty Warriors 2
     int bars = 0;            // HEALTH BARS: 0 the game's, 1 one for a squad with a block for each who is left, 2 for everybody one like those of Dynasty Warriors 2
     bool musou_pause = true;  // MUSOU PAUSE: everything stands still for a moment when a player begins a Musou attack
     bool charge_reward = false;  // CHARGE REWARD: filling the Musou gauge by hand gives a bonus and some life
@@ -193,7 +194,9 @@ enum Row { level_view, troop_view, soldiers, field_of_view, camera_height, turn_
            names_and_life, musou_pause, charge_reward, smarter_cpu, battle_fixes,
            weapon_loot, rare_weapon_loot, stage_difficulty, bodyguard_force,
            ally_bars, health_bars,  // (in both games; behind the others for the sake of the pictures with the names)
-           sounds_at_once, sound_distance };                                                          // these in Xtreme Legends only
+           sounds_at_once, sound_distance,
+           enemy_morale };  // on the SETTINGS page of both games, last because the pictures with the names are full: its name stands beside DEFAULT (XL) and SURFACES (Empires)
+                                                                    // these in Xtreme Legends only
 constexpr int kPages = 3, kAllRows = squad_size, kMostRows = effects > resolution - effects ? effects : resolution - effects;  // of all pages, and of the longest one
 constexpr int page_of(int row) { return row >= resolution ? 2 : row >= effects ? 1 : 0; }
 constexpr int first_of(int page) { return page >= 3 ? static_cast<int>(squad_size) : page == 2 ? static_cast<int>(resolution) : page ? static_cast<int>(effects) : 0; }
@@ -295,6 +298,7 @@ std::uint32_t row(ps2::Cpu &), box_drawn(ps2::Cpu &), box_seen(ps2::Cpu &), row_
 std::uint32_t strip_two(ps2::Cpu &), strip_one(ps2::Cpu &);  // hooks
 }
 namespace fixes {
+bool bars_chosen(std::uint32_t player);  // whether he has names and life bars switched on with L2, whatever NAMES AND LIFE makes of it
 std::uint32_t how_solid(ps2::Cpu &), styles_joined(ps2::Cpu &), parry_loaded(ps2::Cpu &), musou_begun(ps2::Cpu &), gauge_moves(ps2::Cpu &), bolt_thrown(ps2::Cpu &), bolt_made(ps2::Cpu &), somebody_finished(ps2::Cpu &), thing_hits(ps2::Cpu &), blow_meets(ps2::Cpu &), sign_seen(ps2::Cpu &);  // hooks
 void every_frame();
 void forget();   // a battle is over

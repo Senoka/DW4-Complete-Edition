@@ -5,6 +5,7 @@
 
 port.sh (building with the tools of a developer) and setup.py (the ready-made download) both use this, so there is one list of what goes
 into a game. The scripts it runs are prepare.py and mods/build_*.py; what they do is written in each of them."""
+import hashlib
 import glob
 import os
 import re
@@ -53,9 +54,14 @@ def stages(image, target):
     if not os.path.exists(image['DW2']):
         return
     makers = [os.path.join(HERE, 'mods', name) for name in ('build_dw2.py', 'build_dw2_armies.py', 'build_dw2_brief.py')]
-    if os.path.exists(target) and os.path.getmtime(target) > max(map(os.path.getmtime, makers)):
+    # By what they say, not by their dates: those in a zip are the packer's clock, and an update looked older than what a player further east had made
+    said = hashlib.sha256(b''.join(open(m, 'rb').read() for m in makers)).hexdigest()
+    note = target + '.made'
+    if os.path.exists(target) and os.path.exists(note) and open(note).read() == said:
         return
     run('mods/build_dw2.py', image['DW2'], image['XL'], target)
+    with open(note, 'w') as f:
+        f.write(said)
 
 
 def prepare(game):

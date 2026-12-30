@@ -122,9 +122,17 @@
       "id": "names_and_life",
       "label": "Names and Life",
       "group": "Game",
-      "help": "The names and life bars of people near you are always shown.",
-      "choices": [{"label": "On", "set": {"names_and_life": "1"}}, {"label": "Off", "set": {"names_and_life": "0"}}],
+      "help": "The names and life bars of people near you are always shown. Named: only those of officers, captains, messengers and others with a name.",
+      "choices": [{"label": "On", "set": {"names_and_life": "1"}}, {"label": "Named", "set": {"names_and_life": "2"}}, {"label": "Off", "set": {"names_and_life": "0"}}],
       "defaults": {"names_and_life": "0"}
+    },
+    {
+      "id": "morale_row",
+      "label": "Enemy Morale",
+      "group": "Game",
+      "help": "The stars beside an enemy's name at the top show the morale of their army. DW2: in one row with a line that fills up to the next star, as in Dynasty Warriors 2.",
+      "choices": [{"label": "Normal", "set": {"morale_row": "0"}}, {"label": "DW2", "set": {"morale_row": "1"}}],
+      "defaults": {"morale_row": "0"}
     },
     {
       "id": "ally_bars",

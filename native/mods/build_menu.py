@@ -14,7 +14,7 @@ import sys
 BASE = 0x05300000
 WORD_DROP = 0  # how much lower the choices' words stand in their cells
 MAGIC = 0x4D344544  # "DE4M"
-VERSION = 28         # dw4ce_menu.cpp knows it too
+VERSION = 30         # dw4ce_menu.cpp knows it too
 ARCHIVE = 178       # the pictures of the Option menu in LINKDATA
 SELECT_ARCHIVE, SELECT_MODEL = 21, 13  # those of the character select screen; SELECT MODEL among them
 OFFICERS = 0x80     # where in the header the address of SELECT OFFICER is; behind it that of the second page's letters, and their height
@@ -24,8 +24,8 @@ LABEL_ROW, CELL_W, CELL_H = 30, 96, 32
 PAGE_W = 256
 # the labels of the page in the order of its rows, two for the game's own Settings page and one for its Sound page, then the words of the choices
 LABELS = ['VIEW DISTANCE', 'TROOP DISTANCE', 'SOLDIERS', 'FIELD OF VIEW', 'CAMERA HEIGHT', 'TURN CAMERA', 'CENTER CAMERA', 'ATTACK CAMERA', 'CPU POWER', 'FPS UNLOCK', 'DEFAULT',
-          'SOUNDS AT ONCE', 'SOUND DISTANCE', 'ALLY BARS', 'HEALTH BARS']  # two for the SOUND page, two for SETTINGS
-WORDS = ['OFF', 'ON', 'INVERT', 'SQUAD', 'DW2']
+          'SOUNDS AT ONCE', 'SOUND DISTANCE', 'ALLY BARS', 'HEALTH BARS', 'MORALE']  # two for the SOUND page, three for SETTINGS
+WORDS = ['OFF', 'ON', 'INVERT', 'SQUAD', 'DW2', 'NAMED']
 SETTINGS = ['SQUAD SIZE', 'MASS BATTLES', 'TURN LOCK', 'UNIQUE OFFICERS', 'HORSE WHISTLE',
             'NAMES AND LIFE', 'MUSOU PAUSE', 'CHARGE REWARD', 'SMARTER CPU', 'BATTLE FIXES',
             'WEAPON LOOT', 'RARE WEAPON LOOT', 'STAGE DIFFICULTY', 'BODYGUARD FORCE']  # our rows of the SETTINGS page, but for the last two of LABELS
@@ -33,7 +33,7 @@ SIZES = ['NORMAL', 'LARGE', 'HUGE', 'OFF', 'ON', 'L3', 'D-PAD']
 EFFECTS = ['EFFECTS', 'SHADOWS', 'SHADOW DISTANCE', 'AMBIENT OCCLUSION', 'LIGHTING', 'SURFACES', 'GLOW', 'SUNBEAMS', 'DEPTH OF FIELD', 'COLORS', 'ANTI-ALIASING', 'DEFAULT']  # the second page
 SWITCH = ['OFF', 'ON']
 SCREEN = ['RESOLUTION', 'UPSCALING', 'TEXTURE FILTER', 'SOLDIER DETAIL', 'SCENERY DETAIL', 'ASPECT RATIO', 'VSYNC', 'FRAME SKIP', 'RENDERER', 'BUTTONS', 'FULL SCREEN', 'DEFAULT']  # the third
-BESIDE = {'FULL SCREEN': ('VSYNC', 97), 'SHADOW DISTANCE': ('GLOW', 84)}  # that picture is as high as it can be: this label stands in the row of a short one, from this column on
+BESIDE = {'FULL SCREEN': ('VSYNC', 97), 'MORALE': ('DEFAULT', 132), 'SHADOW DISTANCE': ('GLOW', 84)}  # that picture is as high as it can be: this label stands in the row of a short one, from this column on
 SCREEN_WORDS = ['OFF', 'ON', '4:3', '16:9', 'FSR', 'PS2', 'XBOX', 'DIRECTX', 'VULKAN']
 AT_LABEL = {'EXCLUSIVE': (132, 'BUTTONS', 'DEFAULT')}  # a word there is no row left for: from this column on beside two short labels, grey and yellow
 WIDE_WORDS, WIDE_CELL = ('DIRECTX', 'VULKAN', 'EXCLUSIVE'), 124  # drawn narrower, like the game's own BEGINNER
