@@ -1213,6 +1213,7 @@ void next_to_enemy() {
     static const char *spec = std::getenv("DW4_NEXT");
     static float x = 0, y = 0, z = 0;
     static std::uint32_t best = 0;
+    static const bool officer = std::getenv("DW4_NEXT_OFFICER") != nullptr;
     constexpr unsigned kBefore = 240;  // so long before, he is put near their nearest squad, so that there are people of it
     unsigned long long at = 0;
     float near = 0;
@@ -1231,6 +1232,14 @@ void next_to_enemy() {
             const float far = std::hypot(ldf(s + 0x10) - ldf(man), ldf(s + 0x14) - ldf(man + 8));
             if (!ld8(s + 0x50) || !ld32(s) || ld8(s + 0x4E) == side || ld8(s + 0x4E) > 3 || far >= least) continue;
             least = far, x = ldf(s + 0x10), z = ldf(s + 0x14) + 600, y = ldf(man + 4);
+        }
+        // DW4_NEXT_OFFICER=1: the nearest officer with a name instead of the nearest squad
+        for (std::uint32_t i = 1; officer && i < people(); ++i) {
+            const std::uint32_t e = character(i), s = squad_of(i);
+            const float far = std::hypot(ldf(e) - ldf(man), ldf(e + 8) - ldf(man + 8));
+            if (i == 1) least = 1e9f;
+            if (!s || ld8(s + 0x4E) == side || ld8(s + 0x4E) > 3 || ld32(e + 0x19C) >= 300 || static_cast<std::int16_t>(ld16(e + 0x1DE)) <= 0 || far >= least) continue;
+            least = far, x = ldf(e), y = ldf(e + 4), z = ldf(e + 8) + 600;
         }
         std::fprintf(stderr, "[next] a squad %.0f away\n", static_cast<double>(least));
     }
@@ -1251,7 +1260,7 @@ void next_to_enemy() {
         for (std::uint32_t i = 1; i < people(); ++i) {
             const std::uint32_t e = character(i), squad = squad_of(i);
             const float far = std::hypot(ldf(e) - ldf(man), ldf(e + 8) - ldf(man + 8));
-            if (!squad || ld8(squad + 0x4E) == side || static_cast<std::int16_t>(ld16(e + 0x1DE)) <= 0 || is_down(e) || ld8_wide(e + 0x1AF) != kNobody || far >= least) continue;
+            if (!squad || ld8(squad + 0x4E) == side || static_cast<std::int16_t>(ld16(e + 0x1DE)) <= 0 || is_down(e) || ld8_wide(e + 0x1AF) != kNobody || far >= least || (officer && ld32(e + 0x19C) >= 300)) continue;
             least = far, best = i;
         }
         if (best) x = ldf(character(best)), y = ldf(character(best) + 4), z = ldf(character(best) + 8) + near;

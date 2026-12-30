@@ -15,6 +15,7 @@
 
 #include "dw4ce.hpp"
 #include "dw4ce_addresses.hpp"
+#include "dw4ce_files.hpp"
 #include "dw4ce_bars.hpp"
 #include "dw4ce_draw.hpp"
 #include "dw4ce_gear.hpp"
@@ -130,7 +131,7 @@ struct Header {
 void load() {
     if (g_file == path() && !g_file.empty()) return;
     g_file = path(), g_forces.clear(), g_deeds = 0;
-    std::FILE *f = g_file.empty() ? nullptr : os::open(g_file, "rb");
+    std::FILE *f = g_file.empty() ? nullptr : (files::settle(), os::open(g_file, "rb"));
     if (!f) return;
     Header h;
     if (std::fread(&h, sizeof h, 1, f) == 1 && !std::memcmp(h.mark, "DW4F", 4) && h.version == 2 && h.people <= 10000) {
@@ -155,8 +156,7 @@ void save() {
         file.resize(at + 4 + sizeof(Slot) * kSlots);
         std::memcpy(file.data() + at, &who, 4), std::memcpy(file.data() + at + 4, force.data(), sizeof(Slot) * kSlots);
     }
-    std::string why;
-    if (!os::replace_file(path(), file.data(), file.size(), &why)) std::fprintf(stderr, "[force] %s\n", why.c_str());
+    files::keep(path(), std::move(file));
 }
 
 // ---------------------------------------------------------------- who may have what
@@ -1335,17 +1335,18 @@ void page_drawn(Cpu &c) {
     const Page &p = g_page;
     if (!p.open || !on()) return;
     using namespace draw;
-    constexpr int kZ = 0xFFC0, kX = 24, kY = 104, kWide = 352, kRight = 392, kRightWide = 228, kHigh = 30;
+    constexpr int kZ = 0xFFC0, kX = 24, kY = 104, kWide = 352, kRight = 392, kRightWide = 228, kHigh = 27, kTall = 6 * 30;
+    constexpr int kTroops = kX + 38, kLeader = kX + 182, kLast = kX + kWide - 26, kFoot = kY + kTall + 14, kNames = kRight + 24, kEnd = kRight + kRightWide - 8;  // where the columns begin and end
     constexpr std::uint32_t kPlain = 0x808080, kBright = 0xE0E0E0, kGold = 0x40A0C0, kBlue = 0xC09060, kGrey = 0x484848;
     const std::uint32_t mine = kPackets + (ld32(kBuffer) & 1) * kPacketRoom;
     const int rank = rank_of(c, number_of(p.player)), room = slots(rank);
     const auto list = options(c);
     const int rows = std::min<int>(rows_here(), static_cast<int>(list.size()) - p.top), at_row = p.equipping ? p.line : p.row, high = p.equipping ? 26 : kHigh;
-    pieces::window(c, mine, kX, kY, kWide, kSlots * kHigh + 40);
-    pieces::window(c, mine + 0x800, kX, kY + kSlots * kHigh + 48, kWide, 62);
+    pieces::window(c, mine, kX, kY, kWide, kTall + 40);
+    pieces::window(c, mine + 0x800, kX, kY + kTall + 48, kWide, 62);
     pieces::window(c, mine + 0x1000, kRight, kY, kRightWide, 11 * kLine + 40);
-    if (p.equipping) pieces::glow(c, mine + 0x1800, kX + 90, kY + 31 + at_row * high, 254, 24, p.picking ? 0x38 : 0x80);
-    else pieces::glow(c, mine + 0x1800, kX + (p.column ? 172 : 34), kY + 31 + at_row * kHigh, p.column ? 160 : 150, 24, p.picking ? 0x38 : 0x80);
+    if (p.equipping) pieces::glow(c, mine + 0x1800, kX + 92, kY + 31 + at_row * high, 246, 24, p.picking ? 0x38 : 0x80);
+    else pieces::glow(c, mine + 0x1800, p.column ? kLeader - 10 : kTroops - 10, kY + 31 + at_row * kHigh, p.column ? 158 : 150, 24, p.picking ? 0x38 : 0x80);
     if (p.picking) pieces::glow(c, mine + 0x1900, kRight + 6, kY + 29 + (p.choice - p.top) * kLine, kRightWide - 12, kLine, 0x80);
     const std::uint32_t picture = picture_here(c);
     if (gear::picture_there(p.player, picture)) {
@@ -1357,15 +1358,15 @@ void page_drawn(Cpu &c) {
     const auto at_end = [&](const std::string &s, int x, int y, std::uint32_t colour) { text(t, s, x - pieces::width_of(s), y, 300, 0x80, kZ, colour); };
     if (p.equipping) {
         const gear::Kit k = gear::kit(whose(), unit_here());
-        text(t, kUnits[unit_here()].name, kX + 16, kY + 8, 150, 0x80, kZ, kGold);
-        at_end("Level " + std::to_string(k.level()), kX + kWide - 22, kY + 8, kPlain);
+        line(t, kUnits[unit_here()].name, kX + 14, kY + 8, 200, 0x80, kZ, kGold);
+        at_end("Level " + std::to_string(k.level()), kLast, kY + 8, kPlain);
         const auto all = lines();
         for (std::size_t n = 0; n < all.size(); ++n) {
             const int i = all[n], y = kY + 34 + static_cast<int>(n) * high;
             const bool there_is = i <= k.places(), here_now = static_cast<int>(n) == p.line && !p.picking;
-            text(t, i > 0 ? "Item " + std::to_string(i) : i ? "Leader" : "Weapon", kX + 16, y, 80, 0x80, kZ, there_is ? kGold : kGrey);
+            text(t, i > 0 ? "Item " + std::to_string(i) : i ? "Leader" : "Weapon", kX + 14, y, 80, 0x80, kZ, there_is ? kGold : kGrey);
             if (!there_is) {
-                text(t, "From level " + std::to_string((i - 1) * 5) + " on", kX + 100, y, 220, 0x80, kZ, kGrey);
+                text(t, "From level " + std::to_string((i - 1) * 5) + " on", kX + 104, y, 220, 0x80, kZ, kGrey);
                 continue;
             }
             const loot::Weapon *w = nullptr;
@@ -1374,29 +1375,30 @@ void page_drawn(Cpu &c) {
                 if (i < 0 && o.id && o.id == p.force[static_cast<std::size_t>(p.row)].arm) w = &o;
             const int kind = i > 0 ? k.item[static_cast<std::size_t>(i - 1)] - 1 : -1;
             const bool o = kind >= 0 && gear::best(kind) >= 0;
-            text(t, w ? i ? loot::weapon_name(c, *w) : gear::name(c, *w) : o ? loot::bonus_name(c, {static_cast<std::uint8_t>(kind), 0}) : i > 0 ? "None" : "Plain", kX + 100, y, 180, 0x80, kZ, here_now ? kBright : w && w->level >= 9 ? kBlue : w || o ? kPlain : kGrey);
-            if (w || o) at_end("Lv" + std::to_string((w ? static_cast<int>(w->level) : gear::best(kind)) + 1), kX + kWide - 22, y, here_now ? kBright : kPlain);
+            line(t, w ? i ? loot::weapon_name(c, *w) : gear::name(c, *w) : o ? loot::bonus_name(c, {static_cast<std::uint8_t>(kind), 0}) : i > 0 ? "None" : "Plain", kX + 104, y, kLast - kX - 104 - 48, 0x80, kZ, here_now ? kBright : w && w->level >= 9 ? kBlue : w || o ? kPlain : kGrey);
+            if (w || o) at_end("Lv" + std::to_string((w ? static_cast<int>(w->level) : gear::best(kind)) + 1), kLast, y, here_now ? kBright : kPlain);
         }
     } else {
         const std::string dyed = std::string("Color: ") + kDyes[p.force[0].dye % std::size(kDyes)];
-        text(t, dyed, kX + kWide - 22 - pieces::width_of(dyed), kY - 24, 200, 0x80, kZ, kGold);
-        text(t, "Troops", kX + 44, kY + 8, 140, 0x80, kZ, kGold), text(t, "Leader", kX + 182, kY + 8, 100, 0x80, kZ, kGold);
-        at_end(std::to_string(spent(true)) + " / " + std::to_string(points(c)), kX + kWide - 22, kY + 8, kPlain);
+        field(t, {kX + 12, kFoot - 4, kLast - kX - 12, 1}, 0x404040, 0x80, kZ);
+        line(t, dyed, kX + 14, kFoot, 150, 0x80, kZ, kGold);
+        text(t, "Troops", kTroops, kY + 8, 140, 0x80, kZ, kGold), text(t, "Leader", kLeader, kY + 8, 100, 0x80, kZ, kGold);
+        at_end("Leader points " + std::to_string(spent(true)) + " / " + std::to_string(points(c)), kLast, kFoot, kPlain);
         for (int i = 0; i < kSlots; ++i) {
             const int y = kY + 34 + i * kHigh;
-            text(t, std::to_string(i + 1), kX + 16, y, 20, 0x80, kZ, i < room ? kGold : kGrey);
+            text(t, std::to_string(i + 1), kX + 14, y, 20, 0x80, kZ, i < room ? kGold : kGrey);
             if (i >= room) {
-                text(t, (kSlotRank[i] >= 16 ? "At " : "From ") + rank_name(kSlotRank[i]), kX + 44, y, 290, 0x80, kZ, kGrey);
+                text(t, (kSlotRank[i] >= 16 ? "At " : "From ") + rank_name(kSlotRank[i]), kTroops, y, 270, 0x80, kZ, kGrey);
                 continue;
             }
             const Slot &s = p.force[static_cast<std::size_t>(i)];
             const bool here_now = i == p.row && !p.picking;
-            text(t, kUnits[s.unit].name, kX + 44, y, 140, 0x80, kZ, here_now && !p.column ? kBright : kPlain);
-            text(t, officer_name(s.officer), kX + 182, y, 240, 0x80, kZ, here_now && p.column ? kBright : s.officer ? kPlain : kGrey);
+            line(t, kUnits[s.unit].name, kTroops, y, kLeader - kTroops - 10, 0x80, kZ, here_now && !p.column ? kBright : kPlain);
+            line(t, officer_name(s.officer), kLeader, y, kLast - kLeader, 0x80, kZ, here_now && p.column ? kBright : s.officer ? kPlain : kGrey);
         }
     }
     text(t, p.work ? p.work == Page::feeding ? "Give up" : p.work == Page::passing ? "Pass on" : "Replace" : p.equipping ? p.place > 0 ? "Items" : p.place ? "Weapons" : gear::family_name(gear::family_of(unit_here())) : p.column ? "Leader" : "Troops", kRight + 16, kY + 8, 130, 0x80, kZ, kGold);
-    at_end(std::to_string(p.choice + 1) + " / " + std::to_string(list.size()), kRight + kRightWide - 14, kY + 8, kGrey);
+    at_end(std::to_string(p.choice + 1) + " / " + std::to_string(list.size()), kEnd, kY + 8, kGrey);
     for (int i = 0; i < rows; ++i) {
         const Option &o = list[static_cast<std::size_t>(p.top + i)];
         const int y = kY + 32 + i * kLine;
@@ -1411,16 +1413,16 @@ void page_drawn(Cpu &c) {
             const int kind = p.place > 0 ? o.value - 1 : -1, level = w ? w->level : kind >= 0 ? gear::best(kind) : -1;
             what = w ? p.place ? loot::weapon_name(c, *w) : gear::name(c, *w) : loot::bonus_name(c, {static_cast<std::uint8_t>(std::max(kind, 0)), 0}), much = level >= 0 ? "Lv" + std::to_string(level + 1) : "";
             if (w && w->level >= 9 && colour == kPlain) colour = kBlue;
-            if (!p.work && o.value == value_now()) text(t, "E", kRight + 6, y, 20, 0x80, kZ, kGold);
-            else if (w ? w->is_new != 0 : kind >= 0 && gear::is_new(kind)) text(t, "!", kRight + 9, y, 20, 0x80, kZ, kBlue);
+            if (!p.work && o.value == value_now()) text(t, "E", kRight + 9, y, 20, 0x80, kZ, kGold);
+            else if (w ? w->is_new != 0 : kind >= 0 && gear::is_new(kind)) text(t, "!", kRight + 13, y, 20, 0x80, kZ, kBlue);
         } else if (p.equipping) what = p.place > 0 ? "None" : "Plain";
         else if (p.column) what = officer_name(o.value), much = o.value ? std::to_string(cost_of(o.value)) : "";
         else what = kUnits[o.value].name;
-        text(t, what, kRight + 16, y, 260, 0x80, kZ, colour);
-        if (!much.empty()) at_end(much, kRight + kRightWide - 1, y, colour);
+        line(t, what, kNames, y, kEnd - kNames - (much.empty() ? 0 : pieces::width_of(much) + 8), 0x80, kZ, colour);
+        if (!much.empty()) at_end(much, kEnd, y, colour);
     }
     const std::string words = about(c, list[static_cast<std::size_t>(p.choice)]);
-    text(t, words, kX + 16, kY + kSlots * kHigh + (std::count(words.begin(), words.end(), '\n') > 1 ? 46 : 57), kWide - 30, 0x80, kZ, kPlain);  // three lines just fit
+    text(t, words, kX + 16, kY + kTall + (std::count(words.begin(), words.end(), '\n') > 1 ? 46 : 57), kWide - 30, 0x80, kZ, kPlain);  // three lines just fit
     pieces::put(c, t.start, t.close());
     if (!p.asking) return;
     const loot::Weapon *base = gear::arm(p.base), *fed = gear::arm(p.fed);

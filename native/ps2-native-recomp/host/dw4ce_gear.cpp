@@ -15,6 +15,7 @@
 
 #include "dw4ce.hpp"
 #include "dw4ce_addresses.hpp"
+#include "dw4ce_files.hpp"
 #include "dw4ce_force.hpp"
 #include "dw4ce_guest.hpp"
 
@@ -67,7 +68,7 @@ std::string path() { return g_options.memcard_path.empty() ? std::string{} : g_o
 void load() {
     if (g_file == path() && !g_file.empty()) return;
     g_file = path(), g = {};
-    std::FILE *f = g_file.empty() ? nullptr : os::open(g_file, "rb");
+    std::FILE *f = g_file.empty() ? nullptr : (files::settle(), os::open(g_file, "rb"));
     if (!f) return;
     Header h;
     const auto read = [&](auto &to) { return std::fread(&to, sizeof to, 1, f) == 1; };
@@ -101,8 +102,7 @@ void save() {
     for (const Weapon &w : g.arms) write(w);
     write(g.best), write(g.fresh);
     for (const auto &[who, all] : g.people) write(who), write(all);
-    std::string why;
-    if (!os::replace_file(path(), file.data(), file.size(), &why)) std::fprintf(stderr, "[gear] %s\n", why.c_str());
+    files::keep(path(), std::move(file));
 }
 Family family(const Weapon &w) { return static_cast<Family>(w.kind - kFirstKind); }
 bool some_squad_has(std::uint32_t id) {

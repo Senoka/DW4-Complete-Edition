@@ -58,6 +58,10 @@ struct Raised {
     std::array<float, 6> last{};          // place and angles
     std::array<std::uint32_t, 8> kept{};
     bool changed = false;
+    // as it stood when it followed the player last: the map behind the pause has the same view meanwhile
+    std::array<float, 6> home{};
+    float home_by = 0, home_ahead = 0, home_below = 0;
+    std::uint64_t other = 0;
 };
 std::array<Raised, 3> g_raised;
 
@@ -169,6 +173,8 @@ void input(const Cpu &c, std::uint32_t man, bool begins, bool holds, std::uint32
     if (stick[0] != 0 || stick[1] != 0) t.left = 0;
     // Up looks up; with INVERT up looks down, so the camera goes up. (Up to the tenth 1.22 the two were the wrong way round: the owner, 2026-12-29.)
     t.up = std::clamp(t.up + (s.turn == 2 ? -stick[1] : stick[1]) * kUp, kUpLeast, kUpMost);
+    static const char *held = std::getenv("DW4_CAMERA_UP");  // for tests: as if the stick had brought it there, in degrees
+    if (held) t.up = static_cast<float>(std::atof(held));
 }
 
 void raise(const Cpu &c, std::uint32_t view) {
@@ -178,16 +184,24 @@ void raise(const Cpu &c, std::uint32_t view) {
     const Turning &turned = g_turn[view == 2 ? 1 : 0];
     const float most = std::clamp(highest(at) + turned.up, kUpLeast, kUpMost);
     r.changed = false;
-    if (most == 0 && r.by == 0) return;
+    if (most == 0 && r.home_by == 0 && r.by == 0) return;
     const std::array<float, 6> now{ldf(at + kPlace), ldf(at + kPlace + 4), ldf(at + kPlace + 8), ldf(at + kPitch), ldf(at + kTurn), ldf(at + 0x28)};
     const std::uint64_t frame = frame_count();
-    const bool follows = r.follows + 1 >= frame && r.follows <= frame;
+    const auto far_from = [&now](const std::array<float, 6> &there) { return std::hypot(now[0] - there[0], now[1] - there[1], now[2] - there[2]); };
+    bool follows = r.follows + 1 >= frame && r.follows <= frame;
+    if (follows && r.follows != frame && far_from(r.home) > 200.0f && r.other + 1 != r.follows) follows = false, r.other = r.follows;  // it moved a picture ago, and this is somewhere else: another camera's first picture
     const bool cut = r.seen + 8 < frame || r.seen > frame || std::hypot(now[0] - r.last[0], now[1] - r.last[1], now[2] - r.last[2]) > 200.0f;
+    // Back from the pause: the game's camera stands where it stood, so ours does too. (Up to 1.22 it began anew, and with the distance of the map's camera, some
+    // thousands: whoever had it low before the pause was taken through the ground.)
+    if (cut && !follows && r.home_ahead > 1.0f && far_from(r.home) < 1.0f && std::fabs(now[4] - r.home[4]) < 0.01f) {
+        r.by = r.home_by, r.ahead = r.home_ahead, r.below = r.home_below;
+        r.last = now, r.seen = frame;
+    }
     if (follows && (cut || r.seen != frame)) {  // what the game looks at jumps when the player falls or gets up; its own camera glides after it, so ours does
         const float ahead = std::hypot(ldf(at + kLooksAt) - now[0], ldf(at + kLooksAt + 8) - now[2]), below = ldf(at + kLooksAt + 4) - now[1], part = cut || r.ahead <= 1.0f ? 1.0f : 0.15f;
         r.ahead += (ahead - r.ahead) * part, r.below += (below - r.below) * part;
     }
-    if (cut || (r.seen != frame && (now != r.last || follows))) {  // once a frame, and a picture that stands still keeps what it has
+    if ((cut && r.seen != frame) || (r.seen != frame && (now != r.last || follows))) {  // once a frame, and a picture that stands still keeps what it has
         float to = follows ? most : 0;
         // the camera has to see what it turns around
         for (int tries = 0; to != 0 && r.ahead > 1.0f; ++tries) {
@@ -199,6 +213,7 @@ void raise(const Cpu &c, std::uint32_t view) {
         r.by = cut || std::fabs(to - r.by) < 0.05f ? to : r.by + (to - r.by) * (follows && (to < r.by || turned.up != 0) ? 0.25f : 0.08f);  // out of a wall's way sooner than back
     }
     r.last = now, r.seen = frame;
+    if (follows) r.home = now, r.home_by = r.by, r.home_ahead = r.ahead, r.home_below = r.below;
     if (r.by == 0 || r.ahead <= 1.0f) return;
     // what the stick adds it looks down as well, or the player would leave the picture at the bottom
     const float looks = std::lerp(kDown, 0.97f, std::clamp(std::fabs(turned.up) / 15.0f, 0.0f, 1.0f));
@@ -215,6 +230,14 @@ void raise(const Cpu &c, std::uint32_t view) {
 
 void view_made(const Cpu &c, std::uint32_t view) {
     trace(view);
+    // DW4_TRACE_VIEW: where the first view stands in every picture, and where the player does (y grows downwards)
+    static const bool where = std::getenv("DW4_TRACE_VIEW") != nullptr;
+    if (where && view == 0 && ld32(here().characters)) {
+        const std::uint32_t at = record(0), man = character(0);
+        std::fprintf(stderr, "[view] %llu: at %.0f %.0f %.0f pitch %.1f turn %.1f, angle %.1f + %.1f; he is at %.0f %.0f %.0f; up by %.1f, moved in %llu\n", static_cast<unsigned long long>(frame_count()),
+                     ldf(at + kPlace), ldf(at + kPlace + 4), ldf(at + kPlace + 8), ldf(at + kPitch) / kDegree, ldf(at + kTurn) / kDegree, ldf(at + kAngle), ldf(at + kAngleMore), ldf(man), ldf(man + 4),
+                     ldf(man + 8), g_raised[0].by, static_cast<unsigned long long>(g_raised[0].follows));
+    }
     if (view < g_raised.size() && g_raised[view].changed) {  // the record as the game left it
         const std::uint32_t at = record(view);
         for (std::uint32_t i = 0; i < g_raised[view].kept.size(); ++i) st32(at + kPitch + i * 4, g_raised[view].kept[i]);

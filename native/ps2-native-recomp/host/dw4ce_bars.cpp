@@ -277,8 +277,10 @@ std::uint32_t draw_name(Cpu &c, std::uint32_t who) {
     const Squad *s = squad_shown_by(who);
     if (!s) return 0;
     int wide = 0;
-    const std::uint32_t text = ld32(here().names + c.r[6].w[0] * 4), widths = running() == Game::Empires ? 0x374C60u : draw::kFontWidths;
+    // (the names of bodyguards have numbers from 356 on and are in no table, only in the picture with all names: about 60 dots wide)
+    const std::uint32_t text = c.r[6].w[0] < 356 ? ld32(here().names + c.r[6].w[0] * 4) : 0, widths = running() == Game::Empires ? 0x374C60u : draw::kFontWidths;
     for (std::uint32_t at = text; at && ld8(at) >= 0x20 && ld8(at) < 0x80 && at < text + 32; ++at) wide += static_cast<int>(ld32(widths + (ld8(at) - 0x20u) * 4)) + 1;
+    if (!text) wide = 60;
     first_look();
     static std::uint32_t next = 0;
     const std::uint32_t from = c.r[9].w[0], to = kOurs + 2 * kRoom + next++ % 256 * 16;

@@ -17,6 +17,7 @@
 
 #include "dw4ce.hpp"
 #include "dw4ce_addresses.hpp"
+#include "dw4ce_files.hpp"
 #include "dw4ce_draw.hpp"
 #include "dw4ce_guest.hpp"
 
@@ -102,7 +103,7 @@ void clean(Weapon &w) {
 void load() {
     if (g_file == path() && !g_file.empty()) return;
     g_file = path(), g_all.clear(), g_given.clear(), g_next = 1;
-    std::FILE *f = g_file.empty() ? nullptr : os::open(g_file, "rb");
+    std::FILE *f = g_file.empty() ? nullptr : (files::settle(), os::open(g_file, "rb"));
     if (!f) return;
     Header h;
     if (std::fread(&h, sizeof h, 1, f) == 1 && !std::memcmp(h.mark, "DW4W", 4) && h.version == 1 && h.weapons <= 100000 && h.given <= 100000) {
@@ -136,8 +137,7 @@ void save() {
         const std::uint32_t pair[2] = {who, what};
         std::memcpy(file.data() + at, pair, sizeof pair), at += sizeof pair;
     }
-    std::string why;
-    if (!os::replace_file(path(), file.data(), file.size(), &why)) std::fprintf(stderr, "[loot] %s\n", why.c_str());
+    files::keep(path(), std::move(file));
 }
 
 const Weapon *find(std::uint32_t id) {
@@ -574,7 +574,7 @@ void falls(const Cpu &c) {
         fell = true;
         for (std::uint32_t i = 0; i < kSquadCount; ++i) {
             const std::uint32_t squad = here().squads + i * kSquadSize;
-            if (!ld8(squad + 0x50) || ld8(squad + 0x4E) != 1 || ld8(squad + 0x54) != 1) continue;
+            if (!ld8(squad + 0x50) || ld8(squad + 0x4E) != (std::getenv("DW4_CHIEF_OURS") ? 0 : 1) || ld8(squad + 0x54) != 1) continue;
             Guest g(c);
             g.arg(0, squad), g.call(0x161E00);
             std::fprintf(stderr, "[falls] the commander, squad %u\n", i);
@@ -1055,8 +1055,8 @@ std::uint32_t page_drawn(Cpu &c) {
         const std::uint32_t colour = his_list && his ? kGold : w.level >= 9 ? kBlue : in_list && p.top + i == p.row ? 0xE0E0E0 : kPlain;
         if (his_list && his) text(t, "E", kX + 10, y, 20, 0x80, kZ, kGold);
         else if (w.is_new) text(t, "!", kX + 14, y, 20, 0x80, kZ, kBlue);
-        text(t, name_of(c, w), kX + 28, y, 190, 0x80, kZ, colour);
         const std::string level = "Lv" + std::to_string(w.level + 1);
+        line(t, name_of(c, w), kX + 28, y, 252 - 28 - 8 - width_of(level), 0x80, kZ, colour);
         text(t, level, kX + 252 - width_of(level), y, 80, 0x80, kZ, colour);
         for (int k = 0, n = bonus_count(w); k < n; ++k) field(t, {kX + 260 + k * 9, y + 5, 6, 10}, w.bonus[k].level >= 13 ? kGold : 0x906030, 0x80, kZ);
     }
@@ -1174,7 +1174,7 @@ std::uint32_t found_drawn(Cpu &c) {
         const Found &o = g_found[static_cast<std::size_t>(r.top + i)];
         const int y = kTop + 6 + i * kRowHeight;
         const std::uint32_t colour = o.rare ? kBlue : r.top + i == r.row ? 0xE0E0E0 : kPlain;
-        text(t, o.name, kLeft + 16, y, 190, 0x80, kZ, colour);
+        line(t, o.name, kLeft + 16, y, 232 - 16 - 8 - width_of(o.level), 0x80, kZ, colour);
         text(t, o.level, kLeft + 232 - width_of(o.level), y, 80, 0x80, kZ, colour);
         for (std::size_t k = 0; k < o.bars.size(); ++k) field(t, {kLeft + 238 + static_cast<int>(k) * 8, y + 5, 6, 10}, o.bars[k] >= 13 ? kGold : 0x906030, 0x80, kZ);
     }
@@ -1192,7 +1192,7 @@ std::uint32_t found_drawn(Cpu &c) {
                 sprite(t, kDigits, {d % 8 * 16, 32 + d / 8 * 16, 16, 16}, {right - 16 * static_cast<int>(s.size() - i), y, 16, 16}, 0x80, kZ);
             }
         };
-        text(t, w.name, kSecond + 24, kTop + 10, 180, 0x80, kZ, kPlain);
+        line(t, w.name, kSecond + 24, kTop + 10, 222, 0x80, kZ, kPlain);
         sprite(t, kIcon, {664, 168, 24, 24}, {kEnd - 56, kTop + 32, 24, 24}, 0x80, kZ);
         sprite(t, kSmall, {1000, 96, 16, 16}, {kEnd - 32, kTop + 40, 16, 16}, 0x80, kZ);
         number(kEnd, kTop + 40, std::to_string(w.items));
@@ -1202,7 +1202,7 @@ std::uint32_t found_drawn(Cpu &c) {
     for (std::size_t i = 0; i < w.lines.size() && i < 6; ++i) {
         const auto &[what, much] = w.lines[i];
         const int y = kTop + 8 + static_cast<int>(i) * kRowHeight;
-        text(t, what, kSecond + 16, y, 238, 0x80, kZ, kPlain), text(t, much, kSecond + 254 - width_of(much), y, 100, 0x80, kZ, kPlain);
+        line(t, what, kSecond + 16, y, 238 - 8 - width_of(much), 0x80, kZ, kPlain), text(t, much, kSecond + 254 - width_of(much), y, 100, 0x80, kZ, kPlain);
     }
     put(c, t.start, t.close());
     return c.r[31].w[0] | kReturn;

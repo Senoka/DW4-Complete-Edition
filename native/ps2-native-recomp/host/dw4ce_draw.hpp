@@ -123,4 +123,25 @@ inline void text(Packet &p, const std::string &s, int x0, int y, int width, std:
     }
 }
 
+// One line that has only so much room: when it is longer its letters stand closer and are as much narrower, so it never goes on in the next row or into the next column
+inline void line(Packet &p, const std::string &s, int x0, int y, int room, std::uint32_t alpha, int z = 6, std::uint32_t colour = 0x808080) {
+    int wide = 0;
+    for (const char ch : s) wide += static_cast<unsigned char>(ch) >= 0x20 ? advance(ch) : 0;
+    if (wide <= room) return text(p, s, x0, y, 1000, alpha, z, colour);
+    const float by = static_cast<float>(room) / static_cast<float>(wide);
+    const std::uint64_t font = ld64(kFontTex0);
+    float x = static_cast<float>(x0);
+    for (const char ch : s) {
+        const int n = static_cast<unsigned char>(ch) - 0x20;
+        if (n < 0 || n > 95) continue;
+        if (n) {
+            sprite(p, font, {n % 16 * 16, n / 16 * 20, 16, 20}, {0, y, 16, 20}, alpha, z, true, colour);
+            // its two corners, in sixteenths of a dot
+            const auto across = [&](std::uint32_t back, float at) { st16(p.at - back, static_cast<std::uint16_t>(static_cast<int>(at * 16.0f) + 0x6C00)); };
+            across(24, x), across(8, x + 16 * by);
+        }
+        x += static_cast<float>(advance(ch)) * by;
+    }
+}
+
 }  // namespace dw4ce::draw
