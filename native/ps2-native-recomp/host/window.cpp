@@ -2228,6 +2228,11 @@ bool open_window(bool fullscreen) {
     SDL_SysWMinfo wm_info;
     SDL_VERSION(&wm_info.version);
     if (SDL_GetWindowWMInfo(g_window, &wm_info) && wm_info.subsystem == SDL_SYSWM_WINDOWS) {
+        // The window's icon is the game's own emblem, which the launcher has taken from the player's disc (launcher/art.cs); without it Windows' plain one
+        const std::filesystem::path icon = std::filesystem::path(ps2::quick_folder("graphics.ini")).parent_path() / "launcher" / "dw4.ico";
+        for (const int small : {0, 1})
+            if (HANDLE made = LoadImageW(nullptr, icon.c_str(), IMAGE_ICON, small ? 16 : 64, small ? 16 : 64, LR_LOADFROMFILE))
+                SendMessageW(static_cast<HWND>(wm_info.info.win.window), WM_SETICON, small ? ICON_SMALL : ICON_BIG, reinterpret_cast<LPARAM>(made));
         if (back) SetWindowPos(static_cast<HWND>(wm_info.info.win.window), HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         else ShowWindow(static_cast<HWND>(wm_info.info.win.window), SW_SHOWNORMAL);
         if (!back) SetForegroundWindow(static_cast<HWND>(wm_info.info.win.window));

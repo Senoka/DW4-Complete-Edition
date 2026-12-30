@@ -198,7 +198,7 @@ def compile_all(names):
                 break
         else:
             say('\n'.join(done.stdout.strip().splitlines()[-15:]))
-            stop('The compiler stopped at %s. Restart the PC, close other programs and press "Try again". If it stays like this, please report it with the file native\\setup.log.' % job[1])
+            stop('The compiler stopped at %s. Restart the PC, close other programs and choose TRY AGAIN. If it stays like this, please report it with the file native\\setup.log.' % job[1])
         count += 1
         say('@part %d %d' % (count, all_))
     if work:
@@ -231,7 +231,7 @@ def link(objects, empires):
             if os.path.exists(os.path.join(BUILT, name)):
                 os.remove(os.path.join(BUILT, name))
     except PermissionError:
-        stop('The game is running, so it cannot be replaced. Close it and press "Try again".')
+        stop('The game is running, so it cannot be replaced. Close it and choose TRY AGAIN.')
 
 
 def picked(words):
@@ -271,6 +271,17 @@ def main():
     sys.stdout.reconfigure(encoding='utf-8', errors='replace')
     start = time.time()
     check_pc()
+    for old in ('scene.jpg', 'seal.png', 'icon.ico', 'launcher.png'):  # the launcher's own pictures up to 1.23.1; now it has the game's
+        try:
+            os.remove(os.path.join(HERE, 'launcher', 'art', old))
+        except OSError:
+            pass
+    try:
+        os.rmdir(os.path.join(HERE, 'launcher', 'art'))
+    except OSError:
+        pass
+    for old in glob.glob(os.path.join(READY, '*', 'host', 'ps2run_icon.obj')):  # and the icon of the program
+        os.remove(old)
     say('== 1 of 4: the discs')
     if PREPARE:
         picked(sys.argv[1:])

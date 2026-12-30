@@ -2,6 +2,15 @@
 
 What is new in each version, the newest first. The download is on the [releases page](../../releases/latest).
 
+## New in 1.23.2: the launcher in the look of Dynasty Warriors 4
+
+- **The launcher looks like the game's main menu now:** the moving fire, the two weapons, the title, the lettering of the menu, the game's font, the scroll and the life bar as the bar of the setup. All of it is Dynasty Warriors 4's own and is read from your disc when the launcher opens; none of it is in the download. Before you have added a disc the window is plain.
+- **The old pictures of the launcher are gone,** also the icon. The desktop shortcut and the game's window have the red 4 of the title.
+- The buttons have shorter names: SET UP, UPDATE, DISCS, SAVES, SHORTCUT.
+- **Fixed: items chosen before a battle were lost.** Whoever changed the weapon or the bodyguards in the briefing as well went into the battle with the items from before (since 1.22, with WEAPON LOOT or BODYGUARD FORCE on). Reported on GitHub.
+
+**After the update:** the old desktop shortcut loses its picture. Choose SHORTCUT once and it has the new one.
+
 ## New in 1.23.1: the armies of DW2 Mode fight
 
 Update and press **Update the game**: your DW2 Mode is made again from your disc by itself.

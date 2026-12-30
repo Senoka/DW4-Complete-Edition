@@ -1,8 +1,9 @@
 # The launcher: finds the discs, builds the game from them once, and starts it. "Dynasty Warriors 4 Complete Edition.cmd" opens it.
-# Windows PowerShell 5.1 and WPF, both part of Windows, so there is nothing to install. The window is window.xaml, its picture art\paint.py.
+# Windows PowerShell 5.1 and WPF, both part of Windows, so there is nothing to install. The window is window.xaml; everything to be seen in it is
+# Dynasty Warriors 4's own and comes from the player's disc (art.cs). Before there is a disc the window is plain.
 #
 #   <image or folder>...  looks there for the discs (what is dropped onto the .cmd file arrives like this)
-#   -Pictures <folder>     for the README and for tests: saves a picture of every page and ends; no window opens
+#   -Pictures <folder>     for tests: saves a picture of every page and ends; no window opens
 # PS2_WINDOW_BACK=1 (tests): the window opens behind the others and does not take the keyboard.
 [CmdletBinding(PositionalBinding = $false)]  # so that a dropped folder is never taken for -Pictures
 param([string]$Pictures = '', [Parameter(ValueFromRemainingArguments = $true)][string[]]$Look = @())
@@ -10,6 +11,7 @@ param([string]$Pictures = '', [Parameter(ValueFromRemainingArguments = $true)][s
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Windows.Forms, System.Xaml
 if (-not ('Dw4.Discs' -as [type])) { Add-Type -TypeDefinition ([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'discs.cs'))) }
+if (-not ('Dw4.Art' -as [type])) { Add-Type -TypeDefinition ([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'art.cs'))) -ReferencedAssemblies PresentationFramework, PresentationCore, WindowsBase, System.Xaml }
 
 $Native = Split-Path -Parent $PSScriptRoot
 $Root = Split-Path -Parent $Native
@@ -34,14 +36,77 @@ foreach ($m in [regex]::Matches([IO.File]::ReadAllText((Join-Path $PSScriptRoot 
     $found = $Window.FindName($m.Groups[1].Value)
     if ($found) { $Ui[$m.Groups[1].Value] = $found }
 }
-$State = @{ Discs = @{}; Search = $null; Build = $null; Group = $null; Play = $null; Page = ''; Rows = @{}; Started = $null; NinjaFrom = $null; LogOpen = $false; Bar = 0.0 }
+$State = @{ Discs = @{}; Search = $null; Build = $null; Group = $null; Play = $null; Page = ''; Rows = @{}; Started = $null; NinjaFrom = $null; LogOpen = $false; Bar = 0.0; Art = $null; ArtTask = $null; ArtFrom = ''; Words = @{}; Said = @{}; Frame = 0 }
 
 function Brush([string]$name) { $Window.FindResource($name) }
 
-function Open-Picture([string]$name, [int]$width) {
-    $b = New-Object Windows.Media.Imaging.BitmapImage
-    $b.BeginInit(); $b.CacheOption = 'OnLoad'; $b.DecodePixelWidth = $width; $b.UriSource = New-Object Uri (Join-Path $PSScriptRoot "art\$name"); $b.EndInit(); $b.Freeze()
-    $b
+# ---- the lettering of the game's menu; without the disc the same in plain words
+function Get-WordPicture([string]$text, [double]$size, [bool]$chosen) {
+    $key = "$text|$chosen"
+    if (-not $State.Words[$key]) { $State.Words[$key] = if ($chosen) { $State.Art.Word($text, 1.15, 1.02, 0.3) } else { $State.Art.Word($text, 1, 1, 1) } }
+    $p = $State.Words[$key]
+    New-Object Windows.Controls.Image -Property @{ Source = $p; Width = $p.PixelWidth * $size; Height = $p.PixelHeight * $size; Stretch = 'Fill' }
+}
+function Set-Word([string]$name, [string]$text, [double]$size = 0.9) {
+    $State.Said[$name] = @($text, $size)
+    [Windows.Automation.AutomationProperties]::SetName($Ui[$name], $text)
+    $Ui[$name].Content = if ($State.Art) { Get-WordPicture $text $size $false } else { $text }
+}
+function Set-Switch([string]$name, [string]$text) {  # as in the game's options: both choices, the one that holds in yellow
+    [Windows.Automation.AutomationProperties]::SetName($Ui[$name], $text)
+    $on = [bool]$Ui[$name].IsChecked
+    if (-not $State.Art) { $Ui[$name].Content = $text + $(if ($on) { ': ON' } else { ': OFF' }); return }
+    $row = New-Object Windows.Controls.StackPanel -Property @{ Orientation = 'Horizontal' }
+    [void]$row.Children.Add((Get-WordPicture $text 0.6 $false))
+    foreach ($k in @('ON', $on), @('OFF', (-not $on))) { $p = Get-WordPicture $k[0] 0.6 $k[1]; $p.Margin = '10,0,0,0'; $p.Opacity = if ($k[1]) { 1 } else { 0.5 }; [void]$row.Children.Add($p) }
+    $Ui[$name].Content = $row
+}
+function Get-Mark([string]$which) {  # done, now, waiting, wrong: the stars of an army's morale and the red cross
+    if (-not $State.Art) { return @{ done = '+'; now = '>'; waiting = '-'; wrong = 'x' }[$which] }
+    $size = if ($which -eq 'wrong') { 26 } else { 24 }
+    $p = New-Object Windows.Controls.Image -Property @{ Source = $(if ($which -eq 'wrong') { $State.Art.Cross } elseif ($which -eq 'waiting') { $State.Art.NoStar } else { $State.Art.Star }); Width = $size; Height = $size }
+    if ($which -eq 'now' -and [Windows.SystemParameters]::ClientAreaAnimation) {
+        $a = New-Object Windows.Media.Animation.DoubleAnimation 1, 0.25, ([TimeSpan]::FromSeconds(0.7)); $a.AutoReverse = $true; $a.RepeatBehavior = 'Forever'
+        $p.BeginAnimation([Windows.UIElement]::OpacityProperty, $a)
+    }
+    $p
+}
+
+# ---- the pictures of the disc
+function Start-Art {
+    $iso = $State.Discs.XL
+    if ($State.Art -or $State.ArtTask -or -not $iso -or $iso -eq $State.ArtFrom -or $iso -notlike '*.iso' -or -not (Test-Path -LiteralPath $iso)) { return }
+    $State.ArtFrom = $iso
+    $State.ArtTask = [Dw4.Art]::LoadLater($iso, (Join-Path $Saves 'launcher'))
+}
+function Complete-Art {
+    $t = $State.ArtTask; $State.ArtTask = $null
+    if ($t.IsFaulted) { throw $t.Exception.GetBaseException() }  # stays plain; the reason goes into launcher-problem.log
+    $a = $State.Art = $t.Result
+    foreach ($k in 'Map', 'Spear', 'Blade', 'Logo', 'BarLeft', 'BarMiddle', 'BarRight') { $Ui[$k].Source = $a.$k }
+    $Ui.BandRod.Source = $Ui.ScrollTop.Source = $a.RodTop; $Ui.ScrollBottom.Source = $a.RodBottom
+    $Ui.ScrollPaper.Fill = $Ui.BandPaper.Fill = New-Object Windows.Media.ImageBrush $a.Paper
+    $Ui.Bar.Fill = New-Object Windows.Media.ImageBrush $a.BarFill
+    $Window.Icon = $a.Icon
+    if ($a.FontFolder) { $State.Font = New-Object Windows.Media.FontFamily (New-Object Uri ('file:///' + $a.FontFolder.Replace('\', '/').TrimEnd('/') + '/')), './#DW4, Segoe UI'; $Window.FontFamily = $State.Font }
+    $State.Flames = New-Object Windows.Media.Imaging.WriteableBitmap $a.FireWide, $a.FireHigh, 96, 96, ([Windows.Media.PixelFormats]::Bgr32), $null
+    $Ui.Fire.Source = $State.Flames
+    Step-Fire
+    foreach ($k in @($State.Said.Keys)) { Set-Word $k $State.Said[$k][0] $State.Said[$k][1] }
+    Show-Screen
+    foreach ($k in @($State.Rows.Keys)) { $State.Rows[$k].Mark.Content = Get-Mark $State.Rows[$k].State }
+    if ($State.Page -eq 'Setup') { Update-Setup }
+    if ($State.Page) { Show-Back $State.Page }
+}
+function Step-Fire {
+    if (-not $State.Art -or $Ui.Fire.Visibility -ne 'Visible') { return }
+    $a = $State.Art; $State.Frame = ($State.Frame + 1) % $a.Fire.Count
+    $State.Flames.WritePixels((New-Object Windows.Int32Rect 0, 0, $a.FireWide, $a.FireHigh), $a.Fire[$State.Frame], $a.FireWide * 4, 0)
+}
+function Show-Back([string]$name) {
+    $Ui.Fire.Visibility = if ($State.Art -and $name -eq 'Home') { 'Visible' } else { 'Collapsed' }
+    $Ui.Map.Visibility = if ($State.Art -and $name -ne 'Home') { 'Visible' } else { 'Collapsed' }
+    $Ui.Scroll.Visibility = if ($name -ne 'Home') { 'Visible' } else { 'Collapsed' }
 }
 
 # ---- what is there
@@ -73,14 +138,14 @@ function Save-Discs {
 function Show-Page([string]$name) {
     $State.Page = $name
     foreach ($p in 'Home', 'Setup', 'Work') { $Ui[$p].Visibility = if ($p -eq $name) { 'Visible' } else { 'Collapsed' } }
-    $Ui.Shade.Opacity = if ($name -eq 'Home') { 0 } else { 1 }
+    Show-Back $name
     if ($name -eq 'Home') { $Ui.Play.Focus() | Out-Null }
     if ($name -eq 'Setup') { Update-Setup }
 }
 
 function Show-HomeNote([string]$text) {
-    if (-not $text -and (Test-Update)) { $text = 'A newer version is here. Press "Discs", then "Update the game".' }
-    if (-not $text -and -not (Test-EmpiresBuilt)) { $text = 'Empires is not part of this build. Add its disc under "Discs" whenever you like.' }
+    if (-not $text -and (Test-Update)) { $text = 'A newer version is here. Choose DISCS, then UPDATE.' }
+    if (-not $text -and -not (Test-EmpiresBuilt)) { $text = 'Empires is not part of this build. Add its disc under DISCS whenever you like.' }
     $Ui.HomeNote.Text = $text
 }
 
@@ -91,12 +156,11 @@ function Update-Setup {
             elseif ($k -eq 'EMPIRES') { 'Optional. Without it there is no Empire Mode, and OFFICER EDIT is the old one' } elseif ($k -eq 'DW2') { 'Optional. Adds DW2 Mode, the eight battlefields of Dynasty Warriors 2' } else { 'Still needed (USA version)' }
         $Ui["Disc$k"].ToolTip = $Ui["Disc$k"].Text
         $Ui["Disc$k"].Foreground = Brush 'Quiet'
-        $Ui["Mark$k"].Text = [string][char]$(if ($there) { 0xE73E } else { 0xECCA })
-        $Ui["Mark$k"].Foreground = if ($there) { Brush 'Good' } elseif ($k -ne 'XL') { Brush 'Quiet' } else { Brush 'Gold' }
+        $Ui["Mark$k"].Content = Get-Mark $(if ($there) { 'done' } else { 'waiting' })
     }
     $built = Test-Built
     $Ui.Install.IsEnabled = (Test-Discs) -and -not $State.Search
-    $Ui.Install.Content = if (-not $built) { 'Set up the game' } elseif (Test-Update) { 'Update the game' } elseif ((Test-Disc 'EMPIRES') -and -not (Test-EmpiresBuilt)) { 'Add Empires' } elseif ((Test-Disc 'DW2') -and -not (Test-Dw2Built)) { 'Add DW2 Mode' } else { 'Build again' }
+    Set-Word 'Install' $(if (-not $built) { 'SET UP' } elseif (Test-Update) { 'UPDATE' } elseif ((Test-Disc 'EMPIRES') -and -not (Test-EmpiresBuilt)) { 'ADD EMPIRES' } elseif ((Test-Disc 'DW2') -and -not (Test-Dw2Built)) { 'ADD DISC' } else { 'SET UP AGAIN' }) 1.15
     $Ui.SetupBack.Visibility = if ($built -and (Test-Discs)) { 'Visible' } else { 'Collapsed' }
     $Ui.SetupCost.Text = if (Test-Update) { 'This is a newer version than the game that is built. Your saves stay as they are.' }
         elseif ($built) { 'The game is built. Building it again is only needed after an update, or to add a game. Your saves stay as they are.' }
@@ -128,9 +192,9 @@ function Complete-Search {
 
 # ---- building
 function Add-Row([string]$key, [string]$text) {
-    $line = New-Object Windows.Controls.StackPanel -Property @{ Orientation = 'Horizontal'; Margin = '0,0,0,11' }
-    $mark = New-Object Windows.Controls.TextBlock -Property @{ FontFamily = 'Segoe MDL2 Assets'; FontSize = 14; Width = 30; VerticalAlignment = 'Center' }
-    $word = New-Object Windows.Controls.TextBlock -Property @{ Text = $text; FontSize = 15.5 }
+    $line = New-Object Windows.Controls.StackPanel -Property @{ Orientation = 'Horizontal'; Margin = '0,0,0,9' }
+    $mark = New-Object Windows.Controls.ContentControl -Property @{ Width = 38; Height = 26; VerticalAlignment = 'Center'; Focusable = $false }
+    $word = New-Object Windows.Controls.TextBlock -Property @{ Text = $text; FontSize = 19; VerticalAlignment = 'Center' }
     [void]$line.Children.Add($mark); [void]$line.Children.Add($word); [void]$Ui.Steps.Children.Add($line)
     $State.Rows[$key] = @{ Mark = $mark; Word = $word; State = '' }
     Set-Row $key 'waiting'
@@ -140,9 +204,8 @@ function Set-Row([string]$key, [string]$to) {
     $row = $State.Rows[$key]
     if (-not $row -or $row.State -eq $to) { return }
     $row.State = $to
-    $look = @{ waiting = @(0xECCC, 'Quiet', 0.55); now = @(0xE76C, 'Gold', 1); done = @(0xE73E, 'Good', 1); wrong = @(0xE711, 'Bad', 1) }[$to]
-    $row.Mark.Text = [string][char]$look[0]; $row.Mark.Foreground = Brush $look[1]
-    $row.Mark.Opacity = $row.Word.Opacity = $look[2]
+    $row.Mark.Content = Get-Mark $to
+    $row.Word.Opacity = if ($to -eq 'waiting') { 0.55 } else { 1 }
 }
 
 # The steps with the share of the time each takes (measured: nearly all of it is the last one).
@@ -156,11 +219,11 @@ function Show-Work {
         if ($s.Key -eq 'emp' -and -not (Test-Disc 'EMPIRES')) { continue }
         Add-Row $s.Key $s.Text
     }
-    $Ui.WorkHead.Text = 'Building your game'
+    Set-Word 'WorkHead' 'SETTING UP' 1.1
     $Ui.WorkText.Text = 'This is needed only once. You can use the PC meanwhile.'
     $Ui.WorkDetail.Text = $Ui.WorkTime.Text = ''
     $Ui.Retry.Visibility = $Ui.OpenLogs.Visibility = 'Collapsed'
-    $Ui.Stop.Visibility = 'Visible'; $Ui.Stop.Content = 'Stop'
+    $Ui.Stop.Visibility = 'Visible'; Set-Word 'Stop' 'STOP' 0.72
     $State.Bar = 0.0; $Ui.Bar.Width = 0
     Show-Page 'Work'
 }
@@ -243,16 +306,16 @@ function Step-Build {
     [Dw4.Awake]::Set($false)
     if ($code -eq 0 -and (Test-Built)) {
         foreach ($k in @($State.Rows.Keys)) { Set-Row $k 'done' }
-        Read-Discs
+        Read-Discs; Start-Art
         Show-Page 'Home'; Show-HomeNote 'The game is ready. Have fun!'
         return
     }
     Set-Row $at 'wrong'
     $lines = @((Read-Tail $LogFile 6000) -split "`r?`n" | Where-Object { $_.Trim() -and $_ -notmatch '^(==|@part)' })
-    $Ui.WorkHead.Text = 'That did not work'
-    $Ui.WorkText.Text = if ($lines.Count) { $lines[$lines.Count - 1].Trim() } else { 'The build stopped without a message. "Show details" has what is known.' }
-    $Ui.WorkDetail.Text = 'What is done already is kept. "Try again" goes on from there.'; $Ui.WorkTime.Text = ''
-    $Ui.Retry.Visibility = $Ui.OpenLogs.Visibility = 'Visible'; $Ui.Stop.Content = 'Back'
+    Set-Word 'WorkHead' 'SETUP FAILED' 1.1
+    $Ui.WorkText.Text = if ($lines.Count) { $lines[$lines.Count - 1].Trim() } else { 'The build stopped without a message. DETAILS has what is known.' }
+    $Ui.WorkDetail.Text = 'What is done already is kept. TRY AGAIN goes on from there.'; $Ui.WorkTime.Text = ''
+    $Ui.Retry.Visibility = $Ui.OpenLogs.Visibility = 'Visible'; Set-Word 'Stop' 'RETURN' 0.72
 }
 
 function Update-Log {
@@ -307,39 +370,18 @@ function Step-Play {
     }
 }
 
-# ---- a few embers rising from the field; none when Windows is told to show no animations
-function Start-Embers {
-    if (-not [Windows.SystemParameters]::ClientAreaAnimation) { return }
-    $r = New-Object Random
-    foreach ($i in 1..22) {
-        $size = 1.4 + 2.2 * $r.NextDouble(); $x = 330 + 760 * $r.NextDouble(); $time = 11 + 12 * $r.NextDouble()
-        $dot = New-Object Windows.Shapes.Ellipse -Property @{ Width = $size; Height = $size; Fill = (New-Object Windows.Media.SolidColorBrush ([Windows.Media.Color]::FromRgb(255, 130 + $r.Next(70), 70))); Opacity = 0 }
-        [void]$Ui.Embers.Children.Add($dot)
-        $move = { param($what, $from, $to)
-            $a = New-Object Windows.Media.Animation.DoubleAnimation $from, $to, ([TimeSpan]::FromSeconds($time))
-            $a.RepeatBehavior = 'Forever'; $a.BeginTime = [TimeSpan]::FromSeconds(-$time * $i / 22.0); $dot.BeginAnimation($what, $a) }
-        & $move ([Windows.Controls.Canvas]::TopProperty) 640 (150 + 200 * $r.NextDouble())
-        & $move ([Windows.Controls.Canvas]::LeftProperty) $x ($x - 60 - 150 * $r.NextDouble())
-        $f = New-Object Windows.Media.Animation.DoubleAnimationUsingKeyFrames
-        $f.Duration = [TimeSpan]::FromSeconds($time); $f.RepeatBehavior = 'Forever'; $f.BeginTime = [TimeSpan]::FromSeconds(-$time * $i / 22.0)
-        foreach ($k in @(0, 0), @(0.15, 0.85), @(0.55, 0.5), @(1, 0)) { [void]$f.KeyFrames.Add((New-Object Windows.Media.Animation.LinearDoubleKeyFrame $k[1], ([Windows.Media.Animation.KeyTime]::FromPercent($k[0])))) }
-        $dot.BeginAnimation([Windows.UIElement]::OpacityProperty, $f)
-    }
-}
-
 function New-Shortcut([string]$folder) {
     $link = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $folder 'Dynasty Warriors 4 Complete Edition.lnk'))
     $link.TargetPath = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
     $link.Arguments = '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "{0}"' -f (Join-Path $PSScriptRoot 'launcher.ps1')
     $link.WorkingDirectory = $Root; $link.WindowStyle = 7
-    $link.IconLocation = (Join-Path $PSScriptRoot 'art\icon.ico') + ',0'
+    $icon = Join-Path $Saves 'launcher\dw4.ico'; if (Test-Path -LiteralPath $icon) { $link.IconLocation = "$icon,0" }
     $link.Save()
 }
 
 # ---- putting it together
-$Ui.Scene.Source = Open-Picture 'scene.jpg' 2240
-$Ui.Seal.Source = Open-Picture 'seal.png' 136
-$Window.Icon = [Windows.Media.Imaging.BitmapFrame]::Create((New-Object Uri (Join-Path $PSScriptRoot 'art\icon.ico')))
+foreach ($w in @('Edition', 'COMPLETE EDITION', 0.55), @('Play', 'PLAY', 1.9), @('ToDiscs', 'DISCS', 1.1), @('ToSaves', 'SAVES', 1.1), @('ToShortcut', 'SHORTCUT', 1.1), @('SetupHead', 'DISCS', 1.1), @('PickFolder', 'OPEN FOLDER', 0.75), @('PickFiles', 'OPEN FILES', 0.75),
+    @('SetupBack', 'RETURN', 0.9), @('Retry', 'TRY AGAIN', 0.72), @('ShowLog', 'DETAILS', 0.72), @('OpenLogs', 'LOG', 0.72)) { Set-Word @w }
 # on a small screen everything becomes smaller together
 $fit = [Math]::Min(1.0, [Math]::Min([Windows.SystemParameters]::WorkArea.Width / 1130, [Windows.SystemParameters]::WorkArea.Height / 670))
 if ($fit -lt 1 -and -not $Pictures) { $Window.Width *= $fit; $Window.Height *= $fit; $Window.Content.LayoutTransform = New-Object Windows.Media.ScaleTransform $fit, $fit }
@@ -358,13 +400,16 @@ function Show-Screen {  # exclusive full screen can be chosen once the game has 
     $can = $Ui.Full.IsChecked -and (Test-Path -LiteralPath $SetFile)
     $Ui.Exclusive.Visibility = if ($can) { 'Visible' } else { 'Collapsed' }
     $Ui.Mode.Visibility = if ($can -and $Ui.Exclusive.IsChecked) { 'Visible' } else { 'Collapsed' }
+    Set-Switch 'Full' 'FULL SCREEN'; Set-Switch 'Exclusive' 'EXCLUSIVE'
     $w = Get-Setting 'exclusive_width'; $h = Get-Setting 'exclusive_height'; $hz = Get-Setting 'exclusive_hertz'
     $Ui.Mode.Content = if ($w -and $h) { "$w x $h" + $(if ($hz) { ", $hz Hz" } else { '' }) } else { 'Automatic' }
 }
 Show-Screen
 Read-Discs
+Start-Art
 
 if ($Pictures) {  # every page as it would look, drawn without a window on the screen
+    if ($State.ArtTask) { [void]$State.ArtTask.Wait(20000); Complete-Art }
     $content = $Window.Content; $Window.Content = $null
     [Windows.Documents.TextElement]::SetForeground($content, $Window.Foreground); [Windows.Documents.TextElement]::SetFontFamily($content, $Window.FontFamily); [Windows.Documents.TextElement]::SetFontSize($content, 14)
     $shot = { param($name)
@@ -376,12 +421,12 @@ if ($Pictures) {  # every page as it would look, drawn without a window on the s
         $out = [IO.File]::Create((Join-Path $Pictures "$name.png")); $png.Save($out); $out.Dispose() }
     $State.Discs = @{ XL = "$DiscFile" }  # any file that is there; the picture shows made-up places
     Show-Page 'Home'; $Ui.HomeNote.Text = ''; & $shot 'home'
-    Show-Page 'Setup'; $Ui.DiscXL.Text = 'D:\Discs\Xtreme Legends.iso'; $Ui.Install.Content = 'Set up the game'; $Ui.SetupBack.Visibility = 'Collapsed'
+    Show-Page 'Setup'; $Ui.DiscXL.Text = 'D:\Discs\Xtreme Legends.iso'; Set-Word 'Install' 'SET UP' 1.15; $Ui.SetupBack.Visibility = 'Collapsed'
     $Ui.SetupCost.Text = 'Your PC makes the game from your discs. That takes about 1 to 10 minutes and is needed only once.'
     & $shot 'discs'
     $State.Discs.EMPIRES = "$DiscFile"; Show-Work; foreach ($k in 'discs', 'emp', 'ce') { Set-Row $k 'done' }; Set-Row 'build' 'now'
     $State.Bar = 0.62; $Ui.WorkDetail.Text = '264 of 425 parts'; $Ui.WorkTime.Text = 'about 3 min left'; & $shot 'building'
-    Set-Row 'build' 'wrong'; $Ui.WorkHead.Text = 'That did not work'; $Ui.WorkText.Text = 'This step did not work. The whole log is in native/port-ce.log'; $Ui.Retry.Visibility = $Ui.OpenLogs.Visibility = 'Visible'; $Ui.Stop.Content = 'Back'
+    Set-Row 'build' 'wrong'; Set-Word 'WorkHead' 'SETUP FAILED' 1.1; $Ui.WorkText.Text = 'This step did not work. The whole log is in native/port-ce.log'; $Ui.Retry.Visibility = $Ui.OpenLogs.Visibility = 'Visible'; Set-Word 'Stop' 'RETURN' 0.72
     & $shot 'problem'
     exit 0
 }
@@ -395,7 +440,7 @@ $keep = { [void][IO.Directory]::CreateDirectory($Saves); [IO.File]::WriteAllText
     Show-Screen }
 $Ui.Full.Add_Checked($keep); $Ui.Full.Add_Unchecked($keep); $Ui.Exclusive.Add_Checked($keep); $Ui.Exclusive.Add_Unchecked($keep)
 $Ui.Mode.Add_Click({
-    $menu = New-Object Windows.Controls.ContextMenu; $menu.PlacementTarget = $Ui.Mode; $menu.Placement = 'Bottom'; $menu.MaxHeight = 420
+    $menu = New-Object Windows.Controls.ContextMenu; $menu.PlacementTarget = $Ui.Mode; $menu.Placement = 'Bottom'; $menu.MaxHeight = 420; $menu.FontSize = 16; if ($State.Font) { $menu.FontFamily = $State.Font }
     foreach ($m in @(, @(0, 0, 0)) + @([Dw4.Screen]::Modes() | ForEach-Object { , $_ })) {
         $item = New-Object Windows.Controls.MenuItem; $item.Tag = $m
         $item.Header = if ($m[0]) { '{0} x {1}, {2} Hz' -f $m[0], $m[1], $m[2] } else { 'Automatic (your resolution, best refresh rate for 60 fps)' }
@@ -414,7 +459,6 @@ $Ui.Stop.Add_Click({ Stop-Build })
 $Ui.ShowLog.Add_Click({
     $State.LogOpen = -not $State.LogOpen
     $Ui.LogBox.Visibility = if ($State.LogOpen) { 'Visible' } else { 'Collapsed' }
-    $Ui.ShowLog.Content = if ($State.LogOpen) { 'Hide details' } else { 'Show details' }
     if ($State.LogOpen) { Update-Log }
 })
 $Ui.OpenLogs.Add_Click({
@@ -442,12 +486,18 @@ $timer = New-Object Windows.Threading.DispatcherTimer
 $timer.Interval = [TimeSpan]::FromMilliseconds(500)
 $timer.Add_Tick({
     try {
-        if ($State.Search -and $State.Search.IsCompleted) { Complete-Search }
+        if ($State.ArtTask -and $State.ArtTask.IsCompleted) { Complete-Art }
+        if ($State.Search -and $State.Search.IsCompleted) { Complete-Search; Start-Art }
         if ($State.Build) { Step-Build }
         if ($State.Play) { Step-Play }
     } catch { [IO.File]::AppendAllText((Join-Path $Native 'launcher-problem.log'), "$(Get-Date -Format s) $($_.Exception.Message) $($_.ScriptStackTrace)`r`n") }
 })
 $timer.Start()
+$flames = New-Object Windows.Threading.DispatcherTimer
+$flames.Interval = [TimeSpan]::FromMilliseconds(50)
+$flames.Add_Tick({ if ($Window.WindowState -ne 'Minimized') { Step-Fire } })
+if ([Windows.SystemParameters]::ClientAreaAnimation) { $flames.Start() }  # still when Windows is told to show no animations
+if ($State.ArtTask -and $State.ArtTask.Wait(1500)) { try { Complete-Art } catch { [IO.File]::AppendAllText((Join-Path $Native 'launcher-problem.log'), "$(Get-Date -Format s) $($_.Exception.Message)`r`n") } }  # mostly it is done by now, so nobody sees the plain window
 
 if ($Look) { Show-Page 'Setup'; Start-Search $Look }
 elseif ((Test-Built) -and (Test-Discs) -and -not (Test-Update)) { Show-Page 'Home'; Show-HomeNote '' }
@@ -456,5 +506,4 @@ else {
     if (-not (Test-Discs)) { Start-Search @($Root) }  # the discs may lie beside the launcher
 }
 if ($env:PS2_WINDOW_BACK) { $Window.ShowActivated = $false } else { $Window.Add_ContentRendered({ [void]$Window.Activate() }) }
-Start-Embers
 [void]$Window.ShowDialog()

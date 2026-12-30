@@ -2,8 +2,6 @@
 
 <a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
 
-![The launcher](native/launcher/art/launcher.png)
-
 Dynasty Warriors 4, Xtreme Legends and Empires in one native Windows game. No emulator: the games' own code is translated to C++ on
 your PC and compiled there, from your own discs.
 
@@ -25,12 +23,12 @@ That one file is all there is to download, for new and old PCs alike. Everything
 2. Double-click **Dynasty Warriors 4 Complete Edition**. If Windows asks because the file is from the internet: *Run*, or *More info* and
    *Run anyway*.
 3. Drop your disc images, or the folder they are in, onto the window.
-4. Press **Set up the game**. Your PC makes the game from your discs. That takes about 1 to 10 minutes and is needed only once.
-5. Press **Play**.
+4. Choose **SET UP**. Your PC makes the game from your discs. That takes about 1 to 10 minutes and is needed only once.
+5. Choose **PLAY**.
 
 Nothing is installed into Windows and no administrator rights are needed. To remove everything, delete the folder (your saves are in
 `native\saves`). For an update, close the game, unpack the new zip over the old folder, start
-**Dynasty Warriors 4 Complete Edition** again and press **Update the game**; your saves and settings stay.
+**Dynasty Warriors 4 Complete Edition** again and choose **UPDATE**; your saves and settings stay.
 
 What is new in each version: [CHANGELOG](CHANGELOG.md).
 

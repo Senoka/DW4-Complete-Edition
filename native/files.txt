@@ -10,11 +10,7 @@ README.md
 native/discs.py
 native/env.sh
 native/game.py
-native/launcher/art/icon.ico
-native/launcher/art/launcher.png
-native/launcher/art/paint.py
-native/launcher/art/scene.jpg
-native/launcher/art/seal.png
+native/launcher/art.cs
 native/launcher/build.ps1
 native/launcher/discs.cs
 native/launcher/launcher.ps1

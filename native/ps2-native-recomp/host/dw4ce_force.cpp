@@ -566,6 +566,14 @@ bool chosen_anew(const Cpu &c) {
     return false;
 }
 int g_again = 0;
+// What the players have equipped (harness, orb, items; 0x29 none): the page of the briefing writes it into the battle's own records only (0x146870), and setting a battle up fills those from
+// what the character had before (0x146318), so the choice was lost the second time (up to 1.23.1, reported by a player)
+constexpr std::uint32_t kEquipped = 0x46E675, kPlayerRecordSize = 0x1E2, kEquippedPlaces = 8;
+std::array<std::uint8_t, 2 * kEquippedPlaces> g_equipped{};
+template <class F> void each_equipped(F &&f) {
+    for (std::uint32_t p = 0; p < 2; ++p)
+        for (std::uint32_t i = 0; i < kEquippedPlaces; ++i) f(kEquipped + p * kPlayerRecordSize + i, g_equipped[p * kEquippedPlaces + i]);
+}
 }  // namespace
 
 // 0x14D650, v0 how the briefing has ended, 0 START. The battle was set up before it. If a weapon or a unit was chosen since then it is set up once more, the
@@ -578,6 +586,7 @@ std::uint32_t briefing_over(Cpu &c) {
         if (c.r[2].d[0] == 0 && loot::continues(c)) return 0;
         if (c.r[2].d[0] != 0 || (!loot::chosen_anew() && !chosen_anew(c))) return 0;
         std::fprintf(stderr, "[force] something was chosen in the briefing: the battle is set up again\n");
+        each_equipped([](std::uint32_t at, std::uint8_t &kept) { kept = ld8(at); });
     }
     const std::uint32_t back = ENTER(0x14D650);
     switch (g_again++) {
@@ -586,7 +595,7 @@ std::uint32_t briefing_over(Cpu &c) {
     case 2: return set(c.r[31], back), ENTER(0x12C4C0);
     case 3: return set(c.r[31], back), ENTER(0x147FD0);
     case 4: return set(c.r[4], c.r[17].w[0]), set(c.r[31], back), ENTER(0x147710);
-    case 5: return set(c.r[31], back), ENTER(0x12C460);
+    case 5: each_equipped([](std::uint32_t at, std::uint8_t &kept) { st8(at, kept); }); return set(c.r[31], back), ENTER(0x12C460);
     default: g_again = 0, set(c.r[2], 0); return 0;
     }
 }

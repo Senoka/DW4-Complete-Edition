@@ -20,4 +20,4 @@ of these was changed.
 
 Dynasty Warriors 4, Xtreme Legends and Empires were made by Omega Force and published by Koei.
 
-The launcher's picture and emblem are drawn by `native/launcher/art/paint.py`; nothing in them comes from the games.
+The pictures, the lettering and the font of the launcher are the game's own. They are read from your disc when the launcher opens and are not in this download.
