@@ -2,6 +2,16 @@
 
 What is new in each version, the newest first. The download is on the [releases page](../../releases/latest).
 
+## New in 1.25: earn your characters, as in Dynasty Warriors 4
+
+- (OPTIONAL) **EARN CHARACTERS**, a switch at the bottom of the launcher. In Dynasty Warriors 4 you began with nine characters and had to earn the others; Xtreme Legends has everybody from the start. With this on it is as in Dynasty Warriors 4: you begin with Guan Yu, Zhang Fei, Liu Bei, Xiahou Dun, Cao Cao, Xiahou Yuan, Sun Shang Xiang, Sun Jian and Huang Gai, and with the stories of Wei, Wu and Shu.
+  - The others are earned in Musou Mode by the original's own rules: for finishing its acts and stories, and for what you do in certain battles. The game tells you when somebody new is available.
+  - Legend Mode shows the portraits of those you do not have yet in grey, and a new run of Xtreme Mode offers only those you have.
+  - It works with the save you have. Musou stories you finished before count; what hung on single battles in them does not. Additional officers and officers you made yourself are never locked.
+  - It is off unless you turn it on, and you can change it at any time: off, everybody is there again, and what you have earned is kept. Empires is not affected.
+
+**Not tried enough yet:** two players, Challenge Mode and Versus Mode with it on, and a whole story played by hand. Reports are welcome.
+
 ## New in 1.24: settings in the middle of a battle, and five saves for Xtreme Mode
 
 - **Settings in the pause menu, in both games.** Pause a battle and press Square (X on an Xbox controller). Resolution, view distance, effects, camera, life bars, sound and more change at once, so you can see what each one looks like and what it costs. How many soldiers there are, the squads, weapon loot and the difficulty are laid down while a battle loads; those stay in OPTION.

@@ -391,16 +391,20 @@ $SetFile = Join-Path $Saves 'graphics.ini'
 if (Test-Path -LiteralPath $SetFile) { $m = [regex]::Match([IO.File]::ReadAllText($SetFile), '(?m)^full_screen = (\d)'); if ($m.Success) { $Ui.Full.IsChecked = $m.Groups[1].Value -ne '0'; $Ui.Exclusive.IsChecked = $m.Groups[1].Value -eq '2' } }
 function Get-Setting([string]$name) { if (Test-Path -LiteralPath $SetFile) { $m = [regex]::Match([IO.File]::ReadAllText($SetFile), "(?m)^$name = (\d+)"); if ($m.Success) { return [int]$m.Groups[1].Value } }; return 0 }
 function Set-Setting([string]$name, [int]$value) {
-    if (-not (Test-Path -LiteralPath $SetFile)) { return }
+    if (-not (Test-Path -LiteralPath $SetFile)) {  # before the first start: the game takes its own values for whatever is not in it
+        if ($name -ne 'locked_characters') { return }
+        [void][IO.Directory]::CreateDirectory($Saves); [IO.File]::WriteAllText($SetFile, '')
+    }
     $t = [IO.File]::ReadAllText($SetFile); $line = "$name = $value"
-    $t = if ([regex]::IsMatch($t, "(?m)^$name = \d+")) { [regex]::Replace($t, "(?m)^$name = \d+", $line) } else { $t.TrimEnd() + "`n$line`n" }
+    $t = if ([regex]::IsMatch($t, "(?m)^$name = \d+")) { [regex]::Replace($t, "(?m)^$name = \d+", $line) } else { ($t.TrimEnd() + "`n$line`n").TrimStart() }
     [IO.File]::WriteAllText($SetFile, $t)
 }
+$Ui.Earn.IsChecked = (Get-Setting 'locked_characters') -ne 0
 function Show-Screen {  # exclusive full screen can be chosen once the game has written its settings; before that it is in the game's own GRAPHICS page
     $can = $Ui.Full.IsChecked -and (Test-Path -LiteralPath $SetFile)
     $Ui.Exclusive.Visibility = if ($can) { 'Visible' } else { 'Collapsed' }
     $Ui.Mode.Visibility = if ($can -and $Ui.Exclusive.IsChecked) { 'Visible' } else { 'Collapsed' }
-    Set-Switch 'Full' 'FULL SCREEN'; Set-Switch 'Exclusive' 'EXCLUSIVE'
+    Set-Switch 'Full' 'FULL SCREEN'; Set-Switch 'Exclusive' 'EXCLUSIVE'; Set-Switch 'Earn' 'EARN CHARACTERS'
     $w = Get-Setting 'exclusive_width'; $h = Get-Setting 'exclusive_height'; $hz = Get-Setting 'exclusive_hertz'
     $Ui.Mode.Content = if ($w -and $h) { "$w x $h" + $(if ($hz) { ", $hz Hz" } else { '' }) } else { 'Automatic' }
 }
@@ -435,6 +439,7 @@ $Ui.Grip.Add_MouseLeftButtonDown({ $Window.DragMove() })
 $Ui.Close.Add_Click({ $Window.Close() })
 $Ui.Small.Add_Click({ $Window.WindowState = 'Minimized' })
 $Ui.Play.Add_Click({ Start-Game })
+$earn = { Set-Setting 'locked_characters' $(if ($Ui.Earn.IsChecked) { 1 } else { 0 }); Show-Screen }; $Ui.Earn.Add_Checked($earn); $Ui.Earn.Add_Unchecked($earn)
 $keep = { [void][IO.Directory]::CreateDirectory($Saves); [IO.File]::WriteAllText($OwnFile, 'fullscreen = ' + $(if ($Ui.Full.IsChecked) { 'on' } else { 'off' }) + "`r`n")
     Set-Setting 'full_screen' $(if (-not $Ui.Full.IsChecked) { 0 } elseif ($Ui.Exclusive.IsChecked) { 2 } else { 1 })
     Show-Screen }

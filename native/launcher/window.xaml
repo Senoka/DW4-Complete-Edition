@@ -61,7 +61,8 @@
           <CheckBox x:Name="Exclusive" Style="{StaticResource Switch}" Margin="30,0,0,0" VerticalAlignment="Center" Visibility="Collapsed" ToolTip="Sets your screen for the game while you play. Can be smoother on slow PCs; switching to other windows takes longer"/>
           <Button x:Name="Mode" Style="{StaticResource Word}" Content="Automatic" FontSize="18" Margin="24,0,0,0" VerticalAlignment="Center" Visibility="Collapsed" ToolTip="Which resolution and refresh rate the screen is set to"/>
         </StackPanel>
-        <TextBlock x:Name="HomeNote" Style="{StaticResource Text}" Foreground="{StaticResource Paper}" VerticalAlignment="Bottom" Margin="38,0,38,30"/>
+        <CheckBox x:Name="Earn" Style="{StaticResource Switch}" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,38,8" ToolTip="On: you begin with nine characters and earn the others in Musou Mode, as in Dynasty Warriors 4. Legend Mode and Xtreme Mode offer only those you have. Off: everybody is there. You can change it at any time; what you have earned is kept"/>
+        <TextBlock x:Name="HomeNote" Style="{StaticResource Text}" Foreground="{StaticResource Paper}" VerticalAlignment="Bottom" Margin="38,0,510,30"/>
         <TextBlock Foreground="#8C8C8C" FontSize="13" VerticalAlignment="Bottom" Margin="38,0,0,9" Text="A fan project, not connected with KOEI TECMO. It plays from your own discs."/>
       </Grid>
     </Grid>

@@ -39,6 +39,7 @@ struct Settings {
     int names = 0;         // NAMES AND LIFE: 0 they come and go, 1 always, 2 always over those with a name (officers, captains, messengers), over the others when the player has them on (L2)
     bool ally_bars = false;  // ALLY BARS (dw4ce_bars.cpp): allied soldiers have life bars too
     bool fps_shown = false;  // FPS DISPLAY: pictures a second and the longest of them, at the top
+    bool locked = false;     // LOCKED CHARACTERS (dw4ce_unlock.cpp): earned as in Dynasty Warriors 4. A switch of the launcher
     bool morale_row = false; // MORALE: the stars beside the enemy's name at the top in one row with a line below, as in Dynasty Warriors 2
     int bars = 0;            // HEALTH BARS: 0 the game's, 1 one for a squad with a block for each who is left, 2 for everybody one like those of Dynasty Warriors 2
     bool musou_pause = true;  // MUSOU PAUSE: everything stands still for a moment when a player begins a Musou attack
@@ -101,6 +102,10 @@ std::uint32_t asked(ps2::Cpu &), page(ps2::Cpu &), asked_empires(ps2::Cpu &), pa
 bool drawn(const ps2::Cpu &), help_text(ps2::Cpu &);
 void forget();
 extern const std::uint32_t kEmpiresPage, kEmpiresPicture;  // where it goes round in Empires (dw4ce_empires.cpp: the setup looks for such places there)
+}
+namespace unlock {  // characters are earned as in DW4 (dw4ce_unlock.cpp)
+bool locked(std::uint32_t who);
+std::uint32_t is_there(ps2::Cpu &), is_open(ps2::Cpu &), opens(ps2::Cpu &), opens_force(ps2::Cpu &), legend_opens(ps2::Cpu &), legend_chosen(ps2::Cpu &);
 }
 namespace xtreme {  // the saves of Xtreme Mode (dw4ce_xtreme.cpp)
 std::uint32_t page(ps2::Cpu &), left(ps2::Cpu &);

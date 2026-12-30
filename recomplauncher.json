@@ -449,6 +449,14 @@
       "defaults": {"fps_display": "0"}
     },
     {
+      "id": "locked_characters",
+      "label": "Earn characters",
+      "group": "Game",
+      "help": "On: you begin with nine characters and earn the others in Musou Mode, as in Dynasty Warriors 4. Legend Mode and Xtreme Mode offer only those you have. Off: everybody is there. What you have earned is kept.",
+      "choices": [{"label": "Off", "set": {"locked_characters": "0"}}, {"label": "On", "set": {"locked_characters": "1"}}],
+      "defaults": {"locked_characters": "0"}
+    },
+    {
       "id": "fps_unlock",
       "label": "FPS unlock",
       "group": "Picture",
