@@ -44,7 +44,7 @@ void every_frame() {
     ps2::enhance::Settings s;
     if (!from_environment(s)) {
         const Settings &p = settings();
-        s.shadows = p.shadows, s.ambient = p.shade, s.light = p.light, s.bounce = p.light >= 2, s.relief = p.surfaces, s.glow = p.glow, s.rays = p.sunbeams, s.colour = p.colors, s.edges = p.edges, s.lens = p.lens;
+        s.shadows = p.shadows, s.reach = p.shadow_reach, s.ambient = p.shade, s.light = p.light, s.bounce = p.light >= 2, s.relief = p.surfaces, s.glow = p.glow, s.rays = p.sunbeams, s.colour = p.colors, s.edges = p.edges, s.lens = p.lens;
     }
     ps2::enhance::set(s);
     const bool effects = s.any();  // (not on(): somebody else may only want to know the distances, and the picture stays what it is)

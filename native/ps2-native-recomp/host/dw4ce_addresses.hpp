@@ -108,8 +108,23 @@ constexpr std::uint32_t kDrawingSize = 0x40;  // of a record of what is drawn
 
 inline std::uint32_t character(std::uint32_t number) { return ps2::ld32(here().characters) + number * here().character_size; }
 // Xtreme Legends: which moves and bodies a battle has loaded, and their tables, where mods/limits.txt ([kinds]) has moved them: room for every kind there is
+// The last MB of the memory is ours. Who has which piece of it stands here and nowhere else, so that no two take the same (2026-12-29: the life bars of the squads were first put where the
+// bodies' tables lie, and everybody was gone from the picture)
+namespace own {
+struct Piece {
+    std::uint32_t at, end;
+};
+constexpr Piece kKinds{0xFF00000, 0xFF40000}, kLoot{0xFF40000, 0xFF70000}, kStage{0xFF70000, 0xFF80000}, kForce{0xFF80000, 0xFF90000}, kBars{0xFFA0000, 0x10000000};
+constexpr Piece kAll[] = {kKinds, kLoot, kStage, kForce, kBars};
+constexpr bool apart() {
+    for (std::size_t i = 1; i < std::size(kAll); ++i)
+        if (kAll[i].at < kAll[i - 1].end) return false;
+    return true;
+}
+static_assert(apart());
+}
 namespace kinds {
-constexpr std::uint32_t kPlace = 0xFF00000, kShared2 = kPlace + 0x100, kShared = kPlace + 0x180, kMoves = kPlace + 0x200, kBodies = kPlace + 0x280;
+constexpr std::uint32_t kPlace = own::kKinds.at, kShared2 = kPlace + 0x100, kShared = kPlace + 0x180, kMoves = kPlace + 0x200, kBodies = kPlace + 0x280;
 constexpr std::uint32_t kMoveTable = kPlace + 0x1000, kFar = kPlace + 0x2000, kNear = kPlace + 0x5000, kMostMoves = 127, kMostBodies = 95;
 // Which files each body is made of, 25 numbers, and how his hair and clothes swing. Behind the 71 of the game are the figures of the officer editor (72 to 77), so
 // that all six can be in one battle (dw4ce_looks.cpp)

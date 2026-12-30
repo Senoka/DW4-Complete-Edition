@@ -9,7 +9,11 @@
 // Edition starts from the main menu, has hooks of its own (dw4ce_empires.cpp).
 
 #include "dw4ce.hpp"
+#include "dw4ce_loot.hpp"
+#include "dw4ce_gear.hpp"
+#include "dw4ce_force.hpp"
 #include "dw4ce_addresses.hpp"
+#include "dw4ce_bars.hpp"
 #include "dw4ce_figures.hpp"
 #include "dw4ce_empires.hpp"
 
@@ -165,7 +169,7 @@ void check_sizes() {
 }  // namespace
 
 // The main menu: whatever was remembered of a battle goes. Also when it was left with Select + Start in the middle of it, where no end of a battle is ever seen.
-void battle_is_over() { far_people::forget(), hidden::forget(), far_models::forget(), objects::forget(), squads::forget(), whistle::forget(), fixes::forget(); }
+void battle_is_over() { far_people::forget(), hidden::forget(), far_models::forget(), objects::forget(), squads::forget(), whistle::forget(), fixes::forget(), loot::forget(), stage::forget(), force::forget(); }
 
 namespace {
 
@@ -453,6 +457,11 @@ void clock_frames() {
     const std::uint64_t f = frames_run();
     if (f < from || f > to) return;
     const auto now = std::chrono::steady_clock::now();
+    static std::uint64_t loops = 0;  // pictures the game itself has made: it uses its two buffers in turn (0x70003FF0)
+    static std::uint32_t parity = 2;
+    static std::string line;
+    if (const std::uint32_t now = ld32(0x70003FF0) & 1u; f >= from && f <= to) line += now != parity ? '#' : '.', loops += now != parity, parity = now;
+    if (f == to) std::fprintf(stderr, "[clock] the game made %llu pictures of its own: %s\n", static_cast<unsigned long long>(loops), line.c_str());
     if (f == from) busy = cpu(), before = thread_times(), updates = g_updates;
     else times.push_back(std::chrono::duration<double, std::milli>(now - last).count());
     if (f != from && times.back() > 25.0 && slow.size() < 12) slow.emplace_back(f, times.back());
@@ -543,7 +552,7 @@ void apply_settings() {
         if (const char *e = std::getenv("DW4_SPEED_AT")) std::sscanf(e, "%u:%u:%u", &v[0], &v[1], &v[2]);
         return v;
     }();
-    set_ee_speed(other[2] && frame_count() >= other[0] && frame_count() < other[1] ? static_cast<int>(other[2]) : s.power * 100);
+    set_ee_speed(other[2] && frame_count() >= other[0] && frame_count() < other[1] ? static_cast<int>(other[2]) : ee_percent(s.power));
     const bool more = s.troops > 24, big = s.squad > 0, full = more || big || s.troop_view > 1;
     const bool second = second_sizes();
     set_sound_limiter(full);
@@ -744,6 +753,8 @@ constexpr Hook kHooks[] = {
     HOOK(0x1D7928, far_people::pose_next),
     HOOK(0x1DD8E0, hidden::people_begin),
     HOOK(0x1DDA38, hidden::person_listed),
+    HOOK(0x21EDE8, hidden::sun_asked),
+    HOOK(0x21F588, hidden::sun_laid),
     HOOK(0x1DE9D4, far_models::model_drawn),
     HOOK(0x18C938, objects::decided_xl),
     HOOK(0x18A8F0, objects::how_solid),
@@ -756,6 +767,8 @@ constexpr Hook kHooks[] = {
     HOOK(0x1CF324, pairs_cleared_s2),
     HOOK(0x1E0178, player_input),
     HOOK(0x1D0080, whistle::horse_moves),
+    HOOK(0x19AC78, fixes::sign_seen),
+    HOOK(0x1DED38, fixes::how_solid),
     HOOK(0x1CA078, fixes::styles_joined),
     HOOK(0x1CA1B0, fixes::parry_loaded),
     HOOK(0x1DBDB8, fixes::musou_begun),
@@ -859,8 +872,58 @@ constexpr Hook kHooks[] = {
     HOOK(0x171B80, officers::voice_head),
     HOOK(0x1719A0, officers::voice_sound),
     HOOK(0x1CBC80, officers::moves_wanted),
+    HOOK(0x13E490, force::rows_ready),
+    HOOK(0x140240, force::last_row),
+    HOOK(0x2055C0, force::leader_goes),
+    HOOK(0x23D198, force::overview_name),
+    HOOK(0x623D30, force::guards_page),
+    HOOK(0x16F4B4, force::archers_walk),
+    HOOK(0x15FB90, force::may_enter),
+    HOOK(0x147FA0, force::middle_saved),
+    HOOK(0x14D650, force::briefing_over),
+    HOOK(0x147710, force::set_up),
+    HOOK(0x160938, force::orders),
+    HOOK(0x24ECC0, force::page),
+    HOOK(0x19AB00, force::bar_asked),
+    HOOK(0x19AC40, bars::point),
+    HOOK(0x19AEA0, bars::bar),
+    HOOK(0x19B080, bars::name),
+    HOOK(0x1A2820, force::guard_speaks),
+    HOOK(0x16E270, force::between_thoughts),
+    HOOK(0x16E960, force::full_thought),
+    HOOK(0x2DAB10, force::abilities),
+    HOOK(0x1A2AF0, force::news),
+    HOOK(0x19B050, force::bar_coloured),
+    HOOK(0x13CEC0, loot::kind_asked),
+    HOOK(0x13D5B0, loot::level_wanted),
+    HOOK(0x13D530, loot::name_wanted),
+    HOOK(0x1C97E0, loot::bonuses),
+    HOOK(0x1BFAB0, loot::defeated),
+    HOOK(0x1BF610, loot::learns),
+    HOOK(0x1C70C0, gear::created),
+    HOOK(0x1C8110, gear::worked_out),
+    HOOK(0x1BC160, gear::struck),
+    HOOK(0x1614E4, gear::far_blow),
+    HOOK(0x161508, gear::far_beaten),
+    HOOK(0x161630, gear::far_leader),
+    HOOK(0x1B85C0, loot::taken),
+    HOOK(0x24ACC0, loot::page_opens),
+    HOOK(0x24AD08, loot::page_input),
+    HOOK(0x24AD70, loot::page_leaves),
+    HOOK(0x21D420, loot::page_drawn),
+    HOOK(0x23B6E0, loot::panel_drawn),
+    HOOK(0x21E6C0, loot::packet_sent),
+    HOOK(0x23E340, loot::values_wanted),
+    HOOK(0x631A30, loot::experience_page),
+    HOOK(0x632CA0, loot::found_drawn),
+    HOOK(0x6275A0, stage::box_input),
+    HOOK(0x14BE30, stage::number_asked),
+    HOOK(0x628AD0, stage::flames_drawn),
     HOOK(0x13DED0, unique::weapon_asked),
     HOOK(0x1C89F0, unique::weapon_held),
+    HOOK(0x1D7840, unique::weapon_hangs),
+    HOOK(0x1D7988, unique::figure_hangs),
+    HOOK(0x1D7AA8, unique::common_hangs),
     HOOK(0x1C9318, unique::plain_weapons),
     HOOK(0x1C8B00, officers::rank_of),
     HOOK(0x130140, officers::file_wanted),
@@ -962,7 +1025,7 @@ constexpr Hook kHooks[] = {
 };
 
 constexpr std::uint32_t kFirst = 0x100000, kLast = 0x700000;
-std::uint8_t g_index[(kLast - kFirst) / 4];
+std::uint16_t g_index[(kLast - kFirst) / 4];
 const Hook *g_hooks = kHooks;  // the ones of the program that runs
 
 // DW4_SPY=<address>: between which of our hooks a word of the game's memory changes, for the log
@@ -998,7 +1061,7 @@ void use_hooks(Game game) {
     std::size_t count = 0;
     if (game == Game::Xl) g_hooks = kHooks, count = std::size(kHooks);
     if (game == Game::Empires) g_hooks = empires::hooks(count);
-    for (std::size_t i = 0; i < count; ++i) g_index[(g_hooks[i].pc - kFirst) / 4] = static_cast<std::uint8_t>(i + 1);
+    for (std::size_t i = 0; i < count; ++i) g_index[(g_hooks[i].pc - kFirst) / 4] = static_cast<std::uint16_t>(i + 1);
 }
 
 void on_program(const std::string &name) {
@@ -1059,7 +1122,7 @@ const Settings &settings() {
 void settings_from_environment() {
     const auto number = [](const char *name, int &value) { if (const char *v = std::getenv(name)) value = std::atoi(v); };
     Settings &s = chosen();
-    number("DW4_HEIGHT", s.height), number("DW4_LEVEL_VIEW", s.level_view), number("DW4_TROOP_VIEW", s.troop_view), number("DW4_DETAIL", s.detail), number("DW4_SCENERY", s.objects), number("DW4_TROOPS", s.troops), number("DW4_SQUAD", s.squad), number("DW4_POWER", s.power), number("DW4_SOUNDS", s.sounds), number("DW4_FOV", s.fov);
+    number("DW4_HEIGHT", s.height), number("DW4_LEVEL_VIEW", s.level_view), number("DW4_TROOP_VIEW", s.troop_view), number("DW4_DETAIL", s.detail), number("DW4_SCENERY", s.objects), number("DW4_TROOPS", s.troops), number("DW4_SQUAD", s.squad), number("DW4_POWER", s.power), number("DW4_SOUNDS", s.sounds), number("DW4_SOUND_DISTANCE", s.reach), number("DW4_FOV", s.fov);
     if (on("DW4_CROWDED")) s.crowded = true;
     if (on("DW4_ORIGINAL")) s.original = true, hold_widescreen(true);  // to compare with: nothing of ours, whatever the settings say. A row of the menus up to 1.13
 }
@@ -1314,7 +1377,7 @@ void every_frame() {
     if (g_modded) menu::every_frame();
     if (g_running != Game::Other) layout::every_frame();
     if (g_running == Game::Empires) empires::every_frame();
-    if (g_running != Game::Other) crowd::every_frame(), fixes::every_frame();
+    if (g_running != Game::Other) crowd::every_frame(), fixes::every_frame(), loot::every_frame();
     if (g_pilot.on) pilot_menus();
     count_people();
     if (g_running != Game::Other) playlog::every_frame();

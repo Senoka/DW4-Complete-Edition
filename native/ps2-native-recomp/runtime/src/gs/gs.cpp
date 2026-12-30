@@ -973,7 +973,10 @@ void film_over() {
 
 std::uint32_t g_corners = 0;
 
+static bool g_no_shapes = false;  // kNoShapesRegister (ps2/depth_view.hpp)
+
 static void draw_shape(State &s, int needed) {
+    if (g_no_shapes) return;
     if (!trace::any() || trace::draw(s, needed)) {
         if (cpu_raster()) raster::draw(s, s.queue, needed);
 #ifdef PS2_GPU
@@ -991,7 +994,7 @@ static void draw_shape(State &s, int needed) {
     if (draw) {
         if (ui::g_placing) [[unlikely]] {
             ui::draw(s, needed, draw_shape);
-        } else if (!trace::any() || trace::draw(s, needed)) {
+        } else if (!g_no_shapes && (!trace::any() || trace::draw(s, needed))) {
             if (cpu_raster()) raster::draw(s, s.queue, needed);
 #ifdef PS2_GPU
             if (gpu_on()) gpu::draw(s, s.queue, needed);
@@ -1160,6 +1163,10 @@ void write(std::uint32_t reg, std::uint64_t value) {
 #ifdef PS2_GPU
     case 0x63:  // ours: kDepthViewRegister (ps2/depth_view.hpp)
         if (gpu_on() && !between_now()) gpu::depth_view(s, value);  // (who is hidden is asked once for a picture of the game)
+        break;
+    case 0x65:  // ours: kNoShapesRegister (ps2/depth_view.hpp)
+        g_no_shapes = value != 0;
+        if (gpu_on() && g_no_shapes) gpu::enhance_left_out();
         break;
     case 0x64:  // ours: kViewRegister (ps2/enhance.hpp)
         if (gpu_on()) gpu::enhance_view(s, value);

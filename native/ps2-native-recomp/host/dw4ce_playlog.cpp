@@ -102,6 +102,18 @@ void work() {
             std::sort(used.rbegin(), used.rend());
             job.line += "; busiest threads";
             for (std::size_t i = 0; i < used.size() && i < 4; ++i) job.line += (i ? ", " : " ") + std::to_string(std::min(100, static_cast<int>(used[i] * 100 / job.wall_ms + 0.5))) + " %";
+            const ps2::CoreTale tale = ps2::core_tale();
+            if (tale.small[0] >= 0) job.line += "; on small cores: game " + std::to_string(tale.small[0]) + " %, vectors " + std::to_string(std::max(tale.small[1], 0)) + " %, drawing " + std::to_string(std::max(tale.small[2], 0)) + " %";
+            if (tale.others >= 0) {
+                char rest[64];
+                std::snprintf(rest, sizeof rest, "; everything else on this computer: %.1f processors busy", tale.others);
+                job.line += rest;
+            }
+            if (tale.ghz > 0) {
+                char speed[48];
+                std::snprintf(speed, sizeof speed, "; core speed %.1f GHz, least %.1f", tale.ghz, tale.ghz_least);
+                job.line += speed;
+            }
         }
         std::fprintf(w.file, "%s\n", job.line.c_str());
         std::fflush(w.file);

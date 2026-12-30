@@ -343,6 +343,9 @@ $Window.Icon = [Windows.Media.Imaging.BitmapFrame]::Create((New-Object Uri (Join
 $fit = [Math]::Min(1.0, [Math]::Min([Windows.SystemParameters]::WorkArea.Width / 1130, [Windows.SystemParameters]::WorkArea.Height / 670))
 if ($fit -lt 1 -and -not $Pictures) { $Window.Width *= $fit; $Window.Height *= $fit; $Window.Content.LayoutTransform = New-Object Windows.Media.ScaleTransform $fit, $fit }
 if (Test-Path -LiteralPath $OwnFile) { $Ui.Full.IsChecked = [IO.File]::ReadAllText($OwnFile) -match 'fullscreen = on' }
+# the game has the same switch in its GRAPHICS page and writes it down when it is left: that one is newer
+$SetFile = Join-Path $Saves 'graphics.ini'
+if (Test-Path -LiteralPath $SetFile) { $m = [regex]::Match([IO.File]::ReadAllText($SetFile), '(?m)^full_screen = (\d)'); if ($m.Success) { $Ui.Full.IsChecked = $m.Groups[1].Value -eq '1' } }
 Read-Discs
 
 if ($Pictures) {  # every page as it would look, drawn without a window on the screen
@@ -371,7 +374,11 @@ $Ui.Grip.Add_MouseLeftButtonDown({ $Window.DragMove() })
 $Ui.Close.Add_Click({ $Window.Close() })
 $Ui.Small.Add_Click({ $Window.WindowState = 'Minimized' })
 $Ui.Play.Add_Click({ Start-Game })
-$keep = { [void][IO.Directory]::CreateDirectory($Saves); [IO.File]::WriteAllText($OwnFile, 'fullscreen = ' + $(if ($Ui.Full.IsChecked) { 'on' } else { 'off' }) + "`r`n") }
+$keep = { [void][IO.Directory]::CreateDirectory($Saves); [IO.File]::WriteAllText($OwnFile, 'fullscreen = ' + $(if ($Ui.Full.IsChecked) { 'on' } else { 'off' }) + "`r`n")
+    if (Test-Path -LiteralPath $SetFile) {
+        $t = [IO.File]::ReadAllText($SetFile); $to = 'full_screen = ' + $(if ($Ui.Full.IsChecked) { '1' } else { '0' })
+        [IO.File]::WriteAllText($SetFile, [regex]::Replace($t, '(?m)^full_screen = \d', $to))
+    } }
 $Ui.Full.Add_Checked($keep); $Ui.Full.Add_Unchecked($keep)
 $Ui.ToDiscs.Add_Click({ $Ui.SetupNote.Text = ''; Read-Discs; Show-Page 'Setup' })
 $Ui.ToSaves.Add_Click({ [void][IO.Directory]::CreateDirectory($Saves); Start-Process explorer.exe ('"{0}"' -f $Saves) })

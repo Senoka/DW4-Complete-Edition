@@ -4,6 +4,7 @@
 // both files. native/port.sh takes the HOOK and ENTER lines of this file for port.sh emp, as it takes those of the other files for Xtreme Legends.
 
 #include "dw4ce_empires.hpp"
+#include "dw4ce_bars.hpp"
 #include "dw4ce_guest.hpp"
 
 #include "ps2/generated.hpp"
@@ -132,6 +133,11 @@ constexpr Hook kHooks[] = {
     HOOK(0x156580, far_asked),
     HOOK(0x1565A0, fog_begins),
     HOOK(0x12CCDC, fog_ends),
+    HOOK(0x195BEC, fixes::sign_seen),
+    HOOK(0x195AF8, bars::asked_empires),
+    HOOK(0x195BB4, bars::point_empires),
+    HOOK(0x195E90, bars::bar_empires),
+    HOOK(0x196060, bars::name_empires),
     HOOK(0x188B98, level_matrices),
     HOOK(0x188350, land::row_empires),
     HOOK(0x187FA0, land::box_drawn_empires),
@@ -205,6 +211,8 @@ constexpr Hook kHooks[] = {
     HOOK(0x1D5AA4, far_people::pose_next),
     HOOK(0x1DBB90, hidden::people_begin),
     HOOK(0x1DBCB8, hidden::person_listed),
+    HOOK(0x21B2B0, hidden::sun_asked),
+    HOOK(0x21BA6C, hidden::sun_laid),
     HOOK(0x1DCB58, far_models::model_drawn),
     HOOK(0x187628, objects::decided_empires),
     HOOK(0x185668, objects::how_solid),
@@ -226,7 +234,7 @@ const Hook *hooks(std::size_t &count) {
 void starts() { limits_forget(), sheet_forget(); }
 
 void every_frame() {
-    if (complete_edition()) set_ee_speed(settings().power * 100);
+    if (complete_edition()) set_ee_speed(ee_percent(settings().power));
     limits_every_frame();
     sheet_every_frame();
 }

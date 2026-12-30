@@ -310,10 +310,10 @@ void fill(Uniform &u, const Job &j, std::uint32_t serial) {
 
     // The three shadow maps, around the camera. They only ever move by whole dots, and their depths by whole steps. With VIEW DISTANCE raised one sees further than they reach, and houses and trees
     // had shadows only once one came near: then a fourth holds the land up to where the view ends. Nobody is drawn into it, a person is a dot or two there.
-    static constexpr double kReach[4][3] = {{8, 24, 60}, {8, 24, 60}, {8, 26, 80}, {9, 32, 110}};
+    static constexpr double kReach[4][3] = {{8, 24, 60}, {8, 24, 60}, {8, 26, 80}, {9, 32, 110}}, kFarther[3][3] = {{8, 18, 35}, {8, 26, 80}, {9, 40, 160}};
     static const bool three = os::env("PS2_FAR_MAP") != "1";  // the fourth map is off: it works, but in seven views at the largest settings nothing changed by more than a hair (2026-12-28), what lies that far is in the haze
     static const double shorter = os::env("PS2_SHADOW_REACH").empty() ? 1 : std::atof(os::env("PS2_SHADOW_REACH").c_str());  // tests: the three end sooner, so the fourth can be seen close by
-    const double *const table = kReach[std::clamp(s.shadows, 0, 3)], ends[3] = {table[0] * shorter, table[1] * shorter, table[2] * shorter}, sees = std::min(std::ceil(j.view.sees / person * 1.05 / 40) * 40, 400.0);  // in steps: with every change the maps begin anew
+    const double *const table = s.reach ? kFarther[std::clamp(s.reach, 1, 3) - 1] : kReach[std::clamp(s.shadows, 0, 3)], ends[3] = {table[0] * shorter, table[1] * shorter, table[2] * shorter}, sees = std::min(std::ceil(j.view.sees / person * 1.05 / 40) * 40, 400.0);  // in steps: with every change the maps begin anew
     const bool far_map = s.shadows && !three && sees > ends[2];
     const double reach[kMaps] = {ends[0], ends[1], ends[2], far_map ? sees : ends[2]};
     const std::uint32_t size = map_size(s.shadows);

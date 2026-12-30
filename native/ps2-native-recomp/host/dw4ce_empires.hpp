@@ -18,6 +18,7 @@ void limits_every_frame();
 void sheet_every_frame();  // the picture sheet of the weapons, which our menu lies on (dw4ce_empires_menu.cpp)
 void sheet_forget();       // a state was loaded: it may have a spoiled one
 void limits_forget();  // after a state was loaded, or when the program was just started
+std::uint32_t bars_shown(std::uint32_t player);  // where the word is that says whether names and life bars are shown
 std::uint32_t tables_made(ps2::Cpu &), memory_wanted(ps2::Cpu &), memory_freed(ps2::Cpu &), member_made(ps2::Cpu &), pair_read(ps2::Cpu &), pair_noted(ps2::Cpu &),
     pairs_cleared_s3(ps2::Cpu &), pairs_cleared_s4(ps2::Cpu &);
 std::uint32_t far_asked(ps2::Cpu &), fog_begins(ps2::Cpu &), fog_ends(ps2::Cpu &), level_matrices(ps2::Cpu &), camera_about(ps2::Cpu &), camera_matrices(ps2::Cpu &), cells_begin(ps2::Cpu &),

@@ -17,6 +17,7 @@
 // Everything the page knows is in the game's memory, so it is part of a saved state.
 
 #include "dw4ce.hpp"
+#include "dw4ce_loot.hpp"
 #include "dw4ce_draw.hpp"
 #include "dw4ce_figures.hpp"
 #include "dw4ce_guest.hpp"
@@ -387,7 +388,7 @@ std::uint32_t figure_parts_gone(Cpu &) { return officer_loads() && !ld32(kDresse
 // lines.
 // a3: the text, a0 has been its number and v1 is four times that. 3 to 6 are those of the select screen, 7 that of the page
 std::uint32_t help_line(Cpu &c) {  // 0x1B068C
-    if (editor::help_text(c) || !here_now()) return 0;
+    if (loot::help_text(c) || editor::help_text(c) || !here_now()) return 0;
     const std::uint32_t n = c.r[3].w[0] / 4;
     const std::string force = n == 3 || n == 5 ? "\x1bMG\x1bMFSelect  " : "\x1bMFSelect  ", back = n == 3 || n == 4 ? "  \x1bMBBack" : "";
     std::string text;

@@ -1,4 +1,5 @@
 #include "window.hpp"
+#include "full_screen.hpp"
 #include "dw4ce.hpp"
 #include "big_stack_thread.hpp"
 #include "stick_map.hpp"
@@ -860,6 +861,7 @@ void rewrite_keys_file(const std::function<std::string(const std::string &)> &ch
 void toggle_fullscreen() {
     const bool full = SDL_GetWindowFlags(g_window) & SDL_WINDOW_FULLSCREEN;
     SDL_SetWindowFullscreen(g_window, full ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP);
+    full_screen::now = (SDL_GetWindowFlags(g_window) & SDL_WINDOW_FULLSCREEN) != 0;
 }
 
 void window_pixels(int &w, int &h) {
@@ -1312,6 +1314,7 @@ struct EventTimer {
 
 void poll() {
     window_stage("window thread: starting a pass of poll()");
+    if (const int asked = full_screen::wanted.exchange(-1); asked >= 0 && asked != full_screen::now) toggle_fullscreen();  // the game's own menu
     if (!g_script.empty()) play_pad_script();
     ps2::quick_watchdog();
     take_key_card_answer();
@@ -2037,6 +2040,45 @@ void while_window_answers(const std::function<void()> &work) {
     helper.join();
 }
 
+#ifdef _WIN32
+// While somebody drags the window or changes its size, Windows keeps this thread in a loop of its own until the button is let go. Nothing was shown meanwhile,
+// and the game, which waits for its pictures to be taken, stood still with its sound (a player, 2026-12-29). So the pictures are shown out of that loop too.
+namespace {
+WNDPROC g_window_proc = nullptr;
+bool g_showing_in_drag = false;
+constexpr UINT_PTR kDragTimer = 0xD4CE;
+void show_while_dragged() {
+    if (g_showing_in_drag) return;
+    g_showing_in_drag = true;
+    if (g_gpu_present) {
+        static int was_w = 0, was_h = 0;
+        int w = 0, h = 0;
+        SDL_GetWindowSizeInPixels(g_window, &w, &h);
+        if (w > 0 && h > 0 && (w != was_w || h != was_h)) ps2::resize_window(static_cast<std::uint32_t>(w), static_cast<std::uint32_t>(h)), was_w = w, was_h = h;
+    }
+    const std::function<void(const std::uint32_t *, std::uint32_t, std::uint32_t)> copy = show_pixels, none;
+    const auto begun = std::chrono::steady_clock::now();
+    do {  // until the mouse has something to say, or for a moment: the timer comes again
+        if (ps2::render_pending(g_gpu_present, g_gpu_present ? none : copy, show_speed, 8.0) == ps2::Rendered::idle) ps2::wait_render_work(2);
+    } while (!HIWORD(GetQueueStatus(QS_ALLINPUT)) && std::chrono::steady_clock::now() - begun < std::chrono::milliseconds(100));
+    g_showing_in_drag = false;
+}
+LRESULT CALLBACK while_dragged(HWND h, UINT m, WPARAM w, LPARAM l) {
+    static unsigned shown = 0;
+    if (m == WM_ENTERSIZEMOVE || m == WM_ENTERMENULOOP) shown = 0, SetTimer(h, kDragTimer, USER_TIMER_MINIMUM, nullptr);
+    else if (m == WM_EXITSIZEMOVE || m == WM_EXITMENULOOP) {
+        KillTimer(h, kDragTimer);
+        static unsigned told = 0;
+        if (told++ < 5) std::fprintf(stderr, "[window] dragged: went on showing pictures, %u rounds\n", shown);
+    } else if (m == WM_TIMER && w == kDragTimer) {
+        ++shown, show_while_dragged();
+        return 0;
+    } else if (m == WM_NCLBUTTONDOWN && w == HTCAPTION) PostMessageW(h, WM_MOUSEMOVE, 0, 0);  // else Windows waits half a second to see whether it is a click
+    return CallWindowProcW(g_window_proc, h, m, w, l);
+}
+}  // namespace
+#endif
+
 bool open_window(bool fullscreen) {
     const std::string script = ps2::os::env("PS2_PAD_SCRIPT"), pad_log = ps2::os::env("PS2_PAD_LOG"), no_beep = ps2::os::env("PS2_NO_BEEP");
     g_beep_on = no_beep.empty() || no_beep == "0";
@@ -2092,6 +2134,7 @@ bool open_window(bool fullscreen) {
     if (!g_sharp_locked && g_keys.sharp_2d >= 0) ps2::os::set_env("PS2_SHARP_2D", std::to_string(g_keys.sharp_2d));
     g_sharp_now = ps2::os::env("PS2_SHARP_2D").empty() ? 1 : std::clamp(std::atoi(ps2::os::env("PS2_SHARP_2D").c_str()), 0, 2);
     g_sharp_next = g_sharp_locked ? g_sharp_now : (g_keys.sharp_2d >= 0 ? g_keys.sharp_2d : g_sharp_now);
+    fullscreen |= full_screen::wanted.exchange(-1) == 1 && !std::getenv("PS2_WINDOW_BACK");  // the settings say so (never a test behind the other windows)
     Uint32 flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI | (fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0u);
 #ifdef __APPLE__
     if (!std::getenv("PS2_SDL_RENDERER")) flags |= SDL_WINDOW_METAL;
@@ -2114,6 +2157,7 @@ bool open_window(bool fullscreen) {
         std::fprintf(stderr, "SDL: %s\n", SDL_GetError());
         return false;
     }
+    full_screen::now = fullscreen;
     SDL_ShowWindow(g_window);
     if (!back) SDL_RaiseWindow(g_window);
 #ifdef _WIN32
@@ -2123,6 +2167,7 @@ bool open_window(bool fullscreen) {
         if (back) SetWindowPos(static_cast<HWND>(wm_info.info.win.window), HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         else ShowWindow(static_cast<HWND>(wm_info.info.win.window), SW_SHOWNORMAL);
         if (!back) SetForegroundWindow(static_cast<HWND>(wm_info.info.win.window));
+        g_window_proc = reinterpret_cast<WNDPROC>(SetWindowLongPtrW(static_cast<HWND>(wm_info.info.win.window), GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(&while_dragged)));
     }
 #endif
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "linear");

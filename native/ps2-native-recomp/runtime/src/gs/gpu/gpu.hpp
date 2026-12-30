@@ -40,6 +40,7 @@ void flush();
 void texflush();
 void depth_view(const State &s, std::uint64_t id);  // ps2/depth_view.hpp
 void enhance_view(const State &s, std::uint64_t id);  // ps2/enhance.hpp
+void enhance_left_out();  // shapes over the finished scene were left out (kNoShapesRegister): the effects come here all the same
 void wait_idle();
 void download(std::uint8_t *memory, std::uint32_t offset = 0, std::uint32_t bytes = kMemorySize);
 bool download_async(std::uint8_t *memory, std::uint32_t offset, std::uint32_t bytes, std::uint32_t serial);

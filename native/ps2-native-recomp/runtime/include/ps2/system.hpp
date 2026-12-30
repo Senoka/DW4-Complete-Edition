@@ -21,6 +21,11 @@ extern Cpu g_cpu;
 
 // For a thread the host starts to help the emulation thread: on Windows it is not throttled and stays on the fast cores (system.cpp).
 void tune_helper_thread();
+// For the play log: how much of the time since the last call the three main threads (the game, the vector units, the drawing) were on small cores, in percent (-1: this
+// processor has none, or nothing was seen), and how fast the core under the game's thread went, in GHz as measured (0: not measured)
+// others: how many processors everything else on this computer kept busy meanwhile, virtual machines too, which no list of programs shows (-1: not known)
+struct CoreTale { int small[3]; double ghz, ghz_least, others; };
+CoreTale core_tale();
 
 struct Press {
     std::uint64_t frame;

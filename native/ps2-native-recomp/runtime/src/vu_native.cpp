@@ -11,6 +11,7 @@
 
 #include "ps2/vu_ops.hpp"
 
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -328,10 +329,143 @@ void run_one(Vu0Regs &r, std::uint8_t *mem) {
     vu::kick(1, kick_at);
 }
 
+// ---------------------------------------------------------------- the first vector unit: the joints of people
+// 26DD2DFE787C76EA: three angles (register 1) and a place (2) become the matrix of a joint (16 to 19). The console works out sine and cosine of one angle after the
+// other by the same sums; here the three go side by side. Angles beyond a whole turn and those next to nothing (their powers fall below the smallest number, which
+// is noted in the status) are left to the generated one, as is a status in which the first zero or negative result would still have to be noted.
+// Its working registers are nobody's: PS2_VU_NATIVE=3 fills them with rubbish.
+std::atomic<std::uint64_t> g_joints{0}, g_joints_left{0}, g_joints_wrong{0};
+ProgramFn g_joint_before = nullptr;
+
+inline I limits_passed(F v, F limit) { return _mm_cmpgt_epi32(ints(size(v)), ints(limit)); }
+// not zero, but so small (below 0.0001) that its eighth power is lost
+inline I too_small(F v) { return _mm_and_si128(_mm_cmpgt_epi32(_mm_set1_epi32(0x38D1B717), ints(size(v))), _mm_cmpgt_epi32(ints(size(v)), _mm_setzero_si128())); }
+// The first unit's sums as the console makes them (v4::add_flushed): of the smaller number only the bits down to one below the last place of the larger one count
+inline F sum(F a, F b) {
+    const I ia = ints(a), ib = ints(b), other = _mm_cmpgt_epi32(ints(size(b)), ints(size(a)));
+    const I x = _mm_and_si128(_mm_xor_si128(ia, ib), other), big = _mm_xor_si128(ia, x), small = _mm_xor_si128(ib, x);
+    const I apart = _mm_and_si128(_mm_sub_epi32(_mm_srli_epi32(big, 23), _mm_srli_epi32(small, 23)), _mm_set1_epi32(0xFF));
+#if defined(__AVX2__)
+    const I cut = (I)__builtin_ia32_psllv4si((__v4si)_mm_set1_epi32(-1), (__v4si)apart);
+#else
+    const I power = _mm_slli_epi32(_mm_add_epi32(_mm_min_epi32(apart, _mm_set1_epi32(25)), _mm_set1_epi32(127)), 23);
+    const I cut = _mm_sub_epi32(_mm_setzero_si128(), _mm_cvttps_epi32(bits(power)));
+#endif
+    const I kept = _mm_and_si128(small, _mm_and_si128(_mm_srai_epi32(cut, 1), _mm_cmpgt_epi32(_mm_set1_epi32(25), apart)));
+    return add(bits(big), bits(kept));
+}
+inline F less(F a, F b) { return sum(a, _mm_xor_ps(b, bits(_mm_set1_epi32(static_cast<int>(0x80000000u))))); }
+
+bool joint(Vu0Regs &r, std::uint8_t *mem) {
+    if ((r.status & 0xC0u) != 0xC0u) [[unlikely]] return false;
+    const F first = reg(r, 1), turn = all<3>(reg(r, 21)), half_turn = all<3>(reg(r, 22)), quarter = all<3>(reg(r, 24));
+    const auto any = [](I m) { return _mm_movemask_ps(bits(m)) & 7; };
+    if (any(_mm_or_si128(limits_passed(first, turn), too_small(first)))) [[unlikely]] return false;
+    // into half a turn, then into a quarter (the cosine changes its sign then). The mask of blendv is the sign
+    const auto pick = [](F no, F yes, F m) { return _mm_blendv_ps(no, yes, m); };
+    const F far1 = bits(limits_passed(first, half_turn)), whole_turn = all<0>(reg(r, 21));
+    const F a1 = pick(first, pick(less(first, whole_turn), sum(whole_turn, first), first), far1);
+    const F far2 = bits(limits_passed(a1, quarter));
+    const F a = pick(a1, pick(less(all<0>(reg(r, 22)), a1), less(all<0>(reg(r, 23)), a1), a1), far2);
+    if (any(too_small(a))) [[unlikely]] return false;
+
+    const F s = reg(r, 28), k = reg(r, 29), n = reg(r, 30), one = reg(r, 31), kn = mul(k, n);
+    const F a2 = mul(a, a), a3 = mul(a2, a), a4 = mul(a2, a2), a5 = mul(a4, a), a7 = mul(a4, a3), a6 = mul(a4, a2), a8 = mul(a4, a4);
+    const F sine = sum(sum(sum(mul(a, all<0>(s)), mul(a3, all<1>(s))), mul(a5, all<2>(s))), mul(a7, all<3>(s)));
+    const auto part = [&](F plain, F turned) { return pick(plain, turned, far2); };
+    const F cosine = sum(sum(sum(sum(mul(all<0>(one), part(all<0>(one), all<0>(n))), mul(a2, part(all<0>(k), all<0>(kn)))), mul(a4, part(all<1>(k), all<1>(kn)))),
+                             mul(a6, part(all<2>(k), all<2>(kn)))),
+                         mul(a8, part(all<3>(k), all<3>(kn))));
+
+    // what the console notes about the last four comparisons
+    alignas(16) std::uint32_t once[4];
+    _mm_store_si128(reinterpret_cast<I *>(once), ints(a1));
+    const std::uint32_t y = r.vf[1].w[1], z = r.vf[1].w[2];
+    const auto note = [&](std::uint32_t x, unsigned limit) {
+        Reg128 v{};
+        v.w[0] = x, v.w[1] = y, v.w[2] = z;
+        r.clip = vclip_value(r, v, r.vf[limit].w[3]);
+    };
+    note(once[1], 24), note(z, 21), note(z, 22), note(once[2], 24);
+
+    // the three turns, one after another
+    const F zero = _mm_setzero_ps(), minus = all<3>(n), sy = all<1>(sine), cy = all<1>(cosine), sz = all<2>(sine), cz = all<2>(cosine);
+    const F in_x = bits(_mm_setr_epi32(-1, 0, 0, 0)), in_y = bits(_mm_setr_epi32(0, -1, 0, 0));
+    const F cz1 = all<1>(mul(one, cz)), up = _mm_setr_ps(0, 0, 1, 0), full = _mm_set1_ps(1);
+    const F row0 = _mm_or_ps(_mm_and_ps(mul(one, cz1), in_x), _mm_and_ps(mul(one, sz), in_y));
+    const F row1 = _mm_or_ps(_mm_and_ps(mul(sz, minus), in_x), _mm_and_ps(cz1, in_y));
+    // in these every lane has one number and zeros, so that a plain sum does
+    const auto by = [&](F x, F y_, F z_) { return add(add(mul(row0, x), mul(row1, y_)), mul(up, z_)); };
+    const F cy1 = all<0>(mul(one, cy)), sy1 = all<2>(mul(one, sy));
+    const F r9 = by(cy1, zero, mul(sy1, minus)), r10 = by(zero, full, zero), r11 = by(all<0>(mul(one, sy1)), zero, all<2>(mul(one, cy1)));
+    const auto then = [&](F x, F y_, F z_) { return sum(add(mul(r9, x), mul(r10, y_)), mul(r11, z_)); };  // x or y_ is zero in each
+    const F cx1 = all<2>(mul(one, all<0>(cosine))), sx1 = all<1>(mul(one, all<0>(sine)));
+    const v4u last = (v4u)then(zero, mul(sx1, minus), cx1);
+    std::memcpy(mem, &r.vf[2], 16);
+    vstore(r.vf[16], (v4u)then(full, zero, zero));
+    vstore(r.vf[17], (v4u)then(zero, all<1>(mul(one, cx1)), all<2>(mul(one, sx1))));
+    vstore(r.vf[18], last);
+    r.vf[19].w[0] = r.vf[2].w[0], r.vf[19].w[1] = r.vf[2].w[1], r.vf[19].w[2] = r.vf[2].w[2], r.vf[19].w[3] = r.vf[0].w[3];
+    vstore(r.vf[9], (v4u)r9), vstore(r.vf[10], (v4u)r10), vstore(r.vf[11], (v4u)r11), vstore(r.vf[13], (v4u)row0), vstore(r.vf[14], (v4u)row1), vstore(r.vf[15], (v4u)up);
+    flags(r, last, 15u);
+    r.vi[1] = 0, r.vi[6] = 2, r.vi[14] = 367, r.vi[15] = 323;
+    r.tpc = 2968u;
+    return true;
+}
+constexpr std::uint32_t kJointRubbish = set_of({1, 2, 3, 4, 5, 6, 7, 8, 12});
+
+void run_joint(Vu0Regs &r, std::uint8_t *mem) {
+    static thread_local std::uint32_t taken = 0;
+    if (how() == 2) [[unlikely]] {
+        Vu0Regs regs = r;
+        alignas(16) std::uint8_t mine[16];
+        bool done;
+        {
+            VuDaz daz;
+            done = joint(regs, mine);
+        }
+        g_joint_before(r, mem);
+        if (!done) { ++g_joints_left; return; }
+        ++g_joints;
+        bool same = !std::memcmp(mine, mem, 16) && regs.clip == r.clip && regs.mac == r.mac && regs.status == r.status && regs.tpc == r.tpc && regs.vi[6] == r.vi[6] &&
+                    regs.vi[14] == r.vi[14] && regs.vi[15] == r.vi[15];
+        const bool told = g_joints_wrong < 5;
+        for (int v = 1; v < 32; ++v)
+            if (!(kJointRubbish >> v & 1u) && std::memcmp(&regs.vf[v], &r.vf[v], 16)) {
+                if (told)
+                    std::fprintf(stderr, "[vu-native] joints: register %d %08X %08X %08X %08X, should be %08X %08X %08X %08X\n", v, regs.vf[v].w[0], regs.vf[v].w[1], regs.vf[v].w[2],
+                                 regs.vf[v].w[3], r.vf[v].w[0], r.vf[v].w[1], r.vf[v].w[2], r.vf[v].w[3]);
+                same = false;
+            }
+        if (!same && g_joints_wrong++ < 5)
+            std::fprintf(stderr, "[vu-native] joints: clip %X/%X mac %X/%X status %X/%X tpc %X/%X integers %u %u %u/%u %u %u\n", regs.clip, r.clip, regs.mac, r.mac, regs.status, r.status,
+                         regs.tpc, r.tpc, regs.vi[6], regs.vi[14], regs.vi[15], r.vi[6], r.vi[14], r.vi[15]);
+        return;
+    }
+    bool done;
+    {
+        VuDaz daz;
+        done = joint(r, mem);
+    }
+    if (!done) {
+        g_joints_left.fetch_add(1, std::memory_order_relaxed);
+        g_joint_before(r, mem);
+        return;
+    }
+    if (!(++taken & 1023u)) g_joints.fetch_add(1024, std::memory_order_relaxed);  // counted in thousands: several threads are in here at once
+    if (how() == 3) [[unlikely]] {
+        for (int v = 1; v < 16; ++v)
+            for (int i = 0; i < 4; ++i) r.vf[v].w[i] = 0x4B123456u + static_cast<std::uint32_t>(v * 64 + i);
+        for (int i = 0; i < 4; ++i) r.acc.w[i] = 0x4B654321u;
+        r.mac = 0x5A5A, r.clip = 0xA5A5A5, r.vi[1] = r.vi[6] = r.vi[14] = r.vi[15] = 0x1234;
+    }
+}
+
 }  // namespace
 
 ProgramFn take(std::uint64_t key, ProgramFn before) {
     if (!how()) return before;
+    if (key == 0x26DD2DFE787C76EAull) return g_joint_before = before, run_joint;
     static constexpr ProgramFn kRun[] = {run_one<0>, run_one<1>, run_one<2>};
     for (std::size_t i = 0; i < std::size(kRun); ++i)
         if (g_ones[i].key == key) {
@@ -342,6 +476,9 @@ ProgramFn take(std::uint64_t key, ProgramFn before) {
 }
 
 void stats() {
+    if (g_joints || g_joints_left)
+        std::fprintf(stderr, "[vu-native] joints: %llu, %llu left to the generated one, %llu wrong%s\n", static_cast<unsigned long long>(g_joints.load()),
+                     static_cast<unsigned long long>(g_joints_left.load()), static_cast<unsigned long long>(g_joints_wrong.load()), how() == 2 ? "" : " (not looked)");
     for (const One &o : g_ones)
         if (o.tell.taken || o.tell.left)
             std::fprintf(stderr, "[vu-native] %s: %llu calls with %llu corners, %llu left to the generated one, %llu wrong%s\n", o.tell.name, static_cast<unsigned long long>(o.tell.taken),

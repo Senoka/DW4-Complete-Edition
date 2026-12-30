@@ -15,6 +15,7 @@ enum Place : std::uint32_t { kSceneBegins = 0, kPeopleBegin = 1 };
 
 struct Settings {
     int shadows = 0;   // of the sun: 1 to 3
+    int reach = 0;     // how far away they are drawn: 1 to 3, 0 goes with how fine they are
     int ambient = 0;   // darker where little light gets in: 1 to 3
     int bounce = 0;    // light that comes back from what is lit: 0, 1
     int light = 0;     // sun and sky light the surfaces: 1 to 3

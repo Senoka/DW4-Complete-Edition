@@ -3,6 +3,7 @@
 // shapes of a layer at once; which belong together is read off them: shapes that touch are one thing.
 
 #include "dw4ce.hpp"
+#include "dw4ce_bars.hpp"
 #include "dw4ce_guest.hpp"
 #include "dw4ce_wide_rests.hpp"
 
@@ -174,13 +175,20 @@ struct Screen {
             bool sign = false;
             for (; j < n && shapes[j].z == z && wide[j] < 0; ++j) sign |= !nothing(shapes[j]) && shapes[j].prim == 6 && shapes[j].textured;
             if (sign && z && z < kDisplays) {
-                bool begun = false;
+                bool begun = false, panel = false;
                 float point = 0;
                 for (int k = i; k < j; ++k) {
                     const Shape &s = shapes[k];
                     if (s.prim == 6 && s.textured && s.x1 > s.x0) {
-                        const bool end = s.texture == kFrames && std::fabs(s.x1 - s.x0 - 8) < 0.1f && k + 1 < j && std::fabs(shapes[k + 1].x0 - s.x1) < 0.1f;
-                        if (end || s.texture != kFrames || !begun) point = s.x0 + (s.texture == kFrames ? 8.0f : 2.0f), begun = true;
+                        // one bar for a squad (dw4ce_bars.cpp) begins with the left end of the metal frame, and P is the middle of it. What follows is hung on the same P
+                        if (s.texture == kFrames && s.x1 - s.x0 < 8.1f && std::fabs(s.u0 - 73.5f) < 1.1f && std::fabs(s.v0 - 192.5f) < 1.1f && s.u1 - s.u0 < 2) {
+                            if (!panel || std::fabs(s.x0 + bars::kPanel / 2 - point) > 0.5f) point = s.x0 + bars::kPanel / 2, begun = panel = true;
+                        }
+                        // that of one person (DW2) begins with the same piece, taken from four lines lower: there P is where the life begins, 2 behind it
+                        if (s.texture == kFrames && s.x1 - s.x0 < 8.1f && std::fabs(s.u0 - 73.5f) < 1.1f && std::fabs(s.v0 - 196.5f) < 1.1f && s.u1 - s.u0 < 2) point = s.x0 + 2, begun = panel = true;
+                        if (s.texture != kFrames) panel = false;
+                        const bool end = !panel && s.texture == kFrames && std::fabs(s.x1 - s.x0 - 8) < 0.1f && k + 1 < j && std::fabs(shapes[k + 1].x0 - s.x1) < 0.1f;
+                        if (!panel && (end || s.texture != kFrames || !begun)) point = s.x0 + (s.texture == kFrames ? 8.0f : 2.0f), begun = true;
                     }
                     if (begun) places[k] = squeezed((1 - kSmaller) * point);
                 }
@@ -626,6 +634,29 @@ struct Screen {
     std::uint32_t help_z = 0;  // Empires: the depth of the line that says what the buttons do. A window on its way up passes behind it
     float mission = 212;       // Xtreme Mode: where the word "Mission" is
     float files = -1;          // LOAD FILE and SAVE FILE of Musou Mode: where the panels of the stories are (0x21B7E0: they slide between 672 and 72), below 0: another page
+    static constexpr float kNowhere = -1e6f;
+    float values = kNowhere;   // EQUIPMENT: where the words LIFE, MUSOU, ATTACK and DEFENSE are (24 at rest). They, the rank and the officer's face and name are one panel at the left,
+                               // from 32 before them to 216 behind. (Up to 1.21 face and name, which are wider than the panel, waited for the other side and leapt back to it.)
+    // ITEMS FOUND, behind a battle: the panel of an item, NEW ITEM on its line, and what the game is doing, each with one place that goes along with its way: in the middle at rest, at the
+    // edge where it comes in or goes out. (Up to 1.21 the panel came with the place of the right side and went to the middle when it had arrived, and letters that were taken for the
+    // same letter beside them stayed behind.) Where each of the three is, kNowhere: another page
+    float found = kNowhere, found_new = kNowhere, found_what = kNowhere;
+    void find_found() {
+        int panels = 0;
+        if (empires || battle || overlay != 3) return;
+        for (const Shape &s : shapes) {
+            if (!s.textured) continue;
+            if (s.z == 0x64 && s.prim == 4 && s.texture == kFrames && s.y0 == 168 && s.y1 == 328 && std::fabs(s.u0 - 96) < 1 && std::fabs(s.v0 - 128) < 1 && s.x1 - s.x0 > 400) found = s.x0 - 64, ++panels;
+            if (s.z == 0xFFC0 && s.prim == 6 && s.texture == 0x28E0 && std::fabs(s.u0) < 1 && s.y0 == 336 && std::fabs(s.v0 - 64) < 1) found_new = s.x0 - 104;
+            if (s.z == 0xFFC0 && s.prim == 6 && s.texture == 0x28E0 && std::fabs(s.u0) < 1 && s.y0 == 368) found_what = s.x0;
+        }
+        if (panels != 1 || (found_new == kNowhere && found_what == kNowhere)) found = kNowhere;
+        if (panels > 1) found_new = found_what = kNowhere;
+    }
+    static float on_its_way(float x, float rest, float width) {    // x: where a thing is that rests at `rest`
+        return x >= rest ? kMiddle + kMiddle * std::min((x - rest) / (kWidth - rest), 1.0f) : kMiddle * std::max((x + width) / (rest + width), 0.0f);
+    }
+    static bool value_words(const Shape &s) { return s.z == 0xFFC0 && s.prim == 6 && s.textured && s.texture == kFrames && std::fabs(s.u0 - 896) < 1 && std::fabs(s.v0) < 1 && std::fabs(s.u1 - 952) < 1 && std::fabs(s.v1 - 64) < 1; }
     bool slides(int i) {
         const Shape &s = shapes[i];
         const auto put = [&](float b) { return places[i] = squeezed(b), true; };
@@ -647,6 +678,18 @@ struct Screen {
             const bool bar = s.prim == 6 && s.textured && s.texture == kFrames && s.x0 <= 32 && s.x1 - s.x0 == 16;
             return put(bar ? kMiddle * std::clamp((s.x0 + 32) / 64, 0.0f, 1.0f) : kMiddle + kMiddle * std::clamp((files - 72) / 600, 0.0f, 1.0f));
         }
+        if (found != kNowhere && s.z == 0x64 && s.y0 >= 164 && s.y1 <= 332) return put(on_its_way(found, 64, 544));
+        if (found_new != kNowhere && s.z == 0xFFC0 && s.y0 >= 336 && s.y1 <= 371) {
+            const float b = on_its_way(found_new, 128, 512);
+            if (s.prim != 4 || s.x1 - s.x0 < 300) return put(b);
+            places[i] = squeezed(b);    // its line goes on to the edge
+            return places[i].split = s.x0 + 1, places[i].bx2 = kFree, true;
+        }
+        if (found_what != kNowhere && s.z == 0xFFC0 && s.y0 >= 368 && s.y1 <= 401) return put(on_its_way(found_what, 312, 208));
+        if (values != kNowhere && s.z == 0xFFC0 && s.y0 >= 196 && s.y1 <= 404 && s.x0 >= values - 36 && s.x1 <= values + 220) return put(0);
+        if (sign && s.z == 0xFFFE && s.prim == 4 && s.textured && s.texture == kFrames && thin(s) && s.y0 >= 84 && s.y1 <= 200)    // the lines under its words come in far longer: the tip with its line
+            for (const Shape &b : shapes)
+                if (b.z == s.z && b.prim == 4 && b.texture == kFrames && b.x0 <= 16.6f && b.x1 - b.x0 == 24 && std::fabs(b.y0 - s.y0) < 0.1f && std::fabs(b.u0 - 72) < 1 && std::fabs(b.v0 - 128) < 1) return put(0);
         if (scroll && s.prim == 6 && ((s.z == 5 && (s.y1 - s.y0 == 40 || s.y1 - s.y0 == 8)) || (s.z == 3 && cut(328, 192)))) return put(0);
         if (options && part(s) == 3) return put(moved(s.x0, s.x1));    // the sign beside the rows, also while one page gives way to another
         // OPENING EDIT: a strip of film with the scenes beside a window. The frame around the chosen scene touches the window or not, and moved the strip with it
@@ -679,6 +722,8 @@ struct Screen {
         if (in_pause_menu(s)) return places[i] = squeezed(0), true;
         if (in_header(i)) return places[i] = squeezed(at_right(s) ? kFree : 0), true;
         if (in_book(s)) return places[i] = squeezed(!s.textured || s.texture == 0x2CE0 || (s.x0 + s.x1) / 2 >= book ? kFree : 0), true;
+        // the archive's word while it loads, at the lower right, and the dots that come after it one by one: with each of them the word was longer and went a little to the left
+        if (empires && s.prim == 6 && s.z == 0xFFCA && s.texture == 0x2A40 && s.y0 == 380 && s.y1 == 404 && s.x0 >= 430) return places[i] = squeezed(kFree), stays = true;
         if (empires && (asked[i] || in_talk(s))) return places[i] = squeezed(kMiddle), stays = true;
         if (proposal && wide[i] < 0 && s.z >= 0xFFC0 && s.z <= 0xFFC4 && s.y1 > 51 && s.y1 <= 402) return places[i] = squeezed(s.x0 + s.x1 < 2 * 219 ? 0 : kFree), stays = true;
         if (gold.x1 >= 600 && wide[i] < 0 && s.prim == 6 && s.z >= 0xFFC1 && s.z <= 0xFFC4 && s.y0 >= 14 && s.y1 <= 50 && s.x0 + s.x1 > 2 * gold.x0 && s.x0 + s.x1 < 2 * gold.x1) return places[i] = squeezed(kFree), stays = true;
@@ -758,6 +803,7 @@ struct Screen {
             any |= wide[i] >= 0 && shapes[i].textured && boxes[wide[i]].y1 - boxes[wide[i]].y0 >= 300;
         }
         if (any) main_menu = modes = road = false, ground = 0;
+        find_found();
         for (int i = 0; i < n; ++i) {
             const Shape &s = shapes[i];
             main_menu |= !empires && s.z == 1 && s.textured && s.x1 - s.x0 > 1000;
@@ -768,6 +814,7 @@ struct Screen {
             loading |= !empires && s.z == 0xFFFE && s.prim == 6 && s.textured && s.x0 == 288 && s.x1 == 608 && std::fabs(s.y0 - 176) <= 1.5f && std::fabs(s.y1 - 204) <= 1.5f;    // (half a line lower at every other refresh)
             stages |= list && s.z == 1 && s.x0 == 32 && s.y0 == 112 && s.y1 == 152;
             if (!empires && s.z == 0xA && frame(s) && s.x1 - s.x0 == 528 && s.y1 - s.y0 == 104) files = std::max(s.x0, 0.0f);
+            if (!empires && !battle && value_words(s) && s.x0 <= 24.6f) values = s.x0;
             if (!empires && overlay == 4 && s.z == 0x50 && s.prim == 6 && s.texture == 0x24E0 && s.x1 - s.x0 == 164) mission = s.x0;
             if (empires && !battle && frame(s) && s.x1 == 640 && std::fabs(s.y0 - 408) < 1.5f && std::fabs(s.y1 - s.y0 - 24) < 0.1f) help_z = std::max<std::uint32_t>(help_z, s.z);
             forces |= list && s.z == 4 && s.x1 - s.x0 == 256 && s.y1 - s.y0 == 256;

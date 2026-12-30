@@ -118,6 +118,22 @@
       "defaults": {"names_and_life": "0"}
     },
     {
+      "id": "ally_bars",
+      "label": "Ally Life Bars",
+      "group": "Game",
+      "help": "Soldiers of your side have life bars like the enemy.",
+      "choices": [{"label": "On", "set": {"ally_bars": "1"}}, {"label": "Off", "set": {"ally_bars": "0"}}],
+      "defaults": {"ally_bars": "0"}
+    },
+    {
+      "id": "health_bars",
+      "label": "Health Bars",
+      "group": "Game",
+      "help": "The health bars over heads: as in the original, one for each squad showing how many of it are left, or slim ones as in Dynasty Warriors 2.",
+      "choices": [{"label": "Normal", "set": {"health_bars": "0"}}, {"label": "Squad", "set": {"health_bars": "1"}}, {"label": "DW2", "set": {"health_bars": "2"}}],
+      "defaults": {"health_bars": "0"}
+    },
+    {
       "id": "musou_pause",
       "label": "Musou Pause",
       "group": "Game",
@@ -148,6 +164,38 @@
       "help": "Mistakes of the original in some attacks are corrected.",
       "choices": [{"label": "On", "set": {"battle_fixes": "1"}}, {"label": "Off", "set": {"battle_fixes": "0"}}],
       "defaults": {"battle_fixes": "1"}
+    },
+    {
+      "id": "weapon_loot",
+      "label": "Weapon Loot",
+      "group": "Game",
+      "help": "Extreme Legends only. Officers drop weapons with random bonuses. They go into one inventory and everybody can use all of them.",
+      "choices": [{"label": "On", "set": {"weapon_loot": "1"}}, {"label": "Off", "set": {"weapon_loot": "0"}}],
+      "defaults": {"weapon_loot": "0"}
+    },
+    {
+      "id": "rare_weapon_loot",
+      "label": "Rare Weapon Loot",
+      "group": "Game",
+      "help": "Extreme Legends only. The 10th and 11th weapons are found like the others, best on hard stages, instead of being won by special conditions.",
+      "choices": [{"label": "On", "set": {"rare_weapon_loot": "1"}}, {"label": "Off", "set": {"rare_weapon_loot": "0"}}],
+      "defaults": {"rare_weapon_loot": "0"}
+    },
+    {
+      "id": "stage_difficulty",
+      "label": "Stage Difficulty",
+      "group": "Game",
+      "help": "Extreme Legends only. In Free Mode you choose how hard each stage is.",
+      "choices": [{"label": "On", "set": {"stage_difficulty": "1"}}, {"label": "Off", "set": {"stage_difficulty": "0"}}],
+      "defaults": {"stage_difficulty": "0"}
+    },
+    {
+      "id": "bodyguard_force",
+      "label": "Bodyguard Force",
+      "group": "Game",
+      "help": "Extreme Legends only. You lead a force of several squads that grows with your rank, in place of the bodyguards.",
+      "choices": [{"label": "On", "set": {"bodyguard_force": "1"}}, {"label": "Off", "set": {"bodyguard_force": "0"}}],
+      "defaults": {"bodyguard_force": "0"}
     },
     {
       "id": "turn_camera",
@@ -182,7 +230,7 @@
         {"label": "Original", "set": {"cpu_power": "1"}},
         {"label": "2x", "set": {"cpu_power": "2"}},
         {"label": "3x", "set": {"cpu_power": "3"}},
-        {"label": "4x", "set": {"cpu_power": "4"}}
+        {"label": "As needed", "set": {"cpu_power": "4"}}
       ],
       "defaults": {"cpu_power": "1"}
     },
@@ -204,12 +252,25 @@
       "defaults": {"sounds_at_once": "1"}
     },
     {
+      "id": "sound_distance",
+      "label": "Sound Distance",
+      "group": "Game",
+      "help": "From how far away you hear a battle.",
+      "choices": [
+        {"label": "Original", "set": {"sound_distance": "1"}},
+        {"label": "2x", "set": {"sound_distance": "2"}},
+        {"label": "3x", "set": {"sound_distance": "3"}},
+        {"label": "4x", "set": {"sound_distance": "4"}}
+      ],
+      "defaults": {"sound_distance": "1"}
+    },
+    {
       "id": "window",
       "label": "Window",
       "group": "Picture",
-      "in": "args",
-      "help": "F11 switches while you play. Big Picture mode is always full screen.",
-      "choices": [{"label": "Window", "args": []}, {"label": "Full screen", "args": ["--fullscreen"]}]
+      "help": "Also in the game: OPTIONS, GRAPHICS. F11 switches while you play. Big Picture mode is always full screen.",
+      "choices": [{"label": "Window", "set": {"full_screen": "0"}}, {"label": "Full screen", "set": {"full_screen": "1"}}],
+      "defaults": {"full_screen": "0"}
     },
     {
       "id": "widescreen",
@@ -400,22 +461,22 @@
       "choices": [
         {
           "label": "Off",
-          "set": {"shadows": "0", "ambient_occlusion": "0", "lighting": "0", "surfaces": "0", "glow": "0", "sunbeams": "0", "colors": "0", "anti_aliasing": "0"}
+          "set": {"shadows": "0", "shadow_distance": "2", "ambient_occlusion": "0", "lighting": "0", "surfaces": "0", "glow": "0", "sunbeams": "0", "colors": "0", "anti_aliasing": "0"}
         },
         {
           "label": "Low",
-          "set": {"shadows": "1", "ambient_occlusion": "1", "lighting": "1", "surfaces": "1", "glow": "1", "sunbeams": "0", "colors": "1", "anti_aliasing": "1"}
+          "set": {"shadows": "1", "shadow_distance": "2", "ambient_occlusion": "1", "lighting": "1", "surfaces": "1", "glow": "1", "sunbeams": "0", "colors": "1", "anti_aliasing": "1"}
         },
         {
           "label": "Medium",
-          "set": {"shadows": "2", "ambient_occlusion": "2", "lighting": "2", "surfaces": "2", "glow": "1", "sunbeams": "1", "colors": "1", "anti_aliasing": "2"}
+          "set": {"shadows": "2", "shadow_distance": "2", "ambient_occlusion": "2", "lighting": "2", "surfaces": "2", "glow": "1", "sunbeams": "1", "colors": "1", "anti_aliasing": "2"}
         },
         {
           "label": "High",
-          "set": {"shadows": "3", "ambient_occlusion": "3", "lighting": "2", "surfaces": "2", "glow": "1", "sunbeams": "1", "colors": "1", "anti_aliasing": "3"}
+          "set": {"shadows": "3", "shadow_distance": "3", "ambient_occlusion": "3", "lighting": "2", "surfaces": "2", "glow": "1", "sunbeams": "1", "colors": "1", "anti_aliasing": "3"}
         }
       ],
-      "defaults": {"shadows": "0", "ambient_occlusion": "0", "lighting": "0", "surfaces": "0", "glow": "0", "sunbeams": "0", "colors": "0", "anti_aliasing": "0"}
+      "defaults": {"shadows": "0", "shadow_distance": "2", "ambient_occlusion": "0", "lighting": "0", "surfaces": "0", "glow": "0", "sunbeams": "0", "colors": "0", "anti_aliasing": "0"}
     },
     {
       "id": "shadows",
@@ -429,6 +490,19 @@
         {"label": "High", "set": {"shadows": "3"}}
       ],
       "defaults": {"shadows": "0"},
+      "advanced": true
+    },
+    {
+      "id": "shadow_distance",
+      "label": "Shadow Distance",
+      "group": "Effects",
+      "help": "How far away shadows are drawn, when they are on.",
+      "choices": [
+        {"label": "Low", "set": {"shadow_distance": "1"}},
+        {"label": "Medium", "set": {"shadow_distance": "2"}},
+        {"label": "High", "set": {"shadow_distance": "3"}}
+      ],
+      "defaults": {"shadow_distance": "2"},
       "advanced": true
     },
     {

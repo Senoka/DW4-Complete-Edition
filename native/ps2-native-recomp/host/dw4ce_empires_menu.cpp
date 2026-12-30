@@ -15,6 +15,7 @@
 
 #include "dw4ce_empires.hpp"
 #include "dw4ce_guest.hpp"
+#include "full_screen.hpp"
 
 #include "../runtime/src/gs/gif.hpp"
 #include "ps2/disc.hpp"
@@ -51,14 +52,14 @@ enum Sound { kChanged, kMoved, kNoSound, kChosen, kBack };
 constexpr std::uint32_t kFrames = 0x6AD450, kBoxes = 0x6AD2E0, kGlows = 0x6AD220, kSprites = 0x6AD4A0, kLines = 0x6AD190;
 constexpr std::uint32_t kFrameSize = 14, kGlowSize = 12, kSpriteSize = 20, kLineSize = 0x46;
 constexpr std::uint32_t kFramePlaces = 0x6AB680, kBoxPlaces = 0x6AB6B0, kGlowPlaces = 0x6AB780, kSpriteKinds = 0x6AB800, kKindSize = 18;  // how the entries are at first
-constexpr std::uint32_t kShortLine = 0x6AD146;  // a line of text of another table, which only the page of the button setup uses
+constexpr std::uint32_t kShortLine = 0x6AD146, kOtherLine = 0x6AD100;  // two lines of text of another table, which only the page of the button setup uses
 constexpr std::uint32_t kFirstSprite = 50, kSpriteRoom = 50;  // those of the button setup
 
 // its pictures
 constexpr std::uint32_t kPictures = 26, kLabels = 10, kWords = 14, kIcons = 15, kRowNames = 8, kChoices = 22, kChoicesLit = 23, kBar = 17, kBarLit = 18;
 
 // ---------------------------------------------------------------- ours: the file, then what has to stay with a saved state
-constexpr std::uint32_t kFile = 0x3E00000, kFileRoom = 0x20000, kMagic = 0x45344544, kVersion = 17;
+constexpr std::uint32_t kFile = 0x3E00000, kFileRoom = 0x20000, kMagic = 0x45344544, kVersion = 22;
 constexpr std::uint32_t kReady = kFile + kFileRoom, kPhase = kReady + 4, kStep = kReady + 8, kRow = kReady + 12, kTex0 = kReady + 16;
 constexpr std::uint32_t kGuests = kReady + 0x40, kGuestsPhase = kGuests + 4, kGuestsStep = kGuests + 8, kGuestsRow = kGuests + 12, kGuestsSay = kGuests + 16, kGuestsSet = kGuests + 20;  // our rows on another page: which page
 constexpr std::uint32_t kPageTexture = 0x3100;  // in video memory, between the background (its last page ends at 0x30CC) and the font (0x34C0): on the sheet of the weapons (weapon_sheet)
@@ -108,15 +109,22 @@ struct Box {
 constexpr int kNames = 50, kNameW = 160, kValues = 222, kValueW = 368, kBoxH = 20, kTop = 107, kLast = 335;
 constexpr Box kFrame{53, 115, 534, 266}, kSaid{kValues, 335, kValueW, 50}, kSaidBelow{232, 341, 358, 50};
 constexpr int kOwnH = 22;  // of a row in the page's picture: the card reads no further down than 1,024 (ROW_KEPT in build_menu_emp.py)
-constexpr int kNamesOfPages = graphics::kAllRows - graphics::kPages;  // the names of the GRAPHICS pages in the page's picture (PAGE in build_menu_emp.py); then those of our rows on the other pages
-constexpr int kWordRow = kNamesOfPages + 10;    // the row of that picture with LARGE and HUGE; the names of all rows are above it, and five more pairs of words below
+constexpr int kNamesOfPages = graphics::kAllRows - graphics::kPages - 2;  // the names of the GRAPHICS pages in the page's picture (PAGE in build_menu_emp.py); then those of our rows on the other pages
+constexpr int kWordRow = kNamesOfPages + 9;     // the row of that picture with LARGE and HUGE; the names of all rows are above it, and six more pairs of words below
 constexpr int row_y(int row) {  // the last one stands apart
     const int page = graphics::page_of(row), at = row - graphics::first_of(page);
-    return graphics::resets(row) ? kLast : kTop - 3 + at * 23;
+    return graphics::resets(row) ? kLast : kTop - 3 + at * (page ? 21 : 23);  // the second and the third have a row more
 }
 constexpr int name_row(int row) {  // where its name is in the page's picture: as the rows follow one another, without the DEFAULTs
-    if (row < graphics::kAllRows) return row - graphics::page_of(row);
-    return kNamesOfPages + (row >= graphics::unique_officers ? row - graphics::unique_officers + 2 : row - graphics::squad_size);  // TURN LOCK is Xtreme Legends' alone
+    if (row == graphics::full_view) return name_row(graphics::fx_colors);  // these share a row: kShares
+    if (row == graphics::fx_reach) return name_row(graphics::fx_glow);
+    if (row == graphics::ally_bars) return name_row(graphics::soldiers);
+    if (row == graphics::health_bars) return name_row(graphics::cpu_power);
+    if (row == graphics::battle_fixes) return name_row(graphics::fx_light);
+    if (row == graphics::vsync) return name_row(graphics::buttons);
+    if (row < graphics::kAllRows) return row - graphics::page_of(row) - (row > graphics::fx_reach);
+    if (row >= graphics::sounds_at_once) return row == graphics::sounds_at_once ? kNamesOfPages + 8 : name_row(graphics::aspect) + 1;  // (where VSYNC would be)
+    return kNamesOfPages + (row >= graphics::unique_officers ? row - graphics::unique_officers + 2 : row - graphics::squad_size);  // TURN LOCK, and WEAPON LOOT to BODYGUARD FORCE, are Xtreme Legends' alone
 }
 
 void put(std::uint32_t at, Box b) { st16(at, static_cast<std::uint16_t>(b.x)), st16(at + 2, static_cast<std::uint16_t>(b.y)), st16(at + 4, static_cast<std::uint16_t>(b.w)), st16(at + 6, static_cast<std::uint16_t>(b.h)); }
@@ -183,7 +191,14 @@ void word(Sprites &p, int x, int y, bool ours, int u, int v, bool lit) {
     p.add(ours ? kOwnTexture + (lit ? 2 : 1) : lit ? kChoicesLit : kChoices, {x, y + p.middle - h / 2, 80, h}, u, v);
 }
 void on_or_off(Sprites &p, int x, int y, bool on) { word(p, x, y, false, 0, 48, on), word(p, x + 84, y, false, 0, 72, !on); }
-void name(Sprites &p, int x, int y, int row) { p.add(kOwnTexture, {x, y + p.middle - kOwnH / 2, kNameW, kOwnH}, 0, kOwnH * name_row(row)); }
+void name(Sprites &p, int x, int y, int row) {
+    // names that share a row of the picture: from where on, and how wide (HALVES in build_menu_emp.py)
+    static constexpr struct { int row, at, w; } kShares[] = {{graphics::fx_glow, 0, 42}, {graphics::fx_reach, 42, 118}, {graphics::buttons, 0, 80}, {graphics::vsync, 80, 80}, {graphics::fx_colors, 0, 58}, {graphics::full_view, 58, 102},
+                                                            {graphics::soldiers, 0, 80}, {graphics::ally_bars, 80, 80}, {graphics::cpu_power, 0, 72}, {graphics::health_bars, 72, 88}, {graphics::fx_light, 0, 62}, {graphics::battle_fixes, 62, 98}};
+    for (const auto &h : kShares)
+        if (h.row == row) return p.add(kOwnTexture, {x + (kNameW - h.w) / 2, y + p.middle - kOwnH / 2, h.w, kOwnH}, h.at, kOwnH * name_row(row));
+    p.add(kOwnTexture, {x, y + p.middle - kOwnH / 2, kNameW, kOwnH}, 0, kOwnH * name_row(row));
+}
 
 void page_number(int page, int of, std::uint32_t alpha) {
     const std::string which = std::string(settings().xbox ? "LB RB  " : "L1 R1  ") + std::to_string(page + 1) + "/" + std::to_string(of);
@@ -222,7 +237,7 @@ void show(const Cpu &c) {
             bar_of(resolution, scale(), 4), bar_of(texture_filter, s.filter + 1, kFilters + 1), bar_of(detail_distance, s.detail, 5), bar_of(scenery_detail, s.objects + 1, 6);
             pair(aspect, 1, wide()), pair(renderer, 2, s.vulkan), pair(buttons, 4, s.xbox);
             p.grey = off(upscaling), word(p, 244, row_y(upscaling), false, 0, 72, !s.upscaling), word(p, 328, row_y(upscaling), true, 80, kOwnH * (kWordRow + 3), s.upscaling != 0);
-            p.grey = false, on_or_off(p, 244, row_y(vsync), s.vsync), on_or_off(p, 244, row_y(frame_skip), s.frame_skip);
+            p.grey = false, on_or_off(p, 244, row_y(vsync), s.vsync), on_or_off(p, 244, row_y(frame_skip), s.frame_skip), on_or_off(p, 244, row_y(full_view), full_screen::is(s.full));
         } else if (page == 1)
             for (int r = effects; r < fx_defaults; ++r) {
                 if (!fx_switch(r)) bar_of(r, fx_level(r), kLevels);
@@ -295,19 +310,24 @@ void buttons(const Cpu &c) {
 struct Guests {
     std::uint32_t state, row_at;    // of the page, and where its chosen row is
     int above, last;                // the game's row ours stand below, and its last one, which sets everything back
-    int rows[3][3], y[3], count, sets;  // L1 and R1 go from one set of rows to the next
+    int rows[4][3], y[3], count, sets;  // L1 and R1 go from one set of rows to the next
     Box name, value;                // y is the row's
     std::uint32_t first_box, glow;  // entries the page does not use
     std::uint32_t first_glow;       // that of the game's first row
     bool says;
 };
 constexpr Guests kGuestRows[] = {
-    {0, 0x6AE064, 1, 2, {{graphics::squad_size, graphics::mass_battles, graphics::unique_officers}, {graphics::horse_whistle, graphics::names_and_life, graphics::musou_pause}, {graphics::charge_reward, graphics::smarter_cpu, graphics::battle_fixes}}, {214, 253, 292}, 3, 3, {60, 0, 160, 28}, {232, 0, 358, 28}, 5, 5, 0, true},
-    {2, 0x6AE07C, 2, 4, {{graphics::sounds_at_once}}, {233}, 1, 1, {50, 0, 160, 28}, {222, 0, 368, 28}, 0, 0, 9, false},
+    {0, 0x6AE064, 1, 2, {{graphics::squad_size, graphics::mass_battles, graphics::unique_officers}, {graphics::names_and_life, graphics::health_bars, graphics::ally_bars}, {graphics::horse_whistle, graphics::musou_pause, graphics::charge_reward}, {graphics::smarter_cpu, graphics::battle_fixes, -1}}, {214, 253, 292}, 3, 4, {60, 0, 160, 28}, {232, 0, 358, 28}, 5, 5, 0, true},
+    {2, 0x6AE07C, 2, 4, {{graphics::sounds_at_once, graphics::sound_distance}}, {233, 267}, 2, 1, {50, 0, 160, 28}, {222, 0, 368, 28}, 0, 0, 9, false},
 };
 int row_of(const Guests &g, int i) { return g.rows[ld32(kGuestsSet) % static_cast<std::uint32_t>(g.sets)][i]; }
+int count_of(const Guests &g) {  // -1: this set has a row less
+    int n = 0;
+    while (n < g.count && row_of(g, n) >= 0) ++n;
+    return n;
+}
 constexpr int kTestTextY = 0xFD;  // the line of the sound test
-constexpr int kTestLower = 18;
+constexpr int kTestLower = 52, kPageLower = 34;
 
 // The game's rows make room. SOUND: the four below the first closer together; GAME SETTINGS: the last one down, and everything as wide as on the other pages
 void make_room() {
@@ -316,12 +336,12 @@ void make_room() {
         int y;
     };
     const auto put_y = [](std::uint32_t at, int y) { st16(at, static_cast<std::uint16_t>(y)); };
-    for (const Row &r : {Row{0x0F, 0x0F, 165}, {0x14, 0x14, 165}, {0x10, 0x10, 199}, {0x15, 0x15, 199}, {0x11, 0x11, 249 + kTestLower}, {0x16, 0x16, 249 + kTestLower}, {0x12, 0x12, 303}, {2, 2, 350}})
+    for (const Row &r : {Row{0x0F, 0x0F, 165}, {0x14, 0x14, 165}, {0x10, 0x10, 199}, {0x15, 0x15, 199}, {0x11, 0x11, 249 + kTestLower}, {0x16, 0x16, 249 + kTestLower}, {0x12, 0x12, 303 + kPageLower}, {2, 2, 350}})
         put_y(kBoxPlaces + r.first * 8 + 2, r.y);
-    for (const Row &r : {Row{10, 10, 165}, {11, 11, 199}, {12, 12, 249 + kTestLower}, {13, 13, 303}, {2, 2, 350}}) put_y(kGlowPlaces + r.first * 8 + 2, r.y), put_y(kGlows + r.first * kGlowSize + 6, r.y);
-    for (const Row &r : {Row{0x63, 0x63, 167}, {0x64, 0x64, 201}, {0x65, 0x65, 251 + kTestLower}, {0x66, 0x66, 305}, {0x6B, 0x6C, 163}, {0x6D, 0x6E, 197}, {0x75, 0x7A, 255 + kTestLower}, {0x1E, 0x1E, 352}})
+    for (const Row &r : {Row{10, 10, 165}, {11, 11, 199}, {12, 12, 249 + kTestLower}, {13, 13, 303 + kPageLower}, {2, 2, 350}}) put_y(kGlowPlaces + r.first * 8 + 2, r.y), put_y(kGlows + r.first * kGlowSize + 6, r.y);
+    for (const Row &r : {Row{0x63, 0x63, 167}, {0x64, 0x64, 201}, {0x65, 0x65, 251 + kTestLower}, {0x66, 0x66, 305 + kPageLower}, {0x6B, 0x6C, 163}, {0x6D, 0x6E, 197}, {0x75, 0x7A, 255 + kTestLower}, {0x1E, 0x1E, 352}})
         for (std::uint32_t k = r.first; k <= r.last; ++k) put_y(kSpriteKinds + k * kKindSize + 4, r.y), put_y(kSprites + k * kSpriteSize + 6, r.y);
-    put_y(kFramePlaces + 3 * 8 + 6, 206);
+    put_y(kFramePlaces + 3 * 8 + 6, 206 + kPageLower);
     st16(kFramePlaces + 4, 524), st16(kFramePlaces + 6, 251);
     for (const std::uint32_t i : {3u, 4u}) st16(kBoxPlaces + i * 8 + 4, 358);
 }
@@ -335,8 +355,9 @@ void show_guests(const Cpu &c, const Guests &g) {
     const std::uint32_t alpha = static_cast<std::uint32_t>(128 * (opens ? share(step, 24, 4) : 1 - share(step, 0, 4)));
     const auto at = [](Box b, int y) { return b.y = y, b; };
     for (int i = 0; i < g.count; ++i) {
-        box(kBoxes + (g.first_box + static_cast<std::uint32_t>(2 * i)) * kFrameSize, at(g.name, g.y[i]), boxes);
-        box(kBoxes + (g.first_box + static_cast<std::uint32_t>(2 * i + 1)) * kFrameSize, at(g.value, g.y[i]), boxes);
+        const float there = row_of(g, i) < 0 ? 0 : boxes;
+        box(kBoxes + (g.first_box + static_cast<std::uint32_t>(2 * i)) * kFrameSize, at(g.name, g.y[i]), there);
+        box(kBoxes + (g.first_box + static_cast<std::uint32_t>(2 * i + 1)) * kFrameSize, at(g.value, g.y[i]), there);
     }
     const std::uint32_t glow = kGlows + g.glow * kGlowSize;
     st8(glow, opens && row != 0);
@@ -346,11 +367,14 @@ void show_guests(const Cpu &c, const Guests &g) {
     if (alpha)
         for (int i = 0; i < g.count; ++i) {
             const int r = row_of(g, i), y = g.y[i];
+            if (r < 0) continue;
             p.grey = off(r);
             name(p, g.name.x, y, r);
             if (r == squad_size) word(p, 232, y, false, 0, 96, squad_step() == 0), word(p, 316, y, true, 0, kOwnH * kWordRow, squad_step() == 1), word(p, 400, y, true, 80, kOwnH * kWordRow, squad_step() == 2);
             else if (r == horse_whistle) word(p, 232, y, true, 0, kOwnH * (kWordRow + 5), s.whistle == 1), word(p, 316, y, true, 80, kOwnH * (kWordRow + 5), s.whistle == 2), word(p, 400, y, false, 0, 72, !s.whistle);
+            else if (r == health_bars) word(p, 232, y, false, 0, 96, !s.bars), word(p, 316, y, true, 0, kOwnH * (kWordRow + 6), s.bars == 1), word(p, 400, y, true, 80, kOwnH * (kWordRow + 6), s.bars == 2);
             else if (r == sounds_at_once) bar(p, y, s.sounds, kMostSounds);
+            else if (r == sound_distance) bar(p, y, s.reach, kMostReach);
             else on_or_off(p, 232, y, switched_on(r));
         }
     for (std::uint32_t i = p.next; i < 14; ++i) st8(kSprites + (kFirstSprite + i) * kSpriteSize + 3, 0);  // no more than ours: the last of the others are the SOUND page's
@@ -362,10 +386,13 @@ void show_guests(const Cpu &c, const Guests &g) {
         say(c, kSaidBelow, speaks ? description(row_of(g, static_cast<int>(row) - 1)) : std::string(), speaks ? alpha : 0);
         page_number(static_cast<int>(ld32(kGuestsSet)) % g.sets, g.sets, alpha);
     } else {
-        const std::string number = std::to_string(s.sounds) + "x";
-        st8(kShortLine, alpha != 0), st8(kShortLine + 1, static_cast<std::uint8_t>(off(sounds_at_once) ? alpha * 3 / 10 : alpha));
-        st16(kShortLine + 2, 558), st16(kShortLine + 4, static_cast<std::uint16_t>(g.y[0] + 4));
-        for (std::uint32_t i = 0; i < 4; ++i) st8(kShortLine + 6 + i, i < number.size() ? static_cast<std::uint8_t>(number[i]) : 0);
+        for (int k = 0; k < g.count; ++k) {
+            const std::string number = std::to_string(k ? s.reach : s.sounds) + "x";
+            const std::uint32_t line = k ? kOtherLine : kShortLine;
+            st8(line, alpha != 0), st8(line + 1, static_cast<std::uint8_t>(off(row_of(g, k)) ? alpha * 3 / 10 : alpha));
+            st16(line + 2, 558), st16(line + 4, static_cast<std::uint16_t>(g.y[k] + 4));
+            for (std::uint32_t i = 0; i < 4; ++i) st8(line + 6 + i, i < number.size() ? static_cast<std::uint8_t>(number[i]) : 0);
+        }
     }
 }
 
@@ -373,7 +400,7 @@ void show_guests(const Cpu &c, const Guests &g) {
 void guest_buttons(const Cpu &c, const Guests &g) {
     using namespace graphics;
     const std::uint32_t pressed = ld32(kPressed), repeated = ld32(kRepeated), now = ld32(kGuestsRow);
-    const int games = static_cast<int>(ld32(g.row_at)), count = g.count;
+    const int games = static_cast<int>(ld32(g.row_at)), count = count_of(g);
     if (pressed & kTriangle) return;
     const auto taken = [](std::uint32_t buttons) {
         for (const std::uint32_t at : {kHeld, kPressed, kRepeated}) st32(at, ld32(at) & ~buttons);
@@ -392,6 +419,7 @@ void guest_buttons(const Cpu &c, const Guests &g) {
     }
     if (g.sets > 1 && (pressed & kL1R1)) {
         st32(kGuestsSet, (ld32(kGuestsSet) + (pressed & kR1 ? 1 : static_cast<std::uint32_t>(g.sets) - 1)) % static_cast<std::uint32_t>(g.sets));
+        if (now > static_cast<std::uint32_t>(count_of(g))) st32(kGuestsRow, static_cast<std::uint32_t>(count_of(g)));
         play(c, kMoved), taken(kUp | kDown | kLeftRight | kCross | kL1R1);
     } else if (to != static_cast<int>(now)) {
         if (!now) glows(kGlowOff, games);
@@ -429,7 +457,7 @@ void guests(const Cpu &c, std::uint32_t state) {
         st32(kGuests, 0);
         give_back(g.first_box, static_cast<std::uint32_t>(2 * g.count) + g.says, g.glow);
         if (g.says) give_back_lines();
-        give_back_line(kShortLine);
+        give_back_line(kShortLine), give_back_line(kOtherLine);
         return;
     }
     if (ld32(kGuestsPhase) == open && step > kOpened + 1) guest_buttons(c, g);

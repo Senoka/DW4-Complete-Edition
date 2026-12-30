@@ -4,6 +4,7 @@
 // (native/tools/crowd.py reads it); DW4_SOUND_LOG=<file> writes every sound the game asks for.
 
 #include "dw4ce.hpp"
+#include "dw4ce_force.hpp"
 #include "dw4ce_addresses.hpp"
 #include "dw4ce_guest.hpp"
 
@@ -154,7 +155,8 @@ void play_wanted(const Cpu &c) {
     if (now < g_budget_at || now > g_budget_at + 600) std::copy_n(kShares, 4, g_shares), g_last.clear(), g_free.clear();  // another state was loaded, or a pause
     else
         for (int i = 0; i < 4; ++i) {
-            const float times = i == 0 ? static_cast<float>(more) : i == 2 ? std::max(1.0f, static_cast<float>(more) / 2) : 1.0f;
+            float times = i == 0 ? static_cast<float>(more) : i == 2 ? std::max(1.0f, static_cast<float>(more) / 2) : 1.0f;
+            if (i >= 2) times *= static_cast<float>(settings().reach);  // more of what is far away can be heard
             g_shares[i].left = std::min(kShares[i].most * times, g_shares[i].left + kShares[i].rate * times * static_cast<float>(now - g_budget_at));
         }
     g_many = now < g_budget_at ? 0 : g_many * std::exp(static_cast<float>(g_budget_at) / kFade - static_cast<float>(now) / kFade);
@@ -605,6 +607,7 @@ std::uint32_t push_pair(Cpu &) { return g_room_made ? here().next_pair : 0u; }
 // a0 the member: he looks whether the one he goes for is still the one to fight
 std::uint32_t target_kept(Cpu &c) {
     const std::uint32_t member = c.r[4].w[0], from = c.r[31].w[0];
+    force::thinks(member);
     g_soldier = 0;
     if (!limited() || !part("target")) return 0;
     const auto &looks = here().looks_back;
@@ -802,12 +805,41 @@ std::string morale_report() {
            std::to_string(g_fallen.far[1]);
 }
 
+// SOUND DISTANCE. The games hear nothing that is farther than 4,000 (Empires 3,000) from the player, everything closer than 700 is as loud as can be, and between them it gets quieter
+// (0x1979E0, Empires 0x192290 and 0x309000). So what is farther than 700 is moved towards him along the line between them, that far that n times the distance sounds as the distance did.
+// Not in scenes of the story, and not the sounds that have no distance there: the player's own (banks 0, 2, 4, 9, 11 to 14), the menus' and the officers' words (7, 8).
+constexpr std::uint32_t kMovedPlace = 0x51B1000;  // behind the bits of the effects (kMoreHits)
+std::uint64_t g_brought = 0;
+bool has_distance(std::uint32_t bank) { return bank < 16 && !(0x7B95u >> bank & 1); }
+struct Vec3 { float x, y, z; };
+void bring_nearer(Cpu &c) {
+    const float n = static_cast<float>(std::clamp(settings().reach, 1, kMostReach)), away = std::sqrt(g_away);
+    if (n <= 1 || scene_runs() || g_away >= kNobodyThere || away <= kClose || !has_distance(c.r[4].w[0])) return;
+    const std::uint32_t at = c.r[7].w[0];
+    const float to = kClose + (away - kClose) / n, part = to / away;
+    Vec3 me{};
+    float least = kNobodyThere;
+    for (std::uint32_t i = 0; i < (two_players() ? 2u : 1u); ++i) {
+        const std::uint32_t member = ld32(here().players + i * 4);
+        if (member < members() || member >= members() + people() * here().member_size) continue;
+        const std::uint32_t e = ld32(here().characters) + ld8_wide(member + 9) * here().character_size;
+        const Vec3 p{ldf(e), ldf(e + 4), ldf(e + 8)};
+        if (const float d = (p.x - ldf(at)) * (p.x - ldf(at)) + (p.z - ldf(at + 8)) * (p.z - ldf(at + 8)); d < least) least = d, me = p;
+    }
+    const auto put = [](std::uint32_t a, float v) { st32(a, std::bit_cast<std::uint32_t>(v)); };
+    put(kMovedPlace, me.x + (ldf(at) - me.x) * part), put(kMovedPlace + 4, me.y + (ldf(at + 4) - me.y) * part), put(kMovedPlace + 8, me.z + (ldf(at + 8) - me.z) * part);
+    st32(kMovedPlace + 12, ld32(at + 12));
+    c.r[7].sd[0] = static_cast<std::int32_t>(kMovedPlace);
+    g_away = to * to;
+    if (++g_brought == 1) std::fprintf(stderr, "[sound] SOUND DISTANCE %.0fx: the first sound brought nearer, from %.0f to %.0f\n", static_cast<double>(n), static_cast<double>(away), static_cast<double>(to));
+}
+
 // a0 the bank, a1 the sound, a2 its pitch, a3 where: a sound in the battle; the game drops it when it is too far away, or goes on to the next hook
 std::uint32_t sound_at(Cpu &c) {
     if (std::FILE *f = sound_log())
         std::fprintf(f, "%llu at %d %d %d %.0f %.0f %x flags %x away %.0f\n", static_cast<unsigned long long>(frame_count()), c.r[4].w[0], c.r[5].w[0], c.r[6].w[0] & 0xFF,
                      static_cast<double>(ldf(c.r[7].w[0])), static_cast<double>(ldf(c.r[7].w[0] + 8)), c.r[31].w[0], ld32(here().flags), static_cast<double>(std::sqrt(from_player(c.r[7].w[0]))));
-    if (limited()) g_away = from_player(c.r[7].w[0]);
+    if (limited() || settings().reach > 1) g_away = from_player(c.r[7].w[0]), bring_nearer(c);
     return 0;
 }
 
@@ -819,7 +851,7 @@ std::uint32_t sound(Cpu &c) {
     // only the ones with a place in the battle; banks 7 and 8 (the menus' and the officers' words) stay the game's business
     const std::uint32_t bank = c.r[4].w[0];
     const std::uint32_t from = c.r[31].w[0];
-    if ((from != here().sound_back[0] && from != here().sound_back[1]) || !limited() || bank == 7 || bank == 8) return 0;
+    if ((from != here().sound_back[0] && from != here().sound_back[1]) || !(limited() || settings().reach > 1) || bank == 7 || bank == 8) return 0;
     if (scene_runs() || g_away >= kNobodyThere) return 0;
     g_wanted.push_back({bank, c.r[5].w[0], c.r[6].w[0], c.r[7].w[0], c.r[8].w[0] & 0xFFu, from == here().sound_back[0] ? 0 : 1, g_away});
     return from | kReturn;

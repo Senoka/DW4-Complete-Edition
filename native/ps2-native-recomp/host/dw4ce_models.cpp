@@ -255,6 +255,10 @@ std::uint32_t model_drawn(Cpu &c) {
         const std::uint32_t at = c.r[21].w[0], packet = ld32(at + (ld32(0x70003FF0) & 1u) * 4);
         if (in_memory(packet, 0xF0) && ld8(packet + 0x48) == 0x47) st32(packet + 0x44, ps2::between::person((at / 0x3A0 & 0x3FFu) | (ld16(at + 0x398) & 0x3FFFu) << 10 | (ld8(at + 0x39C) & 7u) << 24));
     }
+    if (static const bool say = std::getenv("DW4_BODY_LOG") != nullptr; say) {  // horses and elephants: how solid they are drawn
+        const std::uint32_t at = c.r[21].w[0], man = ld32(here().characters) + ld16(at + 0x398) * here().character_size, kind = ld32(man + 0x19C), packet = ld32(at + (ld32(0x70003FF0) & 1u) * 4);
+        if (kind == 0x132 || kind == 0x133) std::fprintf(stderr, "[body] %llu: place %X, %u, kind %X, solid %02X (in the list %08X), +39C %02X, +394 %u, motion %u\n", static_cast<unsigned long long>(frame_count()), at, ld16(at + 0x398), kind, ld8(at + 0x39E), ld32(packet + 0xEC), ld8(at + 0x39C), ld16(at + 0x394), ld16(man + 0x40));
+    }
     if (!mode() || (s.troops <= 24 && s.troop_view <= 1)) return 0;
     const std::uint32_t place = c.r[21].w[0], model = c.r[17].w[0];
     if (ld8(place + 0x39C) != 0) return 0;

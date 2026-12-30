@@ -903,7 +903,7 @@ bool card_batch(std::uint32_t prims) {
         static std::uint64_t told = 0;
         if (told != frame_count()) {
             told = frame_count();
-            std::fprintf(stderr, "[card] %llu batches with %llu shapes so far, %llu textures unpacked;", static_cast<unsigned long long>(g_card_batches), static_cast<unsigned long long>(g_card_shapes), static_cast<unsigned long long>(g_card_unpacked));
+            std::fprintf(stderr, "[card] %llu batches with %llu shapes so far, %llu cut, %llu textures unpacked;", static_cast<unsigned long long>(g_card_batches), static_cast<unsigned long long>(g_card_shapes), static_cast<unsigned long long>(g_card_cuts), static_cast<unsigned long long>(g_card_unpacked));
             for (const auto &[why, n] : kept) std::fprintf(stderr, " %s: %llu;", why.c_str(), static_cast<unsigned long long>(n));
             std::fprintf(stderr, " textures not unpacked:");
             for (const auto &[why, n] : g_card_no_texture) std::fprintf(stderr, " %s: %llu;", why.c_str(), static_cast<unsigned long long>(n));

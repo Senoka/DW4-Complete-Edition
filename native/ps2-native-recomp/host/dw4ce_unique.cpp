@@ -11,7 +11,10 @@
 // Not where two meet for a duel, or part after it: these scenes are the same in every battle and made for every weapon there is, and he fights with the new one.
 #include "dw4ce.hpp"
 #include "dw4ce_addresses.hpp"
+#include "dw4ce_force.hpp"
+#include "dw4ce_gear.hpp"
 #include "dw4ce_guest.hpp"
+#include "dw4ce_loot.hpp"
 
 #include "ps2/memory.hpp"
 #include "ps2/system.hpp"
@@ -63,6 +66,10 @@ const Row *has_now(std::uint32_t record) {
     const Of &g = of();
     const std::uint32_t records = ld32(g.records), at = records + record * g.size;
     if (!records || records >= kRamSize) return nullptr;
+    static Row found;  // a player with a weapon he has found (WEAPON LOOT)
+    std::uint8_t moves = 0, weapon = 0, now = 0;
+    if (loot::changed_record(record, moves, weapon, now)) return found = {static_cast<std::uint16_t>(record), moves, weapon, now}, ld8(at + g.weapon) == now ? &found : nullptr;
+    if (!wanted()) return nullptr;
     const Row *same_name = nullptr;
     for (std::uint32_t i = 0; i < g.count; ++i) {
         const Row &r = g.rows[i];
@@ -91,7 +98,7 @@ constexpr Scenes kScenes[2] = {
 const Scenes &scenes() { return kScenes[running() == Game::Empires]; }
 bool scene_asks(std::uint32_t back) {
     for (const Range &r : scenes().steps)
-        if (back >= r.from && back < r.to) return complete_edition() && wanted();
+        if (back >= r.from && back < r.to) return complete_edition() && (wanted() || loot::any_changed());
     return false;
 }
 const Row *g_asked = nullptr;  // of whom a scene has asked last
@@ -104,6 +111,7 @@ bool two_meet() { return running() == Game::Empires ? ld32(0x5FE000) & 0x40 : ld
 // 0x13DED0 (Empires 0x13E350): which kind of weapon belongs to the record a0? In a scene it is the one he had in the original
 std::uint32_t weapon_asked(Cpu &c) {
     const std::uint32_t back = c.r[31].w[0];
+    loot::record_asked(c.r[4].w[0]);
     if (!scene_asks(back)) return 0;
     const Row *r = g_asked = has_now(c.r[4].w[0]);
     static const bool log = std::getenv("DW4_SCENE_LOG") != nullptr;
@@ -147,7 +155,8 @@ std::uint32_t weapon_equipped(Cpu &c) {
 // 0x1C9318 (0x1C6F48): the weapons of everybody who leads a squad have been asked for, a file for each model that is not there yet. Now those for the scenes
 std::uint32_t plain_weapons(Cpu &c) {
     constexpr std::uint32_t kItem = 16, kLevels = 11, kModel = 128, kAt = 8, kNoModel = 0xFF;
-    if (!complete_edition() || !wanted()) return 0;
+    if (running() == Game::Xl && complete_edition()) gear::models_wanted(c);
+    if (!complete_edition() || !(wanted() || loot::any_changed())) return 0;
     const Scenes &s = scenes();
     const bool empires = running() == Game::Empires;
     std::uint64_t kinds_of = 0;
@@ -189,6 +198,8 @@ std::uint32_t battle(Cpu &c) {
     static bool asks = false;
     if (asks || !complete_edition()) return 0;
     now();
+    loot::battle(c);
+    if (running() == Game::Xl) force::leaders_armed();
     if (!wanted()) {
         looks::battle(c, false);
         return 0;
@@ -208,6 +219,73 @@ std::uint32_t battle(Cpu &c) {
     if (n > of().most) apply(false, true);
     std::fprintf(stderr, "[unique] this battle needs %u kinds of moves%s\n", n, n > of().most ? ": too many, everybody has the plain ones" : "");
     looks::battle(c, true);  // last: asking the game has made the figures of the players' own officers anew
+    return 0;
+}
+
+// ---------------------------------------------------------------- in which hand a weapon is (Xtreme Legends)
+//
+// Bone 33 of a body is what the left hand holds and hangs on it, bone 32 what the right hand holds. With Cao Ren (39) and Zhou Tai (40) bone 32 hangs on bone 33
+// instead, on the shield and on the sheath, and their moves say where the blade is from there (16.6 and 29.4 at least; those of the other 42 kinds of weapon begin at
+// the hand: runs/handmoves.py, runs/handbones.py). In the original everybody has his own weapon, so it lies in the body and nobody asks. With another weapon in his
+// hands Cao Ren held it in the left one, and the blade of his shield flew beside whoever had that. So the weapon says it: the one that is drawn, which in a scene of
+// the story is the original one again.
+namespace {
+constexpr std::uint32_t kRight = 32, kLeft = 33, kBone = 0x90, kParent = 0x88, kShield = 39, kSheath = 40, kOfKind = 11, kKindsHeld = 44;
+
+// The kind of the weapon the record of somebody drawn shows; -1: none of the 44, or nothing at all
+int kind_shown(std::uint32_t record) {
+    const std::uint32_t drawn = ld32(record + 0x34), table = ld32(scenes().items);
+    if (!drawn || drawn >= kRamSize || !table || table >= kRamSize) return -1;
+    // Which models: by what is drawn. (The two numbers behind, at 0x3878, are left from whoever had the record before: an officer in the scene before a duel.)
+    const auto model = [&](std::uint32_t at) { return at >= scenes().models && at < scenes().models + 0xFF * 0x80 ? (at - scenes().models) / 0x80 : 0xFFu; };
+    const std::uint32_t second = model(ld32(drawn + 0x3868)), first = model(ld32(drawn + 0x386C));
+    if (first == 0xFF && second == 0xFF) return -1;
+    static int last = 0;  // mostly somebody asks for the same again
+    const auto is = [&](std::uint32_t kind) {
+        for (std::uint32_t at = table + kind * kOfKind * 16, i = 0; i < kOfKind; ++i, at += 16)
+            if (ld8(at) == first && ld8(at + 1) == second) return true;
+        return false;
+    };
+    if (is(static_cast<std::uint32_t>(last))) return last;
+    for (std::uint32_t k = 0; k < kKindsHeld; ++k)
+        if (is(k)) return last = static_cast<int>(k);
+    return -1;
+}
+// Created officers could have the moves of these two in the original as well, and held it wrong: so it is one of the BATTLE FIXES too
+bool weapons_change() { return complete_edition() && running() == Game::Xl && (settings().loot || settings().unique || settings().fixes); }
+}  // namespace
+
+// The motion of a person has been put on the bones of the record he is drawn with, and where they are in the world comes next
+static void hang(std::uint32_t record, std::uint32_t man) {
+    const std::uint32_t bones = ld32(record + 0x10), left = ld32(bones + kLeft * kBone + kParent);
+    if (ld16(record + 0x1E) <= kLeft || left < bones + kBone || left >= kRamSize) return;
+    const int kind = kind_shown(record);
+    if (kind < 0) return;
+    const std::uint32_t is = bones + kRight * kBone + kParent, to = kind == kShield || kind == kSheath ? bones + kLeft * kBone : left - kBone;  // (the right hand is the bone before the left one)
+    if (ld32(is) == to) return;
+    st32(is, to);
+    static int told = 0;
+    if (told++ < 12) std::fprintf(stderr, "[hand] %llu: body %u, weapon of %d: the right weapon hangs on the %s\n", static_cast<unsigned long long>(frame_count()), ld8(man + 0x192), kind, to == left - kBone ? "right hand" : "left weapon");
+}
+// 0x1D7840: of everybody in a battle or a scene (s2 the record, s0 the person)
+std::uint32_t weapon_hangs(Cpu &c) {
+    if (weapons_change()) hang(c.r[18].w[0], c.r[16].w[0]);
+    return 0;
+}
+// 0x1D7988: of the figure in the menus (s0 the record; whose it is stands at +0x28)
+std::uint32_t figure_hangs(Cpu &c) {
+    if (weapons_change()) hang(c.r[16].w[0], ld32(0x3623C0) + (ld32(c.r[16].w[0] + 0x28) & 0x3FF) * 0x230);
+    return 0;
+}
+
+// 0x1D7AA8: a motion everybody has (hit, riding ...) is put right for four weapons: 29, 35, 39 and 40. The game asks for the body (v0)
+std::uint32_t common_hangs(Cpu &c) {
+    const std::uint32_t body = c.r[2].w[0];
+    const auto special = [](std::uint32_t k) { return k == 0x1D || k == 0x23 || k == kShield || k == kSheath; };
+    if (!weapons_change()) return 0;
+    const int kind = kind_shown(c.r[16].w[0]);
+    if (kind < 0 || static_cast<std::uint32_t>(kind) == body || (!special(static_cast<std::uint32_t>(kind)) && !special(body))) return 0;
+    c.r[2].sd[0] = special(static_cast<std::uint32_t>(kind)) ? kind : 0xFF;
     return 0;
 }
 

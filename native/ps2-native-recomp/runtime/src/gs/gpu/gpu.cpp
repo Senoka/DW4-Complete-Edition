@@ -657,6 +657,7 @@ struct Batch {
     std::vector<std::uint32_t> mips;  // kMipWords per setup, the same index as `setups` (make_mip)
     bool any_mip = false;             // a setup of the batch has mipmap words that are not zero: the table goes to the chip
     std::uint32_t setup_serial = 0;  // the cache serial of the setup that is the last one of `setups`; 0: none (see draw)
+    bool slow = false;               // it has a shape the card cannot do (PS2_CARD_CUT)
     std::uint8_t setup_mip_mask = 0; // bitmask of mip levels already recorded in g_batch_reads for the current setup
     std::uint64_t key = ~0ull;
     int minx = 1 << 30, miny = 1 << 30, maxx = -1, maxy = -1;
@@ -3954,6 +3955,7 @@ std::uint32_t enhance_watch(std::uint32_t prim, const std::uint32_t *setup, cons
     return enhance::kInScene | (sc.stage == Scene::kPeople ? enhance::kPeople : 0u) | (flat ? 0u : enhance::kPerspective) | (prim == 4 && !(g_corners & 1u) ? enhance::kOdd : 0u);
 }
 
+std::uint64_t g_card_cuts = 0;  // batches ended because the card can do the one part and not the other (draw)
 #include "card.inl"
 
 // ---- Pictures left out (leave_out)
@@ -4013,6 +4015,34 @@ void flush_batch() {
     }
     if (b.zwrite && prims > 32) note_screen_buffer(b.fbp);
     if (card_batch(prims)) return;
+    static const std::uint64_t slow_at = [] { const std::string v = os::env("PS2_SLOW_LIST"); return v.empty() ? 0ull : std::strtoull(v.c_str(), nullptr, 10); }();
+    if (slow_at && frame_count() >= slow_at && frame_count() < slow_at + 2) {  // PS2_SLOW_LIST=<frame>: the shapes of every batch the card did not take, and why
+        const Range fb = pages(b.fbp, b.fbw, b.fpsm, b.minx, b.miny, b.maxx, b.maxy), z = pages(b.zbp, b.fbw, b.zpsm, b.minx, b.miny, b.maxx, b.maxy);
+        std::fprintf(stderr, "[slow] frame %llu: %u shapes, fb %X box %d,%d-%d,%d zwrite %d stage %d\n", static_cast<unsigned long long>(frame_count()), prims, b.fbp, b.minx, b.miny, b.maxx, b.maxy, b.zwrite, static_cast<int>(g_scene.stage));
+        std::uint32_t from = 0;
+        std::string last;
+        for (std::uint32_t i = 0; i <= prims; ++i) {
+            std::string now;
+            if (i < prims) {
+                const std::uint32_t *rec = b.prims.data() + i * kPrimWords, *s = b.setups.data() + rec[0] * kSetupWords;
+                g_card_why = "";
+                const std::uint32_t key = card_key(s);
+                char text[200];
+                const Range tex = s[0] & 2u ? region(s[12], s[13], s[14], 0, 0, (1 << (s[15] & 0xFFu)) - 1, (1 << (s[15] >> 8)) - 1) : Range{};
+                const bool own = (s[0] & 2u) && (tex.overlaps(fb.lo, fb.hi) || (b.zwrite && tex.overlaps(z.lo, z.hi)));
+                std::snprintf(text, sizeof text, "%s%s | kind %u tex %X/%u/%X flags %X mode %X", key == kCardNo ? g_card_why : "", own ? " OWN" : "", rec[1] & kKindMask, s[0] & 2u ? s[12] : 0, s[13], s[14], s[0], s[7]);
+                now = text;
+            }
+            if (i == prims || now != last) {
+                if (i) {
+                    int bx[4] = {9999, 9999, -1, -1};
+                    for (std::uint32_t k = from; k < i; ++k) { const std::uint32_t *r = b.prims.data() + k * kPrimWords; bx[0] = std::min<int>(bx[0], r[2] & 0xFFFF), bx[1] = std::min<int>(bx[1], r[2] >> 16), bx[2] = std::max<int>(bx[2], r[3] & 0xFFFF), bx[3] = std::max<int>(bx[3], r[3] >> 16); }
+                    std::fprintf(stderr, "[slow]   %u-%u %s | %d,%d-%d,%d\n", from, i - 1, last.c_str(), bx[0], bx[1], bx[2], bx[3]);
+                }
+                from = i, last = now;
+            }
+        }
+    }
     // Queue the painter command in order even when the helper builds its lists. The card path needs the command index now, while finish_tiles can
     // fill in the list offsets and dispatch size later, before submit encodes either kind of work.
     finish_tiles(false);
@@ -4470,6 +4500,7 @@ void loop() {
 #elif defined(__linux__)
     pthread_setname_np(pthread_self(), "ps2 submit");
 #endif
+    ps2::tune_helper_thread();  // never on low power, as the other threads: behind another window Windows may think so
     std::unique_lock<std::mutex> lock(g_state->mutex);
     for (;;) {
         g_state->cv.wait(lock, [] { return g_state->busy; });
@@ -6922,6 +6953,26 @@ void draw(const State &st, const Vertex *v, int count) {
         }
     }
     const Range &tex = cache.tex;
+    // One shape the card cannot do sends its whole batch the slow way (card_batch). A game lays its last picture over the new one, or a tint that goes by the alpha that is there, and then draws
+    // map, bars and names: some hundred plain shapes that went along with it, half a millisecond at a castle's wall. So the batch ends where the one kind follows the other. A few times a picture at
+    // most: where they take turns, many small batches would cost more than one slow one. Off (2026-12-29): it saved the card 0.08 ms, but in the largest battle every third run was 7 % slower with it. PS2_CARD_CUT=1 to try.
+    static const bool cuts = g_card_on && os::env("PS2_CARD_CUT") == "1";
+    if (cuts && !g_live && (b.prims.empty() || b.setup_serial != cache.serial)) {
+        static std::uint64_t picture = 0;
+        static int left = 0;
+        if (picture != frame_count()) picture = frame_count(), left = 32;
+        bool slow = card_key(setup) == kCardNo;
+        if (!slow && (flags & 2u)) {
+            const Range color = pages(setup[1], setup[2], setup[3], static_cast<int>(setup[10] & 0xFFFFu), static_cast<int>(setup[11] & 0xFFFFu), static_cast<int>(setup[10] >> 16), static_cast<int>(setup[11] >> 16));
+            slow = tex.overlaps(color.lo, color.hi);
+        }
+        if (!b.prims.empty() && b.slow != slow && left > 0) {
+            --left, ++g_card_cuts;
+            g_why = kWhyRoute;
+            emit_all();
+        }
+        b.slow = b.prims.empty() ? slow : b.slow || slow;
+    }
     std::uint32_t mip_lo = 0, mip_hi = 0;
     if (b.prims.empty()) g_filter = filter_now();
     if ((flags & 2u) && cache.mip_top) {
@@ -7340,6 +7391,13 @@ void depth_view(const State &s, std::uint64_t id) {
     free->state = Probe::kRecorded;
     free->order = ++g_probe_order;
     g_probing = true;
+}
+
+// What was left out would have ended the scene, as displays do. So it ends here too: else the effects would also cover what the game draws after it, and look different with and without it
+void enhance_left_out() {
+    if (g_mode == Mode::off || !g_enhancing) return;
+    if (g_scene.stage == Scene::kPeople) enhance_light();
+    if (g_scene.stage == Scene::kLit) enhance_finish();
 }
 
 void enhance_view(const State &, std::uint64_t id) {

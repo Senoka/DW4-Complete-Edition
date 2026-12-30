@@ -14,7 +14,7 @@ import sys
 BASE = 0x05300000
 WORD_DROP = 0  # how much lower the choices' words stand in their cells
 MAGIC = 0x4D344544  # "DE4M"
-VERSION = 21         # dw4ce_menu.cpp knows it too
+VERSION = 27         # dw4ce_menu.cpp knows it too
 ARCHIVE = 178       # the pictures of the Option menu in LINKDATA
 SELECT_ARCHIVE, SELECT_MODEL = 21, 13  # those of the character select screen; SELECT MODEL among them
 OFFICERS = 0x80     # where in the header the address of SELECT OFFICER is; behind it that of the second page's letters, and their height
@@ -24,14 +24,16 @@ LABEL_ROW, CELL_W, CELL_H = 30, 96, 32
 PAGE_W = 256
 # the labels of the page in the order of its rows, two for the game's own Settings page and one for its Sound page, then the words of the choices
 LABELS = ['VIEW DISTANCE', 'TROOP DISTANCE', 'SOLDIERS', 'FIELD OF VIEW', 'CAMERA HEIGHT', 'TURN CAMERA', 'CENTER CAMERA', 'ATTACK CAMERA', 'CPU POWER', 'FPS UNLOCK', 'DEFAULT',
-          'SOUNDS AT ONCE']  # the last one for the SOUND page
-WORDS = ['OFF', 'ON', 'INVERT']
+          'SOUNDS AT ONCE', 'SOUND DISTANCE', 'ALLY BARS', 'HEALTH BARS']  # two for the SOUND page, two for SETTINGS
+WORDS = ['OFF', 'ON', 'INVERT', 'SQUAD', 'DW2']
 SETTINGS = ['SQUAD SIZE', 'MASS BATTLES', 'TURN LOCK', 'UNIQUE OFFICERS', 'HORSE WHISTLE',
-            'NAMES AND LIFE', 'MUSOU PAUSE', 'CHARGE REWARD', 'SMARTER CPU', 'BATTLE FIXES']  # our rows of the SETTINGS page, five at a time
+            'NAMES AND LIFE', 'MUSOU PAUSE', 'CHARGE REWARD', 'SMARTER CPU', 'BATTLE FIXES',
+            'WEAPON LOOT', 'RARE WEAPON LOOT', 'STAGE DIFFICULTY', 'BODYGUARD FORCE']  # our rows of the SETTINGS page, but for the last two of LABELS
 SIZES = ['NORMAL', 'LARGE', 'HUGE', 'OFF', 'ON', 'L3', 'D-PAD']
-EFFECTS = ['EFFECTS', 'SHADOWS', 'AMBIENT OCCLUSION', 'LIGHTING', 'SURFACES', 'GLOW', 'SUNBEAMS', 'DEPTH OF FIELD', 'COLORS', 'ANTI-ALIASING', 'DEFAULT']  # the second page
+EFFECTS = ['EFFECTS', 'SHADOWS', 'SHADOW DISTANCE', 'AMBIENT OCCLUSION', 'LIGHTING', 'SURFACES', 'GLOW', 'SUNBEAMS', 'DEPTH OF FIELD', 'COLORS', 'ANTI-ALIASING', 'DEFAULT']  # the second page
 SWITCH = ['OFF', 'ON']
-SCREEN = ['RESOLUTION', 'UPSCALING', 'TEXTURE FILTER', 'SOLDIER DETAIL', 'SCENERY DETAIL', 'ASPECT RATIO', 'VSYNC', 'FRAME SKIP', 'RENDERER', 'BUTTONS', 'DEFAULT']  # the third
+SCREEN = ['RESOLUTION', 'UPSCALING', 'TEXTURE FILTER', 'SOLDIER DETAIL', 'SCENERY DETAIL', 'ASPECT RATIO', 'VSYNC', 'FRAME SKIP', 'RENDERER', 'BUTTONS', 'FULL SCREEN', 'DEFAULT']  # the third
+BESIDE = {'FULL SCREEN': ('VSYNC', 97), 'SHADOW DISTANCE': ('GLOW', 84)}  # that picture is as high as it can be: this label stands in the row of a short one, from this column on
 SCREEN_WORDS = ['OFF', 'ON', '4:3', '16:9', 'FSR', 'PS2', 'XBOX', 'DIRECTX', 'VULKAN']
 WIDE_WORDS, WIDE_CELL = ('DIRECTX', 'VULKAN'), 124  # drawn narrower, like the game's own BEGINNER
 GAME_WORDS = {'NORMAL': (96, 0), 'OFF': (96, 32), 'ON': (0, 32)}  # their cells in the pictures of the choices
@@ -418,16 +420,17 @@ def narrower(line, first, last, width):
 LABEL_ENDS = 214  # where a label has to end: the bars and choices beside it begin behind
 
 
-def fitted(rows, end):
+def fitted(rows, end, most=None):
     """The rows of `compose`, narrower when the text is too long for its place."""
-    if end <= LABEL_ENDS:
+    most = most or LABEL_ENDS
+    if end <= most:
         return rows, end
-    last, width, out = len(rows[0]), LABEL_ENDS - 9 + len(rows[0]) - end, []
+    last, width, out = len(rows[0]), most - 9 + len(rows[0]) - end, []
     for row in rows:
         alpha = narrower([a for _, a in row], 9, last, width)
         bright = narrower([b * a for b, a in row], 9, last, width)
         out.append([(0.0, 0.0)] * 9 + [(b / a if a > 0.02 else 0.0, a) for b, a in zip(bright, alpha)])
-    return out, LABEL_ENDS
+    return out, most
 
 
 def nearest(palette, brightness, alpha, colour, full):
@@ -490,22 +493,26 @@ TITLE = {'G': (8, 132, 150, 0), 'R': (2, 104, 121, 0), 'A': (10, 26, 44, 0), 'P'
 
 def lettering(p, alphabet, styles, palette, labels, words):
     """The picture of a page's lettering: its labels, below one another, then the words of its choices in grey and in yellow."""
-    page_h = (len(labels) * LABEL_ROW + len(words) * CELL_H - 1) // 4 * 4  # the last four rows of a cell are empty, and not drawn: 640 rows end with a page of video memory
+    rows_there = [t for t in labels if t not in BESIDE]
+    page_h = (len(rows_there) * LABEL_ROW + len(words) * CELL_H - 1) // 4 * 4  # the last four rows of a cell are empty, and not drawn: 640 rows end with a page of video memory
     assert page_h <= 640
     clear = next(k for k, v in enumerate(palette) if v[3] == 0)
     page, ends = [clear] * (PAGE_W * page_h), []
     for i, text in enumerate(labels):
-        rows, end = fitted(*compose(alphabet, text))
+        rows, end = fitted(*compose(alphabet, text), PAGE_W - 4 - BESIDE[text][1] if text in BESIDE else None)
         ends.append(end)
+        host, column = BESIDE.get(text, (text, 0))
+        i = rows_there.index(host)
+        assert column + end <= PAGE_W and not any(BESIDE.get(t, ('', 0))[0] == text and end > BESIDE[t][1] + 9 for t in labels)
         for y, line in enumerate(rows):
-            for x, (b, a) in enumerate(line):
+            for x, (b, a) in enumerate(line, column):
                 if a > 0.02 and x < PAGE_W:
                     page[(i * LABEL_ROW + y) * PAGE_W + x] = nearest(styles[0][0], b, a, styles[0][1], styles[0][2])
     for i, text in enumerate(words):
         rows, end = compose(alphabet, text)
         cell_w = WIDE_CELL if text in WIDE_WORDS else CELL_W
         shift = (cell_w - (end - 13)) // 2 - 13
-        top = len(labels) * LABEL_ROW + i * CELL_H
+        top = len(rows_there) * LABEL_ROW + i * CELL_H
         if text in GAME_WORDS:  # the menu has it in both colours
             for k in (1, 2):
                 for y in range(CELL_H):

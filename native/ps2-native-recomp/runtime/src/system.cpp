@@ -980,7 +980,7 @@ void request_iop_sync() {
 
 // In the middle of a slice: the time so far is kept, and what is left of the budget is made to last until the same moment as before
 void set_ee_speed(int percent) {
-    const std::int64_t v = std::clamp(percent, 100, 400);
+    const std::int64_t v = std::clamp(percent, 100, 3200);
     if (g_ee_speed_fixed || v == g_ee_speed) return;
     const std::int64_t left = std::max<std::int64_t>(g_cpu.budget, 0) * v / g_ee_speed, over = std::min<std::int64_t>(g_cpu.budget, 0);
     g_base = now();
@@ -994,8 +994,8 @@ static void setup_ee_speed() {
     if (setting.empty()) return;
     char *end = nullptr;
     const long v = std::strtol(setting.c_str(), &end, 10);
-    if (!end || *end || v < 100 || v > 400) {
-        std::fprintf(stderr, "[ee] PS2_EE_SPEED=%s is not a percent from 100 to 400: ignored\n", setting.c_str());
+    if (!end || *end || v < 100 || v > 3200) {
+        std::fprintf(stderr, "[ee] PS2_EE_SPEED=%s is not a percent from 100 to 3200: ignored\n", setting.c_str());
         return;
     }
     g_ee_speed = v;
@@ -1377,6 +1377,9 @@ int __stdcall SetProcessInformation(void *, int, void *, unsigned long);
 unsigned long __stdcall GetCurrentProcessorNumber(void);
 int __stdcall GetSystemCpuSetInformation(void *, unsigned long, unsigned long *, void *, unsigned long);
 int __stdcall SetThreadSelectedCpuSets(void *, const unsigned long *, unsigned long);
+int __stdcall GetSystemTimes(void *, void *, void *);
+int __stdcall GetProcessTimes(void *, void *, void *, void *, void *);
+int __stdcall SetProcessDefaultCpuSets(void *, const unsigned long *, unsigned long);
 }
 #endif
 
@@ -1440,7 +1443,7 @@ const std::vector<unsigned long> &fast_cores() {
             if (c.speed == best) {
                 const bool second = std::find(cores.begin(), cores.end(), c.core) != cores.end();  // the other half of a core that is on the list
                 if (!second) cores.push_back(c.core);
-                if (!second || wanted == "2") found.push_back(c.id);
+                if (!second || wanted == "2" || wanted == "4") found.push_back(c.id);
             }
         if (cores.size() < 4) found.clear();
         return found;
@@ -1456,6 +1459,12 @@ const std::vector<unsigned long> &fast_cores() {
 void stay_on_fast_cores(int thread) {
     const auto &fast = fast_cores();
     if (fast.empty()) return;
+    if (static const bool whole = os::env("PS2_FAST_CORES") == "4"; whole) {  // the whole program, with the threads of the graphics driver: every half of every fast core
+        static const bool set = SetProcessDefaultCpuSets(GetCurrentProcess(), fast.data(), static_cast<unsigned long>(fast.size())) != 0;
+        static std::atomic<bool> told{false};
+        if (!told.exchange(true)) std::fprintf(stderr, "[cores] the program: %u places on fast cores%s\n", static_cast<unsigned>(fast.size()), set ? "" : " (Windows refused)");
+        return;
+    }
     static const bool common = os::env("PS2_FAST_CORES") == "1" || os::env("PS2_FAST_CORES") == "2";
     const std::size_t each = fast.size() >= 6 ? 2 : 1, from = common ? 0 : static_cast<std::size_t>(thread) * each;
     std::size_t to = common ? fast.size() : thread < 3 ? from + each : fast.size(), start = from;
@@ -1499,9 +1508,67 @@ void thread_tune(Who who) {
 #endif
 }
 
+#ifdef _WIN32
+struct CoreTally {
+    std::atomic<std::uint32_t> all[3]{}, small[3]{};
+    std::atomic<std::uint32_t> mhz{0}, mhz_least{0};
+} g_tally;
+// Bit n: the logical processor n is on a small core
+std::uint64_t small_cores() {
+    static const std::uint64_t mask = [] {
+        unsigned long bytes = 0;
+        GetSystemCpuSetInformation(nullptr, 0, &bytes, GetCurrentProcess(), 0);
+        std::vector<std::uint8_t> room(bytes);
+        if (!bytes || !GetSystemCpuSetInformation(room.data(), bytes, &bytes, GetCurrentProcess(), 0)) return std::uint64_t{0};
+        std::uint8_t best = 0;
+        std::uint64_t found = 0;
+        for (int round = 0; round < 2; ++round)
+            for (std::size_t at = 0; at + 24 <= bytes;) {
+                std::uint32_t size;
+                std::memcpy(&size, &room[at], 4);
+                if (!round) best = std::max(best, room[at + 18]);
+                else if (room[at + 18] < best && room[at + 14] < 64) found |= std::uint64_t{1} << room[at + 14];
+                if (!size) break;
+                at += size;
+            }
+        return found;
+    }();
+    return mask;
+}
+void core_tally(Who who) {
+    const int w = static_cast<int>(who);
+    g_tally.all[w].fetch_add(1, std::memory_order_relaxed);
+    if (small_cores() >> (GetCurrentProcessorNumber() & 63u) & 1u) g_tally.small[w].fetch_add(1, std::memory_order_relaxed);
+    if (who != Who::Emulation) return;
+    using Clock = std::chrono::steady_clock;
+    static Clock::time_point next{};
+    const auto start = Clock::now();
+    if (start < next) return;
+    next = start + std::chrono::seconds(1);
+    // A chain of multiplications, each waits for the one before: three clocks on a fast core (more on a small one, which then looks slower than it is). (Additions of small numbers the newest cores do without any time at all.) The best of three is not interrupted. About 6 microseconds, once a second
+    double best = 0;
+    for (int k = 0; k < 3; ++k) {
+        std::uint64_t x = static_cast<std::uint64_t>(k);
+        const auto from = Clock::now();
+        for (int i = 0; i < 1000; ++i) {
+#if defined(__x86_64__)
+            __asm__ volatile("imul %0, %0\n imul %0, %0\n imul %0, %0\n imul %0, %0\n" : "+r"(x) : : "cc");
+#endif
+        }
+        const double ns = std::chrono::duration<double, std::nano>(Clock::now() - from).count();
+        if (ns > 0) best = std::max(best, 12000.0 / ns);
+    }
+    const auto mhz = static_cast<std::uint32_t>(best * 1000);
+    g_tally.mhz.store(mhz, std::memory_order_relaxed);
+    const std::uint32_t least = g_tally.mhz_least.load(std::memory_order_relaxed);
+    if (!least || mhz < least) g_tally.mhz_least.store(mhz, std::memory_order_relaxed);
+}
+#endif
+
 // Called once per frame (emulation thread), per work item (vector-unit thread) or per loop (window thread); cheap.
 void core_sample(Who who) {
 #ifdef _WIN32
+    core_tally(who);
     static const bool on = !os::env("PS2_CORES").empty();
     if (!on) return;
     const unsigned long cpu = GetCurrentProcessorNumber();
@@ -1527,6 +1594,28 @@ void core_sample(Who who) {
 #endif
 }
 
+}
+
+CoreTale core_tale() {
+    CoreTale t{{-1, -1, -1}, 0, 0, -1};
+#ifdef _WIN32
+    std::uint64_t idle = 0, kernel = 0, user = 0, made = 0, ended = 0, my_kernel = 0, my_user = 0;  // in tenths of a microsecond; the kernel's holds the idle time
+    static std::uint64_t was_busy = 0, was_mine = 0;
+    static std::chrono::steady_clock::time_point was{};
+    const auto time = std::chrono::steady_clock::now();
+    if (GetSystemTimes(&idle, &kernel, &user) && GetProcessTimes(GetCurrentProcess(), &made, &ended, &my_kernel, &my_user)) {
+        const std::uint64_t busy = kernel + user - idle, mine = my_kernel + my_user;
+        const double passed = std::chrono::duration<double>(time - was).count() * 1e7;
+        if (was_busy && passed > 1e6) t.others = std::max(0.0, (static_cast<double>(busy - was_busy) - static_cast<double>(mine - was_mine)) / passed);
+        was_busy = busy, was_mine = mine, was = time;
+    }
+    for (int i = 0; i < 3; ++i) {
+        const std::uint32_t all = g_tally.all[i].exchange(0), small = g_tally.small[i].exchange(0);
+        if (all && small_cores()) t.small[i] = static_cast<int>(small * 100ull / all);
+    }
+    t.ghz = g_tally.mhz.load() / 1000.0, t.ghz_least = g_tally.mhz_least.exchange(0) / 1000.0;
+#endif
+    return t;
 }
 
 void tune_helper_thread() {

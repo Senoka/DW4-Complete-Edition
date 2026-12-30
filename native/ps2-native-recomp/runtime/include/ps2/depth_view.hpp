@@ -21,4 +21,7 @@ struct DepthView {
 // The newest one of a view that has arrived; false when it is the one `out` holds already, or none came yet. Any thread.
 bool depth_view(unsigned view, DepthView &out);
 
+// From a write of 1 to this register to a write of 0 no shape is drawn. Everything else in the drawing list is done, so what comes later finds the state the list would have left.
+inline constexpr std::uint32_t kNoShapesRegister = 0x65;  // no register of the real chip has this number
+
 }  // namespace ps2

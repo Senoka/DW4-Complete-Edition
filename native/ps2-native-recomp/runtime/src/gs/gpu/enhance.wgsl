@@ -1021,7 +1021,8 @@ fn e_light(@builtin(global_invocation_id) gid: vec3<u32>) {
         let h = normalize(view + e.sun.xyz);
         let grain = e_bright(base);
         let grey = 1.0 - clamp((max(max(was.x, was.y), was.z) - min(min(was.x, was.y), was.z)) * 3.0, 0.0, 1.0);
-        let shine = select(select(0.04, 0.0, grass), 0.10 + 0.55 * grey * smoothstep(0.02, 0.30, grain), people);
+        // People get no shine and no light along their edges: their bodies are made of so few triangles that both showed them one by one, on faces above all (the owner, 2026-12-29)
+        let shine = select(select(0.04, 0.0, grass), 0.0, people);
         let rough = select(14.0, mix(18.0, 60.0, grey), people);
         let fresnel = 0.04 + 0.96 * pow(1.0 - max(dot(view, h), 0.0), 5.0);
         let spec = pow(max(dot(fine.xyz, h), 0.0), rough) * (rough + 8.0) / 25.0 * (0.25 + fresnel);
@@ -1032,7 +1033,7 @@ fn e_light(@builtin(global_invocation_id) gid: vec3<u32>) {
             let toward = 0.5 + 0.5 * max(-dot(view, e.sun.xyz), 0.0);
             more = more + base * ray * vec3<f32>(1.10, 1.0, 0.62) * smoothstep(0.15, 1.0, info.x) * (0.6 + toward) * mix(1.0, sun, e.shadow.x) * e.light.x * 1.3;
         } else {
-            more = more + shade * edge * e.light.w * select(0.05, 0.5, people) * (0.04 + base);
+            more = more + shade * edge * e.light.w * select(0.05, 0.0, people) * (0.04 + base);
         }
     }
     c = e_shown(e_linear(c) + more);
@@ -1111,7 +1112,9 @@ fn e_air_light(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     let view = normalize(along);
     let toward = max(dot(view, e.sun.xyz), 0.0);
-    let phase = 0.4 + 0.5 * pow(toward, 3.0) + 0.8 * pow(toward, 12.0);
+    // Seen where one looks toward the sun. (Up to 1.21 four tenths of it lay over everything, whichever way one looked: a grey veil that took the colour from dark slopes and from people far
+    // away. The owner, 2026-12-29: "this weird grey coloring in the background")
+    let phase = 0.05 + 0.65 * pow(toward, 3.0) + 1.0 * pow(toward, 12.0);
     textureStore(e_small_out, to, vec4<f32>(vec3<f32>(sum / (30.0 * person) * phase), 1.0));
 }
 

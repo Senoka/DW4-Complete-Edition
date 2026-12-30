@@ -58,6 +58,7 @@ def prepare(game):
     run('prepare.py', elf, there, out)
     if game == 'ce':
         run('mods/build_menu.py', image[disc], index, made('menu.bin'))
+        run('mods/build_armpics.py', image[disc], index, elf, made('armpics.bin'))  # pictures of the soldiers' bow, crossbow and bomb (host/dw4ce_gear.cpp)
         # the officers' names in the lettering of the characters' (host/dw4ce_officer_names.cpp); it takes 15 seconds, so only when it has changed
         script = os.path.join(HERE, 'mods', 'build_names.py')
         if not os.path.exists(made('names.bin')) or os.path.getmtime(made('names.bin')) <= os.path.getmtime(script):
@@ -89,12 +90,14 @@ def prepare(game):
     print('hooks: %d' % len(hooks))
     ours = [f for f in sorted(glob.glob(os.path.join(host, 'dw4ce*.cpp'))) if ('_empires' in os.path.basename(f)) == (game == 'emp')]
     enter = ['34e0c0'] if game == 'emp' else []  # a routine the translator cannot see: the VS course ENDURANCE calls it through a pointer
-    enter += [a.lower() for a in numbers('ENTER', ours)] + ['edt:' + a.lower() for a in numbers('ENTER_EDT', ours)]
+    enter += [a.lower() for a in numbers('ENTER', ours)] + ['edt:' + a.lower() for a in numbers('ENTER_EDT', ours)] + ['res:' + a.lower() for a in numbers('ENTER_RES', ours)]
     have = open(made('entries.txt')).read().split()
     with open(made('entries.txt'), 'a', newline='\n') as f:
         for a in enter:
             if a.startswith('edt:'):  # in the overlay of Edit Mode (host/dw4ce_edited.cpp)
                 a = '0061A800_ovl_edt:%x' % (int(a[4:], 16) - 0x61a800)
+            elif a.startswith('res:'):  # in the overlay of the results (host/dw4ce_loot.cpp)
+                a = '0061A800_ovl_res:%x' % (int(a[4:], 16) - 0x61a800)
             elif len(a) == 6 and a > '61a7ff':  # in the overlay of the character select screen (host/dw4ce_officer_list.cpp), counted from its beginning
                 a = '0061A800_ovl_sel:%x' % (int(a, 16) - 0x61a800)
             if a not in have:

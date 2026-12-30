@@ -15,7 +15,7 @@ struct Cpu;
 namespace dw4ce {
 
 // What the pages of the Option menu set. The numbers here are the original game's: with all of them so it runs as it came on the disc.
-constexpr int kMostSounds = 8;
+constexpr int kMostSounds = 8, kMostReach = 4;
 struct Settings {
     int level_view = 1;    // how far the level and the fog reach, 1 to 5 times the original distance
     int troop_view = 1;    // how far soldiers are drawn and squads are made, 1 to 5 times
@@ -25,28 +25,36 @@ struct Settings {
     int squad = 0;         // people in a squad, leader included; 0: the original 4 to 6
     int power = 1;         // how many times the console's speed the emulated processor may have, 1 to 4
     int sounds = 1;        // how many times the original's sounds may play at once, 1 to kMostSounds
+    int reach = 1;         // from how many times as far away as in the original sounds are heard, 1 to kMostReach
     bool crowded = false;  // no limit on the squads in one place, so none waits behind the front line
     int fov = 45;          // how wide the camera sees in battle, in degrees across a 4:3 picture: 45 (the original) to 90. 16:9 shows more at the sides
     int height = 0;        // how much higher the camera behind the player is, 0 (the original) to graphics::kHeights
     int filter = 0;        // how textures are read, 0 (the original) to graphics::kFilters
     // The effects (ps2/enhance.hpp), all 0 in the original: 0 to 3, sunbeams 0 or 1; shade is AMBIENT OCCLUSION, lens DEPTH OF FIELD, edges ANTI-ALIASING
-    int shadows = 0, shade = 0, light = 0, surfaces = 0, glow = 0, colors = 0, sunbeams = 0, lens = 0, edges = 0;
+    int shadows = 0, shadow_reach = 2, shade = 0, light = 0, surfaces = 0, glow = 0, colors = 0, sunbeams = 0, lens = 0, edges = 0;
     bool turn_lock = true; // an attack turns to the one it hits, whatever the stick says. Off: as in Empires, where the stick comes first (Xtreme Legends only)
     int upscaling = 0;     // how a picture smaller than the screen is enlarged: 0 plainly, 1 with AMD's FSR 1 (ps2/video.hpp)
     int whistle = 1;       // HORSE WHISTLE: the player's horse comes (dw4ce_whistle.cpp). 0 off, 1 with L3, 2 with up on the D-pad
     // from the lists of players (dw4ce_fixes.cpp)
     bool names = false;    // NAMES AND LIFE: over people near by they are always there
+    bool ally_bars = false;  // ALLY BARS (dw4ce_bars.cpp): allied soldiers have life bars too
+    int bars = 0;            // HEALTH BARS: 0 the game's, 1 one for a squad with a block for each who is left, 2 for everybody one like those of Dynasty Warriors 2
     bool musou_pause = true;  // MUSOU PAUSE: everything stands still for a moment when a player begins a Musou attack
     bool charge_reward = false;  // CHARGE REWARD: filling the Musou gauge by hand gives a bonus and some life
     bool smart_cpu = false;  // SMARTER CPU: computer officers parry and finish their strings of blows
     bool fixes = true;     // BATTLE FIXES (on from the start since 2026-12-28, the owner's word): slips in the tables of moves, and whom a bolt of lightning finishes counts
     bool unique = false;   // the better known officers have the weapons and moves of characters that suit them (dw4ce_unique.cpp)
+    // new ways to play, Xtreme Legends only
+    bool loot = false, rare_loot = false;  // WEAPON LOOT, RARE WEAPON LOOT: weapons are found (dw4ce_loot.cpp), the 10th and 11th as well
+    bool stage_choice = false;  // STAGE DIFFICULTY: in Free Mode the player says how hard the map is (dw4ce_stage.cpp)
+    bool force = false;    // BODYGUARD FORCE: a force of several squads in place of the bodyguards (dw4ce_force.cpp)
     int turn = 0;          // the right stick turns the camera; 2: with up and down the other way round
     bool center_attack = false;  // L1 brings the camera behind the player while he attacks
     bool center = false;   // guarding brings the camera behind the player also while running
     bool xbox = false;     // the buttons of an Xbox controller in the games' texts and pictures
     bool frame_skip = false;  // a computer that is too slow leaves pictures out and keeps the speed of the game, instead of going slower
     int fps = 0;           // FPS UNLOCK (ps2/between.hpp): pictures in between, 0 none (60 a second, as in the original), then the steps of graphics::kFps
+    bool full = false;     // full screen, as the window was when the settings were written last (full_screen.hpp)
     bool vsync = true;     // every picture waits for the screen's refresh. Off: it is shown at once, which may tear
     bool vulkan = false;   // which interface of the graphics card draws, from the next start on: Vulkan, or Direct3D 12
     bool original = false; // tests (DW4_ORIGINAL=1): none of the above counts
@@ -119,6 +127,7 @@ void draw_second(const ps2::Cpu &, std::uint32_t view);
 namespace reserve {
 std::uint32_t made(ps2::Cpu &), wanted(ps2::Cpu &), wanted_anywhere(ps2::Cpu &), given(ps2::Cpu &), freed(ps2::Cpu &), patch_full(ps2::Cpu &);
 std::uint32_t take(std::uint32_t size, std::uint32_t align);  // the place, 0: no room
+std::uint32_t pieces();                                              // how many are out
 std::uint32_t file_queued(ps2::Cpu &), files_linked(ps2::Cpu &);
 }
 
@@ -127,6 +136,7 @@ namespace unique {
 void now();                        // no battle is running: everybody as the setting says
 void gained();                     // the values of the played officers were read: their weapons
 std::uint32_t battle(ps2::Cpu &);  // a battle is about to put together which moves it needs
+std::uint32_t weapon_hangs(ps2::Cpu &), figure_hangs(ps2::Cpu &), common_hangs(ps2::Cpu &);  // Xtreme Legends: in which hand the weapon is
 std::uint32_t weapon_asked(ps2::Cpu &), weapon_held(ps2::Cpu &), weapon_equipped(ps2::Cpu &), plain_weapons(ps2::Cpu &);  // for the scenes of the story
 }
 
@@ -159,13 +169,20 @@ bool opens_editor(ps2::Cpu &);
 std::string speed_text();                  // how fast the battle ran since the last call, for the window's title; empty outside a battle
 void every_frame();                        // at every vertical blank, on the emulation thread, before the pads are read
 
+// CPU POWER in percent of the console's processor. The highest step is as much as the game needs: 4 times was not enough for 400 people in one passage (the owner's quick save of
+// 2026-12-29: 100 of 120 pictures at 4 times, all of them from 5 times on), and what it does not need costs nothing
+constexpr int ee_percent(int power) { return power >= 4 ? 1600 : power * 100; }
+
 // The rows of our settings, in both games (dw4ce_menu.cpp): those of the two GRAPHICS pages, the others stand on the games' own pages
 namespace graphics {
 enum Row { level_view, troop_view, soldiers, field_of_view, camera_height, turn_camera, center_camera, attack_centering, cpu_power, fps_unlock, defaults,                   // the battle
-           effects, fx_shadows, fx_shade, fx_light, fx_surfaces, fx_glow, fx_sunbeams, fx_lens, fx_colors, fx_edges, fx_defaults,                        // the effects
-           resolution, upscaling, texture_filter, detail_distance, scenery_detail, aspect, vsync, frame_skip, renderer, buttons, screen_defaults,                           // the screen
+           effects, fx_shadows, fx_reach, fx_shade, fx_light, fx_surfaces, fx_glow, fx_sunbeams, fx_lens, fx_colors, fx_edges, fx_defaults,                        // the effects
+           resolution, upscaling, texture_filter, detail_distance, scenery_detail, aspect, vsync, frame_skip, renderer, buttons, full_view, screen_defaults,                           // the screen
            squad_size, mass_battles, turn_lock, unique_officers, horse_whistle,                                                                          // the battle, on the games' own pages
-           names_and_life, musou_pause, charge_reward, smarter_cpu, battle_fixes, sounds_at_once };
+           names_and_life, musou_pause, charge_reward, smarter_cpu, battle_fixes,
+           weapon_loot, rare_weapon_loot, stage_difficulty, bodyguard_force,
+           ally_bars, health_bars,  // (in both games; behind the others for the sake of the pictures with the names)
+           sounds_at_once, sound_distance };                                                          // these in Xtreme Legends only
 constexpr int kPages = 3, kAllRows = squad_size, kMostRows = effects > resolution - effects ? effects : resolution - effects;  // of all pages, and of the longest one
 constexpr int page_of(int row) { return row >= resolution ? 2 : row >= effects ? 1 : 0; }
 constexpr int first_of(int page) { return page >= 3 ? static_cast<int>(squad_size) : page == 2 ? static_cast<int>(resolution) : page ? static_cast<int>(effects) : 0; }
@@ -192,7 +209,7 @@ bool off(int row);                // DW4_ORIGINAL=1 (tests) and the row has no s
 bool change(int row, int step);   // whether there was anything to change
 bool set_defaults(int row);       // those of the GRAPHICS page with this DEFAULT; the first two not while ORIGINAL GAME is on, like the next two
 void set_battle_defaults();       // those of the rows on the games' own SETTINGS page
-void set_sound_defaults();        // that of sounds at once
+void set_sound_defaults();        // those of the rows on the SOUND page
 std::string description(int row);
 void measure_descriptions(const std::function<int(const std::string &)> &width, int most);  // a test
 void save();  // to the settings file
@@ -233,7 +250,7 @@ std::uint32_t rows_made(ps2::Cpu &), row_count_v0(ps2::Cpu &), row_count_a1(ps2:
     list_glow(ps2::Cpu &), chosen(ps2::Cpu &), title(ps2::Cpu &), input(ps2::Cpu &), glow(ps2::Cpu &), events_places(ps2::Cpu &), icon(ps2::Cpu &), draw(ps2::Cpu &);
 }
 
-// The hooks of the Sound page there: one more row, SOUNDS AT ONCE
+// The hooks of the Sound page there: two more rows, SOUNDS AT ONCE and SOUND DISTANCE
 namespace sound_page {
 std::uint32_t opens(ps2::Cpu &), opened(ps2::Cpu &), down(ps2::Cpu &), up(ps2::Cpu &), defaults(ps2::Cpu &), input(ps2::Cpu &), glow(ps2::Cpu &), draw(ps2::Cpu &),
     test_drawn(ps2::Cpu &), leaves(ps2::Cpu &);
@@ -267,7 +284,7 @@ std::uint32_t row(ps2::Cpu &), box_drawn(ps2::Cpu &), box_seen(ps2::Cpu &), row_
 std::uint32_t strip_two(ps2::Cpu &), strip_one(ps2::Cpu &);  // hooks
 }
 namespace fixes {
-std::uint32_t styles_joined(ps2::Cpu &), parry_loaded(ps2::Cpu &), musou_begun(ps2::Cpu &), gauge_moves(ps2::Cpu &), bolt_thrown(ps2::Cpu &), bolt_made(ps2::Cpu &), somebody_finished(ps2::Cpu &), thing_hits(ps2::Cpu &), blow_meets(ps2::Cpu &);  // hooks
+std::uint32_t how_solid(ps2::Cpu &), styles_joined(ps2::Cpu &), parry_loaded(ps2::Cpu &), musou_begun(ps2::Cpu &), gauge_moves(ps2::Cpu &), bolt_thrown(ps2::Cpu &), bolt_made(ps2::Cpu &), somebody_finished(ps2::Cpu &), thing_hits(ps2::Cpu &), blow_meets(ps2::Cpu &), sign_seen(ps2::Cpu &);  // hooks
 void every_frame();
 void forget();   // a battle is over
 void loaded();   // a state was loaded
@@ -321,7 +338,7 @@ void look();    // once per frame: who is hidden
 void report();  // for DW4_COUNT
 void totals(std::uint64_t &drawn, std::uint64_t &left_out);  // models since the start
 bool from_everyone(std::uint32_t record);  // the person of a drawing record is hidden in every view he is in
-std::uint32_t people_begin(ps2::Cpu &), person_listed(ps2::Cpu &);
+std::uint32_t people_begin(ps2::Cpu &), person_listed(ps2::Cpu &), sun_asked(ps2::Cpu &), sun_laid(ps2::Cpu &);
 }
 
 // Which squads are on the field, and where their people appear (dw4ce_squads.cpp)

@@ -203,9 +203,12 @@ struct Shot {
     }
 } g_shot;
 
+bool g_sun_out = false;  // between the two
+struct Sun { std::uint32_t frames = 0; std::uint64_t turn = 0, left_out = 0, drawn = 0; } g_sun[3];  // the glare of the sun (sun_asked)
 }  // namespace
 
 void forget() {
+    for (Sun &s : g_sun) s.frames = 0;
     for (View &v : g_views) {
         v.frames.fill(0);
         v.last.fine = v.before.fine = false;
@@ -280,8 +283,85 @@ void tell(const std::pair<std::uint32_t, std::uint64_t> *writes, std::uint32_t c
     st32(pk, at + 32 + count * 16), st32(pk + 8, 0);
 }
 
+// The glare of the sun. As soon as the sun lies within what the camera takes in, the games lay it over the picture: a copy of the picture, the sun on it, eight times blurred,
+// and up to fourteen reflections of the lens; each of these reads the picture it is drawn on, which the graphics card does the slow way. They do so behind a castle's wall as well, where
+// nothing of it is left to see: half of what the card had to draw there. So when the last pictures say that whatever lies where the sun is, and well around it, is nearer than the sky, it
+// is left out. In doubt it is drawn, and it must have been hidden for several frames, as with people.
+// DW4_SUN=0: always as the game does it. DW4_SUN=2: found out, but drawn all the same (the picture must not change). DW4_SUN=3: left out wherever it is. DW4_SUN_LOG=1: a line for every picture.
+constexpr float kSunWide = 130, kSunHigh = 65;  // half of what is asked for, in the console's dots
+const char *sun_open(std::uint32_t view, const Vec &sun) {  // why it may be seen; nothing: it is covered
+    const View &v = g_views[view];
+    const DepthView &d = v.depth;
+    const Camera &c = v.cameras[(d.id / 4) % v.cameras.size()], &now = v.last;
+    if (!d.id || !c.fine || c.id != d.id || !now.fine || d.id / 4 + kStale < g_turn || now.id / 4 + 2 < g_turn) return "nothing known";
+    const Vec way{sun.x - now.at.x, sun.y - now.at.y, sun.z - now.at.z};
+    const float away = std::sqrt(way.x * way.x + way.y * way.y + way.z * way.z), moved = apart(now.at, c.at);
+    if (!(away > 1000.0f) || moved > 600.0f) return "too far moved";
+    const auto place = [&](const Camera &k, float &x, float &y) {  // the sky goes along with the camera
+        const Vec p{k.at.x + way.x, k.at.y + way.y, k.at.z + way.z};
+        const auto &m = k.to.m;
+        const auto row = [&](int n) { return p.x * m[0][n] + p.y * m[1][n] + p.z * m[2][n] + m[3][n]; };
+        const float w = row(3);
+        if (w < 100.0f) return false;
+        x = row(0) / w - d.offset_x - static_cast<float>(d.x0), y = row(1) / w - d.offset_y - static_cast<float>(d.y0);
+        return true;
+    };
+    float x = 0, y = 0, nx = 0, ny = 0;
+    if (!place(c, x, y) || !place(now, nx, ny)) return "beside";
+    const float turned_x = std::fabs(nx - x), turned_y = std::fabs(ny - y);
+    if (turned_x > 60 || turned_y > 30) return "turned";
+    const float limit = c.z_far + c.z_near / (away * 0.5f);  // nearer than half of the way to the sky
+    float more_x = turned_x, more_y = turned_y;
+    for (int round = 0; round < 2; ++round) {
+        const int c0 = std::max(static_cast<int>(std::floor((x - kSunWide - more_x) / 8)), 0), c1 = std::min(static_cast<int>(std::floor((x + kSunWide + more_x) / 8)), d.columns - 1);
+        const int r0 = std::max(static_cast<int>(std::floor((y - kSunHigh - more_y) / 4)), 0), r1 = std::min(static_cast<int>(std::floor((y + kSunHigh + more_y) / 4)), d.rows - 1);
+        if (c0 > c1 || r0 > r1) return "beside";
+        std::uint32_t nearest = 0;
+        for (int r = r0; r <= r1; ++r)
+            for (int k = c0; k <= c1; ++k) {
+                const std::size_t i = static_cast<std::size_t>(r) * d.columns + k;
+                if (static_cast<float>(d.deepest[i]) <= limit) return "open";
+                nearest = std::max(nearest, d.nearest[i]);
+            }
+        // a step to the side moves the edge of a near wall before the sky
+        const float wall = std::max(c.z_near / std::max(static_cast<float>(nearest) - c.z_far, 1.0f), 100.0f), step = 1.5f * moved / wall;
+        more_x = turned_x + step * c.scale_x, more_y = turned_y + step * c.scale_y;
+    }
+    return nullptr;
+}
+
+// The games have just asked whether the sun (0xE0 on the stack) lies in a view (s4): v0 is 0 when it does
+std::uint32_t sun_asked(Cpu &c) {
+    static const int way = [] { const char *e = std::getenv("DW4_SUN"); return e ? std::atoi(e) : 1; }();
+    static const bool say = std::getenv("DW4_SUN_LOG") != nullptr;
+    const std::uint32_t view = c.r[20].w[0], at = c.r[29].w[0] + 0xE0;
+    if (say && c.r[2].w[0]) std::fprintf(stderr, "[sun] frame %llu view %u: not in the picture\n", static_cast<unsigned long long>(frame_count()), view);
+    if (!way || view > 2 || c.r[2].w[0] || !on()) return 0;
+    Sun &s = g_sun[view];
+    const char *const why = sun_open(view, {ldf(at), ldf(at + 4), ldf(at + 8)});
+    s.frames = why || g_turn > s.turn + 2 ? 0 : std::min(s.frames + 1, 250u);
+    s.turn = g_turn;
+    const bool out = s.frames >= kPatience || way == 3;
+    if (say) std::fprintf(stderr, "[sun] frame %llu view %u: %s\n", static_cast<unsigned long long>(frame_count()), view, out ? "left out" : why ? why : "covered");
+    ++(out ? s.left_out : s.drawn);
+    if (out && way != 2) {
+        const std::pair<std::uint32_t, std::uint64_t> none{kNoShapesRegister, 1};
+        tell(&none, 1), g_sun_out = true;
+    }
+    return 0;
+}
+
+// The routine is done. Its shapes are left out by the drawing and not here: so everything else it does and sets stays, and the effects of ours come at the same place as with it
+std::uint32_t sun_laid(Cpu &) {
+    if (!g_sun_out) return 0;
+    const std::pair<std::uint32_t, std::uint64_t> all{kNoShapesRegister, 0};
+    tell(&all, 1), g_sun_out = false;
+    return 0;
+}
+
 // The people of a view (a0) are about to be drawn; the level is
 std::uint32_t people_begin(Cpu &c) {
+    sun_laid(c);  // (has long been done: a picture without shapes must never last)
     const std::uint32_t view = c.r[4].w[0];
     objects::draw_second(c, view);
     far_models::view_begins(view);
@@ -370,6 +450,7 @@ void totals(std::uint64_t &drawn, std::uint64_t &left_out) { drawn = g_all_drawn
 void report() {
     std::fprintf(stderr, "[hidden] models drawn %u, left out behind walls %u; newest depth view %llu frames old\n", g_drawn, g_left_out,
                  static_cast<unsigned long long>(g_turn - std::max({g_views[0].depth.id, g_views[1].depth.id, g_views[2].depth.id}) / 4));
+    if (g_sun[0].left_out + g_sun[0].drawn) std::fprintf(stderr, "[hidden] the sun's glare: drawn %llu times, left out behind walls %llu\n", static_cast<unsigned long long>(g_sun[0].drawn), static_cast<unsigned long long>(g_sun[0].left_out));
     g_all_drawn += g_drawn, g_all_left_out += g_left_out;
     g_drawn = g_left_out = 0;
 }

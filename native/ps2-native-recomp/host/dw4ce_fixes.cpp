@@ -11,6 +11,7 @@
 // loaded. A correction is written into those files where they lie in memory, only over the value the original has there, and taken back when the switch is off.
 
 #include "dw4ce_addresses.hpp"
+#include "dw4ce_empires.hpp"
 #include "dw4ce_guest.hpp"
 
 #include "ps2/generated.hpp"
@@ -254,10 +255,10 @@ void every_frame() {
     const Of &o = of();
     const bool battle = ld32(here().characters) != 0;
     if (settings().names && battle) {
-        for (std::uint32_t i = 0; i < 2; ++i) st32(o.shown + i * o.shown_size, 1);
+        for (std::uint32_t i = 0; i < 2; ++i) st32(running() == Game::Empires ? empires::bars_shown(i) : o.shown + i * o.shown_size, 1);
         g.names = true;
     } else if (g.names) {
-        if (battle) for (std::uint32_t i = 0; i < 2; ++i) st32(o.shown + i * o.shown_size, ld8(o.saved + i * o.saved_size) & 1u);
+        if (battle) for (std::uint32_t i = 0; i < 2; ++i) st32(running() == Game::Empires ? empires::bars_shown(i) : o.shown + i * o.shown_size, ld8(o.saved + i * o.saved_size) & 1u);
         g.names = false;
     }
     if (g.loaded && g.tables != switches()) correct_tables();
@@ -304,6 +305,32 @@ std::uint32_t blow_meets(Cpu &c) {
     std::fprintf(stderr, "[blow] %llu %u -> %u move %u at %.1f flags %08X power %u life %d gauge %d motion %u far %.0f%s\n", static_cast<unsigned long long>(frame_count()), who, whom, there ? ld16(m + 0x40) : 0,
                  there ? ldf(m + 0x44) : 0.0f, ld32(row + 4), ld8(row + 0xB), static_cast<std::int16_t>(ld16(v + 0x1DE)) >> 4, there ? static_cast<std::int16_t>(ld16(m + 0x1E4)) >> 4 : 0, ld16(v + 0x40),
                  there ? std::hypot(ldf(v) - ldf(m), ldf(v + 8) - ldf(m + 8)) : 0.0f, there && row == ld32(m + 0x60) ? "" : " thing");
+    return 0;
+}
+
+// XL 0x19AC78, Empires 0x195BEC: v0 says whether somebody's head lies outside what the camera sees (0x103E30), then he gets neither name nor life bar. The depth is asked too, against the
+// place's own distance (3,000 to 8,000), and with VIEW DISTANCE raised people are drawn beyond that. Who is out for his depth alone gets them. (sp + 0x1C0 the matrix, 0x250 the place, 0x170
+// and 0x160 the borders, times w.)
+std::uint32_t sign_seen(Cpu &c) {
+    if (!c.r[2].w[0] || settings().level_view <= 1) return 0;
+    const std::uint32_t sp = c.r[29].w[0];
+    float v[4], at[4];
+    for (int i = 0; i < 4; ++i) at[i] = ldf(sp + 0x250 + static_cast<std::uint32_t>(i) * 4);
+    for (std::uint32_t k = 0; k < 4; ++k) v[k] = ldf(sp + 0x1C0 + k * 4) * at[0] + ldf(sp + 0x1D0 + k * 4) * at[1] + ldf(sp + 0x1E0 + k * 4) * at[2] + ldf(sp + 0x1F0 + k * 4);
+    if (!(v[3] > 0)) return 0;
+    for (std::uint32_t k = 0; k < 2; ++k) {
+        const float a = ldf(sp + 0x170 + k * 4) * v[3], b = ldf(sp + 0x160 + k * 4) * v[3];
+        if (v[k] < std::min(a, b) || v[k] > std::max(a, b)) return 0;
+    }
+    c.r[2].sd[0] = 0;
+    return 0;
+}
+
+// XL 0x1DED38: a0 is how solid somebody shall be drawn, 0 to 0x80, and he goes there by 8 a picture. What a player rides is drawn at 0x30 while it is before him. In XL one instruction
+// (0x1DEC98) makes this 0x30 and the 0x30 for "has no place among the drawn"; the second is larger with more people, and the elephant went for a number no byte holds: from nothing to
+// twice as bright, over and over (the owner, 2026-12-29). Empires has two instructions for it.
+std::uint32_t how_solid(Cpu &c) {
+    if (c.r[4].w[0] > 0x80) c.r[4].sd[0] = 0x30;
     return 0;
 }
 

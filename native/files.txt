@@ -29,6 +29,7 @@ native/licenses/mingw-w64-runtime.txt
 native/licenses/sdl2.txt
 native/licenses/wgpu-native-apache.txt
 native/licenses/wgpu-native-mit.txt
+native/mods/build_armpics.py
 native/mods/build_begins.py
 native/mods/build_editor.py
 native/mods/build_emp.py
@@ -70,6 +71,8 @@ native/ps2-native-recomp/host/dw4ce.cpp
 native/ps2-native-recomp/host/dw4ce.hpp
 native/ps2-native-recomp/host/dw4ce_addresses.cpp
 native/ps2-native-recomp/host/dw4ce_addresses.hpp
+native/ps2-native-recomp/host/dw4ce_bars.cpp
+native/ps2-native-recomp/host/dw4ce_bars.hpp
 native/ps2-native-recomp/host/dw4ce_begins.inc
 native/ps2-native-recomp/host/dw4ce_camera.cpp
 native/ps2-native-recomp/host/dw4ce_card.cpp
@@ -89,6 +92,10 @@ native/ps2-native-recomp/host/dw4ce_far.cpp
 native/ps2-native-recomp/host/dw4ce_figures.cpp
 native/ps2-native-recomp/host/dw4ce_figures.hpp
 native/ps2-native-recomp/host/dw4ce_fixes.cpp
+native/ps2-native-recomp/host/dw4ce_force.cpp
+native/ps2-native-recomp/host/dw4ce_force.hpp
+native/ps2-native-recomp/host/dw4ce_gear.cpp
+native/ps2-native-recomp/host/dw4ce_gear.hpp
 native/ps2-native-recomp/host/dw4ce_guest.hpp
 native/ps2-native-recomp/host/dw4ce_hidden.cpp
 native/ps2-native-recomp/host/dw4ce_icons.cpp
@@ -97,6 +104,8 @@ native/ps2-native-recomp/host/dw4ce_kingdoms.inc
 native/ps2-native-recomp/host/dw4ce_land.cpp
 native/ps2-native-recomp/host/dw4ce_looks.cpp
 native/ps2-native-recomp/host/dw4ce_looks.inc
+native/ps2-native-recomp/host/dw4ce_loot.cpp
+native/ps2-native-recomp/host/dw4ce_loot.hpp
 native/ps2-native-recomp/host/dw4ce_mainmenu.cpp
 native/ps2-native-recomp/host/dw4ce_memory.cpp
 native/ps2-native-recomp/host/dw4ce_menu.cpp
@@ -110,6 +119,7 @@ native/ps2-native-recomp/host/dw4ce_officer_painting.cpp
 native/ps2-native-recomp/host/dw4ce_officers.cpp
 native/ps2-native-recomp/host/dw4ce_playlog.cpp
 native/ps2-native-recomp/host/dw4ce_squads.cpp
+native/ps2-native-recomp/host/dw4ce_stage.cpp
 native/ps2-native-recomp/host/dw4ce_thin.cpp
 native/ps2-native-recomp/host/dw4ce_thin.hpp
 native/ps2-native-recomp/host/dw4ce_unique.cpp
@@ -117,6 +127,7 @@ native/ps2-native-recomp/host/dw4ce_unique.inc
 native/ps2-native-recomp/host/dw4ce_whistle.cpp
 native/ps2-native-recomp/host/dw4ce_wide.cpp
 native/ps2-native-recomp/host/dw4ce_wide_rests.hpp
+native/ps2-native-recomp/host/full_screen.hpp
 native/ps2-native-recomp/host/keymap.cpp
 native/ps2-native-recomp/host/keymap.hpp
 native/ps2-native-recomp/host/main.cpp

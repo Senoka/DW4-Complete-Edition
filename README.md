@@ -61,7 +61,14 @@ At first the game plays as it did on the PlayStation 2; only the horse whistle a
 - **Horse whistle:** L3, or up on the D-pad if you prefer it, calls your horse: the one of your harness, else the one you rode last, else a plain one. Hold the button and you get on as soon as it is there.
 - **Battle fixes:** mistakes of the original in some attacks are corrected. Kills by the bolt of the lightning orb count for you, the last blow of Xiahou Dun's Musou and Zhang Fei's sixth hit more often,
   Zhou Yu's fourth charge always goes on to its end, the third charge of Sun Quan, Yuan Shao, Yue Ying and Zhu Rong has its element, Lu Bu's Musou ends with a smash on the ground, his and Zhang Fei's shout break a guard, and more.
+- **Weapon loot** (Extreme Legends): defeated officers drop weapons with random bonuses, and weapons no longer level up. Each officer leaves one thing, a weapon or what the game drops otherwise. All of them go into one inventory, and everybody can use all of them.
+  Under EQUIPMENT you give a weapon up to put one of its bonuses on another. The harder the stage and the difficulty, the better the finds.
+- **Rare weapon loot** (Extreme Legends): the 10th and 11th weapons are found the same way, instead of being won by special conditions.
+- **Stage difficulty** (Extreme Legends): in Free Mode you choose with left and right how hard a stage is.
+- **Bodyguard force** (Extreme Legends): in place of the bodyguards you lead up to six squads. Which soldiers you can choose, how many squads, and whether officers lead them depends on your rank; some kinds have to be earned. With weapon loot on as well, the squads gain levels and carry weapons and items of their own.
+  With the order to attack they march the way you face.
 - **Names and life:** the names and life bars of people near you stay on the screen.
+- **Health bars:** as in the original, slim ones as in Dynasty Warriors 2, or one for each squad that shows how many of it are left. Allied soldiers can have them too.
 - **Musou pause:** off lets the battle go on while a Musou attack begins.
 - **Charge reward:** filling the Musou gauge by hand, from half or less, gives some life and a random bonus for 30 seconds.
 - **Smarter CPU:** computer officers have a real parry, and those with a sword go past their fourth blow.
@@ -75,7 +82,7 @@ At first the game plays as it did on the PlayStation 2; only the horse whistle a
 A game controller works at once. On the keyboard: **W A S D** moves, the arrow keys are the D-pad, **I J K L** is the right stick, the
 mouse buttons, **Space**, **E**, **Q**, **R**, **F** and **Shift** are the buttons, **Esc** is Start.
 
-**F5** quick save · **F8** quick load · **F9** report a problem · **F11** full screen. All settings are in the games' own options; other keyboard keys: `native/saves/keys.ini`.
+**F5** quick save · **F8** quick load · **F9** report a problem · **F11** full screen (also OPTIONS, GRAPHICS, page 3, and the game remembers it). All settings are in the games' own options; other keyboard keys: `native/saves/keys.ini`.
 
 ## When something goes wrong
 

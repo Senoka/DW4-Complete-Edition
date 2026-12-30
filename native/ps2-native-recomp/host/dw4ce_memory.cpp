@@ -51,6 +51,8 @@ std::uint32_t place(std::uint32_t size, std::uint32_t align) {
 
 }  // namespace
 
+std::uint32_t pieces() { return count(); }
+
 std::uint32_t take(std::uint32_t size, std::uint32_t align) { return place(size, align); }
 
 // The game makes its list of free memory (s0 bytes): at the start of either program. DW4_LESS_MEMORY=<bytes>, for tests: so much less of it

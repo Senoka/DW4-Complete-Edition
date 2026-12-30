@@ -90,6 +90,13 @@ bool wants_large() {
 
 }  // namespace
 
+// For each player: are names and life bars shown? The word lies behind the bars, so it is elsewhere with the large tables. (Up to 1.22's ninth package the old place was written with them as
+// well: NAMES AND LIFE did nothing in Empires with more soldiers.)
+std::uint32_t bars_shown(std::uint32_t player) {
+    constexpr std::uint32_t bars = kSoldiers * (kBarSize + kBarSize2);
+    return large_tables() ? kBars + player * (bars + 16) + bars : 0x56AD80 + player * 0x7390 + 0x7380;
+}
+
 // 0x16E7F0: a battle begins with the tables of its people; the models come later. A battle that is started again keeps its models, and then the
 // size cannot change.
 std::uint32_t tables_made(Cpu &) {
