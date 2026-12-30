@@ -222,6 +222,7 @@ constexpr Hook kHooks[] = {
     HOOK(0x6A8160, option_list),
     HOOK(0x6A77B8, option_frame),
     HOOK(0x6A5930, option_sprite),
+    HOOK(0x6A5638, option_letters),
 };
 
 }  // namespace

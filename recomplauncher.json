@@ -22,11 +22,20 @@
       "formats": [{"type": "file", "extensions": ["iso", "chd"]}],
       "check": {"ids": ["SLUS-20938"]},
       "dumps": [{"name": "USA", "size": 3740958720, "crc32": "dcecaff0"}]
+    },
+    {
+      "id": "dw2",
+      "role": "dlc",
+      "optional": true,
+      "label": "Your disc of Dynasty Warriors 2 (.cue, .bin or .iso), USA, SLUS-20079",
+      "help": "Adds DW2 Mode: the eight battlefields of Dynasty Warriors 2.",
+      "formats": [{"type": "file", "extensions": ["cue", "bin", "iso"]}],
+      "check": {"ids": ["SLUS-20079"]}
     }
   ],
   "prepare": {
     "program": ["Play DW4 Complete Edition.cmd"],
-    "args": ["--prepare", "--game={input:game}", "--empires={input:empires}"],
+    "args": ["--prepare", "--game={input:game}", "--empires={input:empires}", "--dw2={input:dw2}"],
     "label": "Making the game from your discs",
     "done": ["{install}/native/ps2-native-recomp/build/native-dw4ce/DW4CompleteEdition.exe", "{install}/native/ps2-native-recomp/build/native-dw4ce/made.txt"]
   },
@@ -269,7 +278,7 @@
       "label": "Window",
       "group": "Picture",
       "help": "Also in the game: OPTIONS, GRAPHICS. F11 switches while you play. Big Picture mode is always full screen.",
-      "choices": [{"label": "Window", "set": {"full_screen": "0"}}, {"label": "Full screen", "set": {"full_screen": "1"}}],
+      "choices": [{"label": "Window", "set": {"full_screen": "0"}}, {"label": "Full screen", "set": {"full_screen": "1"}}, {"label": "Exclusive", "set": {"full_screen": "2"}}],
       "defaults": {"full_screen": "0"}
     },
     {

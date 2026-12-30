@@ -19,7 +19,8 @@ UNPACKED = os.path.join(ROOT, 'extracted')
 # xl and emp0 are the games as they are on the disc.
 GAMES = {'ce': ('XL', 'dw4ce', 'SLUS_208.12', 'xl'), 'xl': ('XL', 'dw4xl', 'SLUS_208.12', 'xl'), 'dw4': ('DW4', 'dw4', 'SLUS_206.53', 'dw4'),
          'emp': ('EMPIRES', 'dw4emp', 'SLUS_209.38', 'emp'), 'emp0': ('EMPIRES', 'dw4emp0', 'SLUS_209.38', 'emp')}
-BESIDE = {'XL': 'Dynasty Warriors 4 - Xtreme Legends (USA).iso', 'DW4': 'Dynasty Warriors 4 (USA).iso', 'EMPIRES': 'Dynasty Warriors 4 - Empires (USA).iso'}
+BESIDE = {'XL': 'Dynasty Warriors 4 - Xtreme Legends (USA).iso', 'DW4': 'Dynasty Warriors 4 (USA).iso', 'EMPIRES': 'Dynasty Warriors 4 - Empires (USA).iso',
+          'DW2': 'Dynasty Warriors 2 (USA) (Track 1).bin'}
 
 
 def discs():
@@ -44,6 +45,17 @@ def run(script, *words):
 def numbers(word, files):
     """The addresses in HOOK(0x...) and ENTER(0x...) of our own code."""
     return [a for f in files for a in re.findall(word + r'\(0x([0-9A-Fa-f]+)', open(f, encoding='utf-8').read())]
+
+
+def stages(image, target):
+    """DW2 MODE: the eight stages of Dynasty Warriors 2, from the player's disc of it (host/dw4ce_dw2.cpp). Without that disc what was made before stays; it is
+    made anew only when what makes it has changed."""
+    if not os.path.exists(image['DW2']):
+        return
+    makers = [os.path.join(HERE, 'mods', name) for name in ('build_dw2.py', 'build_dw2_armies.py', 'build_dw2_brief.py')]
+    if os.path.exists(target) and os.path.getmtime(target) > max(map(os.path.getmtime, makers)):
+        return
+    run('mods/build_dw2.py', image['DW2'], image['XL'], target)
 
 
 def prepare(game):
@@ -74,6 +86,7 @@ def prepare(game):
         run('mods/build_portraits.py', image['EMPIRES'], empires_index, os.path.join(ENGINE, 'host', 'dw4ce_looks.inc'), made('portraits.bin'), image[disc], index)
     if game == 'ce':
         run('mods/build_mods.py', elf, out)
+        stages(image, made('dw2.bin'))
     if game == 'emp':
         run('mods/build_emp.py', elf, out, os.path.join(ENGINE, 'host', 'dw4ce_empires_limits.cpp'))
     # the programs of the vector processors, which the translator cannot find in the game

@@ -4,10 +4,10 @@
   python discs.py find <folder of native/> <image or folder> ...     looks at the images, says what each one is and writes discs.txt
   python discs.py unpack <folder of native/> <extracted folder>      the programs and the table of contents of every disc found
   python discs.py plain <folder of native/> <folder for .iso files>  makes an .iso of every disc that is a .chd
-  python discs.py look <image>                                       one line: XL|, EMPIRES| or | and what the image is (discs.cs asks for .chd files)
+  python discs.py look <image>                                       one line: XL|, EMPIRES|, DW2| or | and what the image is (discs.cs asks for .chd files)
 
-A disc is known by its program, never by the name of the file. discs.txt holds one line for each: XL= and EMPIRES=; env.sh and the
-launcher read it. Exit code of "find": 0 when Xtreme Legends is there (Empires is optional), else 1. An image may be an .iso or a .chd; the
+A disc is known by its program, never by the name of the file. discs.txt holds one line for each: XL=, EMPIRES= and DW2=; env.sh and
+the launcher read it. Exit code of "find": 0 when Xtreme Legends is there (the others are optional), else 1. Dynasty Warriors 2 is a CD: a .cue with its .bin, or an .iso. An image may be an .iso or a .chd; the
 game itself reads .iso files, so the setup turns a .chd into one (plain)."""
 import fnmatch
 import hashlib
@@ -26,11 +26,13 @@ import chd  # noqa: E402
 GAMES = [
     ('XL', 'xl', 'Dynasty Warriors 4: Xtreme Legends', 'SLUS_208.12', '0369de24020b3eec441ac3e4d2e642a00ea886d7', 3620831232),
     ('EMPIRES', 'emp', 'Dynasty Warriors 4: Empires', 'SLUS_209.38', '5ff7ba1071543719a64708776b044dd3d846dbbb', 3740958720),
+    ('DW2', '', 'Dynasty Warriors 2', 'SLUS_200.79', 'f81c15fecd8a4bb7771640bc633734949b13dac7', 566812672),  # (as far as its last file with data; music follows)
 ]
 NOT_NEEDED = 'SLUS_206.53'  # Dynasty Warriors 4 itself: all of it, down to every film, is on the disc of Xtreme Legends too
 REGIONS = {'SLUS': 'USA', 'SCUS': 'USA', 'SLES': 'European', 'SCES': 'European', 'SLPM': 'Japanese', 'SLPS': 'Japanese', 'SCPS': 'Japanese', 'SLKA': 'Korean',
            'SCKA': 'Korean', 'SLAJ': 'Asian', 'SCAJ': 'Asian'}
-PACKED = {'.cso', '.zso', '.zip', '.7z', '.rar', '.gz', '.bin', '.img', '.cue', '.nrg', '.mdf'}
+PACKED = {'.cso', '.zso', '.zip', '.7z', '.rar', '.gz', '.img', '.nrg', '.mdf'}
+CD = {'.bin', '.cue'}
 NEEDED = ['SYSTEM.CNF', 'OVL_*.BIN', 'LINKDATA.IDX']
 
 
@@ -50,6 +52,39 @@ class Unpacked:
         start = self.at - first * disc.SECTOR
         self.at += count
         return data[start:start + count]
+
+
+class Raw:
+    """The first track of a CD as it lies on the disc, 2,352 bytes a sector, read like an .iso."""
+
+    def __init__(self, path):
+        self.file, self.at = open(path, 'rb'), 0
+        self.head = 24 if self.file.read(16)[15] == 2 else 16
+        self.size = os.path.getsize(path) // 2352 * disc.SECTOR
+
+    def seek(self, to):
+        self.at = to
+
+    def read(self, count):
+        first, start = divmod(self.at, disc.SECTOR)
+        sectors = (start + count + disc.SECTOR - 1) // disc.SECTOR
+        self.file.seek(first * 2352)
+        data = self.file.read(sectors * 2352)
+        self.at += count
+        return b''.join(data[i + self.head:i + self.head + disc.SECTOR] for i in range(0, len(data), 2352))[start:start + count]
+
+
+def is_raw(path):
+    with open(path, 'rb') as f:
+        return f.read(12) == b'\0' + b'\xff' * 10 + b'\0'
+
+
+def track(path):
+    """The file with the data that a .cue names; any other image is that itself."""
+    if os.path.splitext(path)[1].lower() != '.cue':
+        return path
+    named = re.search(r'FILE\s+"?(.+?)"?\s+BINARY', open(path, encoding='utf-8', errors='replace').read(), re.I)
+    return os.path.join(os.path.dirname(path), named.group(1)) if named else path
 
 
 def is_chd(path):
@@ -79,13 +114,16 @@ def look(path):
     """(key, text): the key of a game that can be used or None, and what to tell the player."""
     if os.path.splitext(path)[1].lower() in PACKED:
         return None, 'packed or in another form. Turn it into an .iso file first'
+    path = track(path)
+    if not os.path.isfile(path):
+        return None, 'the file it names is not beside it: %s' % os.path.basename(path)
     try:
-        image = disc.Image(path, Unpacked(path) if is_chd(path) else None)
+        image = disc.Image(path, Unpacked(path) if is_chd(path) else Raw(path) if is_raw(path) else None)
         size = image.size
         whole = image.layers[0].sectors * disc.SECTOR
-        if size < whole:
-            return None, 'the image is not complete: %.2f of %.2f GB. Copy the disc again' % (size / 1e9, whole / 1e9)
         name, program = boot_program(image)
+        if size < whole and name != 'SLUS_200.79':
+            return None, 'the image is not complete: %.2f of %.2f GB. Copy the disc again' % (size / 1e9, whole / 1e9)
     except (Exception, SystemExit) as problem:
         return None, 'not a PlayStation 2 disc image, or a damaged one (%s)' % problem
     if not name:
@@ -94,6 +132,8 @@ def look(path):
         return None, 'Dynasty Warriors 4 is not needed: all of it is on the disc of Xtreme Legends too'
     for key, _, title, wanted, sha1, whole in GAMES:
         if name == wanted:
+            if key == 'DW2' and is_chd(path):
+                return None, '%s, but as a .chd file. For this game a .cue with its .bin, or an .iso, is needed' % title
             if size < whole:
                 return None, '%s, but the image is not complete: %.2f of %.2f GB. Copy the disc again' % (title, size / 1e9, whole / 1e9)
             if program is None or hashlib.sha1(program).hexdigest() != sha1:
@@ -112,7 +152,8 @@ def images(places):
                 if folder.count(os.sep) - place.rstrip('/\\').count(os.sep) >= 2:
                     folders.clear()
                 for name in sorted(files):
-                    if os.path.splitext(name)[1].lower() == '.iso' or (os.path.splitext(name)[1].lower() in PACKED | {'.chd'} and re.search(r'dynasty.*(4|iv\b)', name, re.I)):
+                    if os.path.splitext(name)[1].lower() == '.iso' or (os.path.splitext(name)[1].lower() in PACKED | {'.chd'} and re.search(r'dynasty.*(4|iv\b)', name, re.I)) \
+                            or (os.path.splitext(name)[1].lower() in CD | {'.chd'} and re.search(r'dynasty.*(2|ii\b)', name, re.I) and not re.search(r'track 0*([2-9]|1\d)', name, re.I)):
                         yield os.path.join(folder, name), False
         else:
             yield place, True
@@ -128,11 +169,11 @@ def find(native, places):
         if key or named or text.startswith(('packed', *(g[2] for g in GAMES))):
             print('%s: %s' % (path, text))
         if key and key not in found:
-            found[key] = os.path.abspath(path)
+            found[key] = os.path.abspath(track(path))
     write(native, found)
     print()
     for key, _, title, _, _, _ in GAMES:
-        print('%-36s %s' % (title, 'found' if key in found else 'not found' + (' (optional: without it there is no EMPIRE MODE)' if key == 'EMPIRES' else ' (needed)')))
+        print('%-36s %s' % (title, 'found' if key in found else 'not found' + {'EMPIRES': ' (optional: without it there is no EMPIRE MODE)', 'DW2': ' (optional: without it there is no DW2 MODE)'}.get(key, ' (needed)')))
     return 0 if 'XL' in found else 1
 
 
@@ -179,7 +220,7 @@ def known(native):
 def unpack(native, target):
     discs = known(native)
     for key, folder, title, program, sha1, _ in GAMES:
-        if key not in discs:
+        if key not in discs or not folder:  # (Dynasty Warriors 2: mods/build_dw2.py reads its disc)
             continue
         there = os.path.join(target, folder)
         done = os.path.join(there, program)

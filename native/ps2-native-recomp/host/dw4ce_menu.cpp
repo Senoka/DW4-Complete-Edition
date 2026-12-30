@@ -18,6 +18,7 @@
 #include "dw4ce.hpp"
 #include "dw4ce_draw.hpp"
 #include "dw4ce_guest.hpp"
+#include "dw4ce_screens.hpp"
 #include "full_screen.hpp"
 
 #include "ps2/between.hpp"
@@ -177,9 +178,10 @@ void save() {
                     "# More than 60 pictures a second, at the same speed of the game: 0 off as in the original, or how many at most: 120, 180, 240, 480.\nfps_unlock = %d\n"
                     "# 1: a computer that cannot draw every picture in time leaves some out, and the game keeps its speed. 0: the game goes slower.\nframe_skip = %d\n"
                     "# How a picture smaller than the screen is enlarged: 0 plainly, 1 with AMD FSR.\nupscaling = %d\n"
-                    "# 1: the game fills the whole screen (F11 switches too).\nfull_screen = %d\n"
+                    "# 1: the game fills the whole screen (F11 switches too). 2: exclusive, the screen itself is set for the game.\nfull_screen = %d\n"
+                    "# To what 2 sets it: size, and pictures a second. 0: the desktop's size, and the best rate for 60 pictures a second (60, 120, 240).\nexclusive_width = %d\nexclusive_height = %d\nexclusive_hertz = %d\n"
                     "# 1: the games show the buttons of an Xbox controller.\nxbox_buttons = %d\n",
-                 s.level_view, s.troop_view, s.troops, s.fov, s.height, s.turn, s.center ? 1 : 0, s.center_attack ? 1 : 0, s.power, filter_places(s.filter), s.detail, s.objects, s.squad, s.crowded ? 1 : 0, s.turn_lock ? 1 : 0, s.unique ? 1 : 0, s.whistle, s.names ? 1 : 0, s.ally_bars ? 1 : 0, s.bars, s.musou_pause ? 1 : 0, s.charge_reward ? 1 : 0, s.smart_cpu ? 1 : 0, s.fixes ? 1 : 0, s.loot ? 1 : 0, s.rare_loot ? 1 : 0, s.stage_choice ? 1 : 0, s.force ? 1 : 0, s.sounds, s.reach, s.shadows, s.shadow_reach, s.shade, s.light, s.surfaces, s.glow, s.colors, s.sunbeams, s.lens, s.edges, s.vulkan ? 1 : 0, s.vsync ? 1 : 0, s.fps > 0 ? kFps[std::min(s.fps, kFpsSteps)] : 0, s.frame_skip ? 1 : 0, s.upscaling, full_screen::is(s.full) ? 1 : 0, s.xbox ? 1 : 0);
+                 s.level_view, s.troop_view, s.troops, s.fov, s.height, s.turn, s.center ? 1 : 0, s.center_attack ? 1 : 0, s.power, filter_places(s.filter), s.detail, s.objects, s.squad, s.crowded ? 1 : 0, s.turn_lock ? 1 : 0, s.unique ? 1 : 0, s.whistle, s.names ? 1 : 0, s.ally_bars ? 1 : 0, s.bars, s.musou_pause ? 1 : 0, s.charge_reward ? 1 : 0, s.smart_cpu ? 1 : 0, s.fixes ? 1 : 0, s.loot ? 1 : 0, s.rare_loot ? 1 : 0, s.stage_choice ? 1 : 0, s.force ? 1 : 0, s.sounds, s.reach, s.shadows, s.shadow_reach, s.shade, s.light, s.surfaces, s.glow, s.colors, s.sunbeams, s.lens, s.edges, s.vulkan ? 1 : 0, s.vsync ? 1 : 0, s.fps > 0 ? kFps[std::min(s.fps, kFpsSteps)] : 0, s.frame_skip ? 1 : 0, s.upscaling, full_screen::mode(s.full), full_screen::width.load(), full_screen::height.load(), full_screen::hertz.load(), s.xbox ? 1 : 0);
     std::fclose(f);
 }
 
@@ -211,7 +213,15 @@ static std::string about(int row) {
     case fps_unlock:
         return s.fps <= 0 ? std::string("60 pictures a second,\nas in the original.")
                           : std::string("Everything moves smoother.\n") + (s.fps >= kFpsSteps ? "As many pictures as possible." : "Up to " + std::to_string(kFps[s.fps]) + " pictures a second.");
-    case full_view: return full_screen::is(s.full) ? "The game fills your screen.\nF11 switches this as well." : "The game is in a window.\nF11 switches this as well.";
+    case full_view: 
+        switch (full_screen::mode(s.full)) {
+        case full_screen::kWindow: return "The game is in a window.\nF11 switches this as well.";
+        case full_screen::kFull: return "The game fills your screen.\nF11 switches this as well.";
+        default: break;
+        }
+        if (screens::is_open()) return s.xbox ? "Up and down: choose.\nA: take it.  Y: back." : "Up and down: choose.\nX: take it.  Triangle: back.";
+        return (full_screen::now == full_screen::kExclusive ? screens::said({full_screen::set_width, full_screen::set_height, full_screen::set_hertz}) + "." : std::string("The screen is set for the game.")) +
+               (screens::can_open() ? s.xbox ? "\nA: other resolutions." : "\nX: other resolutions." : "");
     case frame_skip: return s.frame_skip ? "A slow PC skips pictures\nand keeps the full speed." : "On a slow PC\nthe game itself gets slower.";
     case vsync: return s.vsync ? "Pictures wait for your screen.\nEven and without tearing." : "Pictures are shown at once.\nFaster controls, but it may tear.";
     case renderer: {
@@ -366,7 +376,7 @@ bool change(int row, int step) {
     case renderer: s.vulkan = !s.vulkan; break;
     case fps_unlock: s.fps = std::clamp(s.fps + step, 0, kFpsSteps), set_fps(s.fps); break;
     case vsync: s.vsync = !s.vsync, set_vsync(s.vsync); break;
-    case full_view: s.full = !full_screen::is(s.full), full_screen::set(s.full); break;
+    case full_view: s.full = (full_screen::mode(s.full) + step + 3) % 3, full_screen::set(s.full); break;
     case frame_skip: s.frame_skip = !s.frame_skip, set_frame_skip(s.frame_skip); break;
     case upscaling: s.upscaling = s.upscaling ? 0 : 1, set_upscaling(s.upscaling); break;
     case buttons: s.xbox = !s.xbox; break;
@@ -436,7 +446,7 @@ constexpr std::uint32_t kList = 0x4610, kListRow = 0x98FC, kFade = 0x9870;
 constexpr std::uint32_t kPressed = 0x362D18, kRepeated = 0x362D1C;  // buttons of player 1
 
 constexpr std::uint32_t kState = 11, kScreenAdjust = 3;  // our state number in the menu, and the one our row stands below
-constexpr int kLabelRow = 30, kCell = 96, kWideCell = 124, kCellRow = 32, kPageTbp = 0x2580;
+constexpr int kLabelRow = 30, kCell = 96, kWideCell = 124, kCellRow = 32, kPageTbp = 0x2580, kWordAtLabel = 132;  // from there on EXCLUSIVE stands beside BUTTONS and DEFAULT (AT_LABEL in build_menu.py)
 enum Word { normal, large, huge, no, yes, narrow_picture, wide_picture, fsr, ps2_buttons, xbox_buttons, directx, with_l3 = 5, with_up, invert = 5, by_squad, like_dw2 };  // the words of the choices; with_l3 and with_up are those of HORSE WHISTLE on the Settings page, invert is on the first page
 
 using namespace graphics;
@@ -455,7 +465,7 @@ draw::Box label_box(int row) {
     // SHADOW DISTANCE likewise, in the row of GLOW
     if (row == fx_reach) return {kReachAt, (label_of(fx_glow) - 1) * kLabelRow, 256 - kReachAt, kLabelRow};
     if (page_of(row) == 1 && row > fx_reach) return {0, (label_of(row) - 1) * kLabelRow, row == fx_glow ? kReachAt : 256, kLabelRow};
-    return row == full_view ? draw::Box{97, label_of(vsync) * kLabelRow, 159, kLabelRow} : draw::Box{0, (label_of(row) - (row == screen_defaults)) * kLabelRow, row == vsync ? 97 : 256, kLabelRow};
+    return row == full_view ? draw::Box{97, label_of(vsync) * kLabelRow, 159, kLabelRow} : draw::Box{0, (label_of(row) - (row == screen_defaults)) * kLabelRow, row == vsync ? 97 : row == buttons || row == screen_defaults ? kWordAtLabel : 256, kLabelRow};
 }
 constexpr int kLabelRows[] = {kLabels[0], kLabels[1] - 1, kLabels[2] - 1, kLabels[3]};
 std::uint32_t end_of(int row) { return ld32(kEnds + static_cast<std::uint32_t>(label_of(row) + std::accumulate(kLabels, kLabels + sheet_of(row), 0)) * 4); }  // and its width
@@ -475,7 +485,7 @@ std::uint32_t grey(int row, std::uint32_t alpha) { return off(row) ? alpha * 3 /
 
 // A state saved by an older build brings that build's lettering along, which has other rows: the file's is put back
 void renew_lettering() {
-    constexpr std::uint32_t kVersion = 27;  // build_menu.py's
+    constexpr std::uint32_t kVersion = 28;  // build_menu.py's
     static bool tried = false;
     if (tried || (ld32(kMenu) != kMagic && ld32(kOldMenu) != kMagic) || ld32(kMenu + 4) == kVersion) return;  // (it lay elsewhere up to version 1.2)
     std::FILE *f = os::open(g_options.game_dir + "/menu.bin", "rb");
@@ -592,12 +602,14 @@ void draw_page() {
         on_or_off(a, letters, label_y(fx_sunbeams), fx_level(fx_sunbeams) != 0, grey(fx_sunbeams, alpha), sheet);
     } else if (which == 2) {
         choice(upscaling, 0, no, !s.upscaling), choice(upscaling, 1, fsr, s.upscaling == 1);
-        choice(aspect, 0, narrow_picture, !wide()), choice(aspect, 1, wide_picture, wide());
-        on_or_off(a, letters, label_y(vsync), s.vsync, alpha, sheet);
-        on_or_off(a, letters, label_y(frame_skip), s.frame_skip, alpha, sheet);
-        on_or_off(a, letters, label_y(full_view), full_screen::is(s.full), alpha, sheet);
-        choice(buttons, 0, ps2_buttons, !s.xbox), choice(buttons, 1, xbox_buttons, s.xbox);
-        for (const int vulkan : {0, 1})  // the last two words of that picture, in wider cells
+        const bool list = screens::is_open();  // it lies over the choices of the rows above FULL SCREEN
+        if (!list) choice(aspect, 0, narrow_picture, !wide()), choice(aspect, 1, wide_picture, wide());
+        if (!list) on_or_off(a, letters, label_y(vsync), s.vsync, alpha, sheet), on_or_off(a, letters, label_y(frame_skip), s.frame_skip, alpha, sheet);
+        const int screen = full_screen::mode(s.full);  // OFF, ON and EXCLUSIVE, which stands in a wider cell like the renderers
+        choice(full_view, 0, no, !screen), choice(full_view, 1, yes, screen == full_screen::kFull);
+        sprite(a, letters, {kWordAtLabel, label_of(screen == full_screen::kExclusive ? screen_defaults : buttons) * kLabelRow - (screen == full_screen::kExclusive) * kLabelRow, kWideCell, kCellRow - 4}, {kChoiceX[2] + 4, label_y(full_view), kCell, kCellRow - 4}, alpha);
+        if (!list) choice(buttons, 0, ps2_buttons, !s.xbox), choice(buttons, 1, xbox_buttons, s.xbox);
+        for (int vulkan = list ? 2 : 0; vulkan < 2; ++vulkan)  // the last two words of that picture, in wider cells
             sprite(a, letters, {s.vulkan == (vulkan != 0) ? kWideCell : 0, kLabelRows[third_page] * kLabelRow + (directx - no + vulkan) * kCellRow, kWideCell, kCellRow - 4}, {kChoiceX[vulkan] - (vulkan ? -4 : 4), label_y(renderer), kCell, kCellRow - 4}, alpha);
     } else {
         for (int i = 0; i < 3; ++i) word(a, letters, kSquadX[i], label_y(turn_camera), i == 2 ? no : i ? invert : yes, s.turn == (i + 1) % 3, grey(turn_camera, alpha));
@@ -614,7 +626,14 @@ void draw_page() {
         for (int r = effects; r < fx_defaults; ++r)
             if (!fx_switch(r)) bar_of(r, fx_level(r), kLevels);
     } else if (which == 2) {
-        bar_of(resolution, scale(), 4), bar_of(texture_filter, s.filter + 1, kFilters + 1), bar_of(detail_distance, s.detail, 5), bar_of(scenery_detail, s.objects + 1, 6);
+        bar_of(resolution, scale(), 4), bar_of(texture_filter, s.filter + 1, kFilters + 1);
+        if (!screens::is_open()) bar_of(detail_distance, s.detail, 5), bar_of(scenery_detail, s.objects + 1, 6);
+        else {  // the list of resolutions, the chosen one in the middle
+            constexpr Box kList{304, 154, 220, 150};
+            for (int k = 0; k < 3; ++k) panel(b, kList, alpha);  // one alone lets the lines of the rows through
+            for (int i = -screens::kAround; i <= screens::kAround; ++i)
+                if (const std::string what = screens::line(i); !what.empty()) line(b, what, kList.x + 14, kList.y + 5 + 20 * (i + screens::kAround), kList.w - 28, i ? alpha * 6 / 10 : alpha, 6, i ? 0x808080 : 0x209090);
+        }
     } else {
         bar_of(level_view, s.level_view, 5), bar_of(troop_view, s.troop_view, 5), bar_of(soldiers, troop_step() + 1, troop_steps());
         bar_of(field_of_view, fov_step() + 1, fov_steps()), bar_of(camera_height, s.height + 1, kHeights + 1), bar_of(cpu_power, s.power, 4), bar_of(fps_unlock, s.fps + 1, kFpsSteps + 1);
@@ -792,8 +811,14 @@ std::uint32_t input(Cpu &c) {
     if (!page()) return 0;
     const std::uint32_t pressed = ld32(kPressed), repeated = ld32(kRepeated);
     int row = static_cast<int>(ld32(kRow)) % kAllRows, sound = -1;
+    if (row != full_view) screens::g_at = -1;  // the page was left with Select + Start while the list was open
+    if (screens::is_open()) {
+        const int did = screens::buttons(pressed, repeated);
+        return with_sound(c, did == screens::taken ? 3 : did == screens::nothing ? -1 : 0);
+    }
     if (pressed & 0x4000) {
         if (resets(row) && set_defaults(row)) sound = 3;
+        if (row == full_view && screens::open()) sound = 3;
     } else if (pressed & 0xC00) {  // L1, R1: the page before, the next one
         st32(kRow, static_cast<std::uint32_t>(other_page(row, pressed & 0x800 ? 1 : -1)));
         sound = 0;
@@ -1012,7 +1037,10 @@ void open_settings(const std::string &path) {
         else if (n == "anti_aliasing") s.edges = std::clamp(value, 0, graphics::kLevels), stepped = true;
         else if (n == "smooth_edges") smooth = value != 0;  // files of 1.2 and before: on or off
         else if (n == "vsync") s.vsync = value != 0;
-        else if (n == "full_screen") s.full = value != 0;
+        else if (n == "full_screen") s.full = std::clamp(static_cast<int>(value), 0, 2);
+        else if (n == "exclusive_width") full_screen::width = std::clamp(static_cast<int>(value), 0, 16384);
+        else if (n == "exclusive_height") full_screen::height = std::clamp(static_cast<int>(value), 0, 16384);
+        else if (n == "exclusive_hertz") full_screen::hertz = std::clamp(static_cast<int>(value), 0, 1000);
         else if (n == "frame_skip") s.frame_skip = value != 0;
         else if (n == "fps_unlock")
             for (s.fps = 0; s.fps < graphics::kFpsSteps && graphics::kFps[s.fps + 1] <= value;) ++s.fps;
@@ -1034,7 +1062,7 @@ void open_settings(const std::string &path) {
     }
     want_graphics_api(s.vulkan);
     set_vsync(s.vsync);
-    if (s.full) full_screen::set(true);
+    if (s.full) full_screen::set(s.full);
     set_frame_skip(s.frame_skip);
     set_upscaling(s.upscaling);
     settings_from_environment();

@@ -211,6 +211,7 @@ void draw_eyes(std::uint32_t portrait, std::uint32_t strip, std::uint32_t palett
 // The game loads a part of an archive: a0 the archive, a1 the first sector, a2 how many. Instead of a painting there is none of, the first one is
 // loaded, for its size and form, and the same with a name of the versus screen,
 std::uint32_t painting_wanted(Cpu &c) {  // 0x130930
+    if (dw2::sky(c)) return 0;
     const std::uint32_t archive = c.r[4].w[0], size = c.r[6].w[0], number = size ? c.r[5].w[0] / size : 0;
     // on the versus screen both are asked for one after the other and nobody is in a battle yet: s2 has his number there
     const bool painting = archive == kPaintingArchive && size == kPaintingSectors && number < kPortraits, versus = c.r[31].w[0] == 0x635284;

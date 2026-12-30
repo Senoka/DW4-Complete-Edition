@@ -160,6 +160,7 @@ std::uint32_t file_wanted(Cpu &c) {  // 0x130140 and 0x130800
     const std::uint32_t number = c.r[4].w[0] & 0xFFFF;
     static const bool log = std::getenv("DW4_FILES") != nullptr;  // DW4_FILES=1: which files (one less than in the .IDX) are asked for, and by whom
     if (log) std::fprintf(stderr, "[file] f%llu %u from %X (s0-s5 %X %X %X %X %X %X)\n", static_cast<unsigned long long>(frame_count()), number, c.r[31].w[0], c.r[16].w[0], c.r[17].w[0], c.r[18].w[0], c.r[19].w[0], c.r[20].w[0], c.r[21].w[0]);
+    if (std::uint32_t ours = number; dw2::file(c, ours, c.r[31].w[0])) return set(c.r[4], ours), 0;
     if (std::uint32_t figure = number; figures::file(figure)) return set(c.r[4], figure), editor::reads_now(c) ? c.r[31].w[0] | kReturn : 0;
     if (number < kFirstFile || number - kFirstFile >= moves().places.size()) return editor::reads_now(c) ? c.r[31].w[0] | kReturn : 0;
     const Place &p = moves().places[number - kFirstFile];

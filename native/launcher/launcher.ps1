@@ -23,7 +23,7 @@ $OwnFile = Join-Path $Saves 'launcher.txt'
 $LogFile = Join-Path $Native 'setup.log'
 $PlayFile = Join-Path $Root 'Play DW4 Complete Edition.cmd'
 [Dw4.Discs]::Python = Join-Path $Engine 'tools\portable\python\python.exe'; [Dw4.Discs]::Script = Join-Path $Native 'discs.py'  # they look into .chd files
-$Titles = @{ XL = 'Xtreme Legends'; EMPIRES = 'Empires' }
+$Titles = @{ XL = 'Xtreme Legends'; EMPIRES = 'Empires'; DW2 = 'Dynasty Warriors 2' }
 $Utf8 = New-Object Text.UTF8Encoding $false
 
 $reader = [Xml.XmlReader]::Create((Join-Path $PSScriptRoot 'window.xaml'))
@@ -49,6 +49,7 @@ function Test-Built { ((Test-Path -LiteralPath $Game) -or (Test-Path -LiteralPat
 function Test-Disc([string]$key) { $State.Discs[$key] -and (Test-Path -LiteralPath $State.Discs[$key]) }
 function Test-Discs { Test-Disc 'XL' }  # Dynasty Warriors 4 itself is not needed: all of it is on this disc too
 function Test-EmpiresBuilt { Test-Path -LiteralPath (Join-Path $Engine 'games\dw4ce\menu_emp.bin') }  # port.sh makes it only with the disc of Empires
+function Test-Dw2Built { Test-Path -LiteralPath (Join-Path $Engine 'games\dw4ce\dw2.bin') }  # DW2 MODE: made only with the disc of Dynasty Warriors 2
 function Test-Ready { Test-Path -LiteralPath (Join-Path $Engine 'ready\made.txt') }  # the download, with everything in it; else the source code alone
 function Test-Update {  # a newer download was unpacked over the old one
     if (-not (Test-Ready) -or -not (Test-Built)) { return $false }
@@ -64,7 +65,7 @@ function Read-Discs {
 }
 
 function Save-Discs {
-    $lines = foreach ($k in 'XL', 'EMPIRES') { if ($State.Discs[$k]) { "$k=" + $State.Discs[$k].Replace('\', '/') } }
+    $lines = foreach ($k in 'XL', 'EMPIRES', 'DW2') { if ($State.Discs[$k]) { "$k=" + $State.Discs[$k].Replace('\', '/') } }
     [IO.File]::WriteAllText($DiscFile, (@($lines) -join "`n") + "`n", $Utf8)
 }
 
@@ -84,21 +85,21 @@ function Show-HomeNote([string]$text) {
 }
 
 function Update-Setup {
-    foreach ($k in 'XL', 'EMPIRES') {
+    foreach ($k in 'XL', 'EMPIRES', 'DW2') {
         $there = Test-Disc $k
         $Ui["Disc$k"].Text = if ($there) { $State.Discs[$k].Replace('/', '\') } elseif ($State.Search) { 'Looking...' } elseif ($State.Discs[$k]) { 'No longer at ' + $State.Discs[$k].Replace('/', '\') } `
-            elseif ($k -eq 'EMPIRES') { 'Optional. Without it there is no Empire Mode, and OFFICER EDIT is the old one' } else { 'Still needed (USA version)' }
+            elseif ($k -eq 'EMPIRES') { 'Optional. Without it there is no Empire Mode, and OFFICER EDIT is the old one' } elseif ($k -eq 'DW2') { 'Optional. Adds DW2 Mode, the eight battlefields of Dynasty Warriors 2' } else { 'Still needed (USA version)' }
         $Ui["Disc$k"].ToolTip = $Ui["Disc$k"].Text
         $Ui["Disc$k"].Foreground = Brush 'Quiet'
         $Ui["Mark$k"].Text = [string][char]$(if ($there) { 0xE73E } else { 0xECCA })
-        $Ui["Mark$k"].Foreground = if ($there) { Brush 'Good' } elseif ($k -eq 'EMPIRES') { Brush 'Quiet' } else { Brush 'Gold' }
+        $Ui["Mark$k"].Foreground = if ($there) { Brush 'Good' } elseif ($k -ne 'XL') { Brush 'Quiet' } else { Brush 'Gold' }
     }
     $built = Test-Built
     $Ui.Install.IsEnabled = (Test-Discs) -and -not $State.Search
-    $Ui.Install.Content = if (-not $built) { 'Set up the game' } elseif (Test-Update) { 'Update the game' } elseif ((Test-Disc 'EMPIRES') -and -not (Test-EmpiresBuilt)) { 'Add Empires' } else { 'Build again' }
+    $Ui.Install.Content = if (-not $built) { 'Set up the game' } elseif (Test-Update) { 'Update the game' } elseif ((Test-Disc 'EMPIRES') -and -not (Test-EmpiresBuilt)) { 'Add Empires' } elseif ((Test-Disc 'DW2') -and -not (Test-Dw2Built)) { 'Add DW2 Mode' } else { 'Build again' }
     $Ui.SetupBack.Visibility = if ($built -and (Test-Discs)) { 'Visible' } else { 'Collapsed' }
     $Ui.SetupCost.Text = if (Test-Update) { 'This is a newer version than the game that is built. Your saves stay as they are.' }
-        elseif ($built) { 'The game is built. Building it again is only needed after an update, or to add Empires. Your saves stay as they are.' }
+        elseif ($built) { 'The game is built. Building it again is only needed after an update, or to add a game. Your saves stay as they are.' }
         else { 'Your PC makes the game from your discs. That takes about 1 to 10 minutes and is needed only once.' }
 }
 
@@ -121,7 +122,7 @@ function Complete-Search {
         if (-not $a.Key -and -not ($good -and -not $a.Named -and $a.Text -like '*is not needed*') -and ($a.Named -or $a.Text -like 'Dynasty Warriors 4*' -or $a.Text -like 'packed*' -or (Split-Path -Leaf $a.Path) -match 'dynasty.*(4|iv\b)')) { $wrong += (Split-Path -Leaf $a.Path) + ': ' + $a.Text + '.' }
     }
     if ($good) { Save-Discs }
-    $Ui.SetupNote.Text = if ($wrong.Count) { @($wrong | Select-Object -First 2) -join "`n" } elseif (-not $good) { 'Neither of the two games is in there. They have to be .iso or .chd files.' } else { '' }
+    $Ui.SetupNote.Text = if ($wrong.Count) { @($wrong | Select-Object -First 2) -join "`n" } elseif (-not $good) { 'None of the games is in there. They have to be .iso or .chd files; Dynasty Warriors 2 can be a .cue with its .bin.' } else { '' }
     Update-Setup
 }
 
@@ -345,7 +346,22 @@ if ($fit -lt 1 -and -not $Pictures) { $Window.Width *= $fit; $Window.Height *= $
 if (Test-Path -LiteralPath $OwnFile) { $Ui.Full.IsChecked = [IO.File]::ReadAllText($OwnFile) -match 'fullscreen = on' }
 # the game has the same switch in its GRAPHICS page and writes it down when it is left: that one is newer
 $SetFile = Join-Path $Saves 'graphics.ini'
-if (Test-Path -LiteralPath $SetFile) { $m = [regex]::Match([IO.File]::ReadAllText($SetFile), '(?m)^full_screen = (\d)'); if ($m.Success) { $Ui.Full.IsChecked = $m.Groups[1].Value -eq '1' } }
+if (Test-Path -LiteralPath $SetFile) { $m = [regex]::Match([IO.File]::ReadAllText($SetFile), '(?m)^full_screen = (\d)'); if ($m.Success) { $Ui.Full.IsChecked = $m.Groups[1].Value -ne '0'; $Ui.Exclusive.IsChecked = $m.Groups[1].Value -eq '2' } }
+function Get-Setting([string]$name) { if (Test-Path -LiteralPath $SetFile) { $m = [regex]::Match([IO.File]::ReadAllText($SetFile), "(?m)^$name = (\d+)"); if ($m.Success) { return [int]$m.Groups[1].Value } }; return 0 }
+function Set-Setting([string]$name, [int]$value) {
+    if (-not (Test-Path -LiteralPath $SetFile)) { return }
+    $t = [IO.File]::ReadAllText($SetFile); $line = "$name = $value"
+    $t = if ([regex]::IsMatch($t, "(?m)^$name = \d+")) { [regex]::Replace($t, "(?m)^$name = \d+", $line) } else { $t.TrimEnd() + "`n$line`n" }
+    [IO.File]::WriteAllText($SetFile, $t)
+}
+function Show-Screen {  # exclusive full screen can be chosen once the game has written its settings; before that it is in the game's own GRAPHICS page
+    $can = $Ui.Full.IsChecked -and (Test-Path -LiteralPath $SetFile)
+    $Ui.Exclusive.Visibility = if ($can) { 'Visible' } else { 'Collapsed' }
+    $Ui.Mode.Visibility = if ($can -and $Ui.Exclusive.IsChecked) { 'Visible' } else { 'Collapsed' }
+    $w = Get-Setting 'exclusive_width'; $h = Get-Setting 'exclusive_height'; $hz = Get-Setting 'exclusive_hertz'
+    $Ui.Mode.Content = if ($w -and $h) { "$w x $h" + $(if ($hz) { ", $hz Hz" } else { '' }) } else { 'Automatic' }
+}
+Show-Screen
 Read-Discs
 
 if ($Pictures) {  # every page as it would look, drawn without a window on the screen
@@ -375,11 +391,18 @@ $Ui.Close.Add_Click({ $Window.Close() })
 $Ui.Small.Add_Click({ $Window.WindowState = 'Minimized' })
 $Ui.Play.Add_Click({ Start-Game })
 $keep = { [void][IO.Directory]::CreateDirectory($Saves); [IO.File]::WriteAllText($OwnFile, 'fullscreen = ' + $(if ($Ui.Full.IsChecked) { 'on' } else { 'off' }) + "`r`n")
-    if (Test-Path -LiteralPath $SetFile) {
-        $t = [IO.File]::ReadAllText($SetFile); $to = 'full_screen = ' + $(if ($Ui.Full.IsChecked) { '1' } else { '0' })
-        [IO.File]::WriteAllText($SetFile, [regex]::Replace($t, '(?m)^full_screen = \d', $to))
-    } }
-$Ui.Full.Add_Checked($keep); $Ui.Full.Add_Unchecked($keep)
+    Set-Setting 'full_screen' $(if (-not $Ui.Full.IsChecked) { 0 } elseif ($Ui.Exclusive.IsChecked) { 2 } else { 1 })
+    Show-Screen }
+$Ui.Full.Add_Checked($keep); $Ui.Full.Add_Unchecked($keep); $Ui.Exclusive.Add_Checked($keep); $Ui.Exclusive.Add_Unchecked($keep)
+$Ui.Mode.Add_Click({
+    $menu = New-Object Windows.Controls.ContextMenu; $menu.PlacementTarget = $Ui.Mode; $menu.Placement = 'Bottom'; $menu.MaxHeight = 420
+    foreach ($m in @(, @(0, 0, 0)) + @([Dw4.Screen]::Modes() | ForEach-Object { , $_ })) {
+        $item = New-Object Windows.Controls.MenuItem; $item.Tag = $m
+        $item.Header = if ($m[0]) { '{0} x {1}, {2} Hz' -f $m[0], $m[1], $m[2] } else { 'Automatic (your resolution, best refresh rate for 60 fps)' }
+        $item.Add_Click({ param($from) $c = $from.Tag; Set-Setting 'exclusive_width' $c[0]; Set-Setting 'exclusive_height' $c[1]; Set-Setting 'exclusive_hertz' $c[2]; Show-Screen })
+        [void]$menu.Items.Add($item)
+    }
+    $menu.IsOpen = $true })
 $Ui.ToDiscs.Add_Click({ $Ui.SetupNote.Text = ''; Read-Discs; Show-Page 'Setup' })
 $Ui.ToSaves.Add_Click({ [void][IO.Directory]::CreateDirectory($Saves); Start-Process explorer.exe ('"{0}"' -f $Saves) })
 $Ui.ToShortcut.Add_Click({ try { New-Shortcut ([Environment]::GetFolderPath('DesktopDirectory')); Show-HomeNote 'The shortcut is on your desktop.' } catch { Show-HomeNote ('No shortcut: ' + $_.Exception.Message) } })
@@ -400,7 +423,7 @@ $Ui.OpenLogs.Add_Click({
     Start-Process notepad.exe ('"{0}"' -f $log)
 })
 $Ui.PickFiles.Add_Click({
-    $d = New-Object Microsoft.Win32.OpenFileDialog -Property @{ Multiselect = $true; Title = 'Your disc images'; Filter = 'Disc images (*.iso, *.chd)|*.iso;*.chd|All files|*.*' }
+    $d = New-Object Microsoft.Win32.OpenFileDialog -Property @{ Multiselect = $true; Title = 'Your disc images'; Filter = 'Disc images (*.iso, *.chd, *.cue, *.bin)|*.iso;*.chd;*.cue;*.bin|All files|*.*' }
     if ($d.ShowDialog($Window)) { Start-Search $d.FileNames }
 })
 $Ui.PickFolder.Add_Click({

@@ -927,6 +927,9 @@ constexpr Hook kHooks[] = {
     HOOK(0x1C9318, unique::plain_weapons),
     HOOK(0x1C8B00, officers::rank_of),
     HOOK(0x130140, officers::file_wanted),
+    HOOK(0x17B7B0, dw2::begins),
+    HOOK(0x1B1E40, dw2::thing_hit),
+    HOOK(0x20B2D0, dw2::scene),
     HOOK(0x130800, officers::file_wanted),
     HOOK(0x12E4B0, officers::file_freed),
     HOOK(0x19D0C0, officers::event_next),
@@ -1021,6 +1024,12 @@ constexpr Hook kHooks[] = {
     HOOK(0x12E0F0, main_menu::logos),
     HOOK(0x1F5140, main_menu::original_loaded),
     HOOK(0x1F53E0, main_menu::entries_made),
+    HOOK(0x1F6C30, main_menu::labels_drawn),
+    HOOK(0x25CA30, dw2::choose),
+    HOOK(0x145D80, dw2::name_text),
+    HOOK(0x12E228, dw2::free_mode),
+    HOOK(0x25C460, dw2::results),
+    HOOK(0x12E2C0, dw2::mode_over),
     HOOK(0x12E2B8, main_menu::unknown_mode),
 };
 
@@ -1336,10 +1345,13 @@ void stand_there() {
     static const char *spec = std::getenv("DW4_STAND");
     unsigned long long at = 0;
     float x, y, z, way = 0;
-    if (!spec || std::sscanf(spec, "%llu:%f:%f:%f:%f", &at, &x, &y, &z, &way) < 4 || frame_count() < at || frame_count() > at + 2) return;
-    const std::uint32_t man = character(0);
-    place(man, x, y, z);
-    for (const std::uint32_t o : {0x7Cu, 0x84u}) stf(man + o, way * 3.14159265f / 180);
+    for (const char *one = spec; one; one = std::strchr(one, '+')) {  // several with a + between them
+        if (*one == '+') ++one;
+        if (std::sscanf(one, "%llu:%f:%f:%f:%f", &at, &x, &y, &z, &way) < 4 || frame_count() < at || frame_count() > at + 2) continue;
+        const std::uint32_t man = character(0);
+        place(man, x, y, z);
+        for (const std::uint32_t o : {0x7Cu, 0x84u}) stf(man + o, way * 3.14159265f / 180);
+    }
 }
 
 // DW4_TRACE_TURN=<frames>: where the camera looks and where the player does, every so many frames
@@ -1387,6 +1399,7 @@ void every_frame() {
     if (g_running != Game::Other) layout::every_frame();
     if (g_running == Game::Empires) empires::every_frame();
     if (g_running != Game::Other) crowd::every_frame(), fixes::every_frame(), loot::every_frame();
+    if (g_running == Game::Xl) dw2::every_frame();
     if (g_pilot.on) pilot_menus();
     count_people();
     if (g_running != Game::Other) playlog::every_frame();

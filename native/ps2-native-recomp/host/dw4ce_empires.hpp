@@ -26,6 +26,6 @@ std::uint32_t far_asked(ps2::Cpu &), fog_begins(ps2::Cpu &), fog_ends(ps2::Cpu &
 std::uint32_t squad_radius(ps2::Cpu &), squad_people(ps2::Cpu &), squad_made(ps2::Cpu &);
 
 // The GRAPHICS page of its OPTIONS (dw4ce_empires_menu.cpp)
-std::uint32_t option_pictures(ps2::Cpu &), option_pictures_sent(ps2::Cpu &), option_list(ps2::Cpu &), option_frame(ps2::Cpu &), option_sprite(ps2::Cpu &);
+std::uint32_t option_pictures(ps2::Cpu &), option_letters(ps2::Cpu &), option_pictures_sent(ps2::Cpu &), option_list(ps2::Cpu &), option_frame(ps2::Cpu &), option_sprite(ps2::Cpu &);
 
 }  // namespace dw4ce::empires

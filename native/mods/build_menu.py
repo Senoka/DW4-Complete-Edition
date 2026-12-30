@@ -14,7 +14,7 @@ import sys
 BASE = 0x05300000
 WORD_DROP = 0  # how much lower the choices' words stand in their cells
 MAGIC = 0x4D344544  # "DE4M"
-VERSION = 27         # dw4ce_menu.cpp knows it too
+VERSION = 28         # dw4ce_menu.cpp knows it too
 ARCHIVE = 178       # the pictures of the Option menu in LINKDATA
 SELECT_ARCHIVE, SELECT_MODEL = 21, 13  # those of the character select screen; SELECT MODEL among them
 OFFICERS = 0x80     # where in the header the address of SELECT OFFICER is; behind it that of the second page's letters, and their height
@@ -35,7 +35,8 @@ SWITCH = ['OFF', 'ON']
 SCREEN = ['RESOLUTION', 'UPSCALING', 'TEXTURE FILTER', 'SOLDIER DETAIL', 'SCENERY DETAIL', 'ASPECT RATIO', 'VSYNC', 'FRAME SKIP', 'RENDERER', 'BUTTONS', 'FULL SCREEN', 'DEFAULT']  # the third
 BESIDE = {'FULL SCREEN': ('VSYNC', 97), 'SHADOW DISTANCE': ('GLOW', 84)}  # that picture is as high as it can be: this label stands in the row of a short one, from this column on
 SCREEN_WORDS = ['OFF', 'ON', '4:3', '16:9', 'FSR', 'PS2', 'XBOX', 'DIRECTX', 'VULKAN']
-WIDE_WORDS, WIDE_CELL = ('DIRECTX', 'VULKAN'), 124  # drawn narrower, like the game's own BEGINNER
+AT_LABEL = {'EXCLUSIVE': (132, 'BUTTONS', 'DEFAULT')}  # a word there is no row left for: from this column on beside two short labels, grey and yellow
+WIDE_WORDS, WIDE_CELL = ('DIRECTX', 'VULKAN', 'EXCLUSIVE'), 124  # drawn narrower, like the game's own BEGINNER
 GAME_WORDS = {'NORMAL': (96, 0), 'OFF': (96, 32), 'ON': (0, 32)}  # their cells in the pictures of the choices
 
 
@@ -508,6 +509,16 @@ def lettering(p, alphabet, styles, palette, labels, words):
             for x, (b, a) in enumerate(line, column):
                 if a > 0.02 and x < PAGE_W:
                     page[(i * LABEL_ROW + y) * PAGE_W + x] = nearest(styles[0][0], b, a, styles[0][1], styles[0][2])
+    for text, (column, *hosts) in AT_LABEL.items():
+        if not all(t in rows_there for t in hosts):
+            continue
+        assert column + WIDE_CELL <= PAGE_W and all(ends[labels.index(t)] < column - 2 for t in hosts)
+        rows, end = fitted(*compose(alphabet, text), WIDE_CELL + 5)
+        for k, host in enumerate(hosts, 1):
+            for y, line in enumerate(rows):
+                for x, (b, a) in enumerate(line):
+                    if a > 0.02 and y < CELL_H - 4:
+                        page[(rows_there.index(host) * LABEL_ROW + y) * PAGE_W + column + (WIDE_CELL - (end - 13)) // 2 - 13 + x] = k * 16 + nearest(styles[k][0], b, a, styles[k][1], styles[k][2])
     for i, text in enumerate(words):
         rows, end = compose(alphabet, text)
         cell_w = WIDE_CELL if text in WIDE_WORDS else CELL_W

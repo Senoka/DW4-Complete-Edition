@@ -849,7 +849,7 @@ std::uint32_t orders(Cpu &c) {
 std::uint32_t middle_saved(Cpu &) {
     if (running() != Game::Xl || !complete_edition()) return 0;
     load();
-    g_middle = g_taken, save(), loot::middle_saved();
+    g_middle = g_taken, save(), loot::middle_saved(), dw2::middle_saved();
     return 0;
 }
 

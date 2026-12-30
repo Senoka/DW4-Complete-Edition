@@ -2,7 +2,7 @@
 """From your discs to the finished game, with nothing but what is in the download: no internet, nothing to install.
 
   ps2-native-recomp\\tools\\portable\\python\\python.exe -I setup.py          (the launcher runs this)
-  ... setup.py --prepare --game=<Xtreme Legends> [--empires=<Empires>]   (RecompLauncher does, through "Play DW4 Complete Edition.cmd")
+  ... setup.py --prepare --game=<Xtreme Legends> [--empires=<Empires>] [--dw2=<Dynasty Warriors 2>]   (RecompLauncher does, through "Play DW4 Complete Edition.cmd")
 
 The download has a small Python, a compiler, and our engine compiled already (ps2-native-recomp/ready, native/make_release.py). Your PC
 does the rest, because it is made from your discs and may not be passed on: the games' programs are translated to C++ and compiled.
@@ -12,7 +12,7 @@ It prints lines the launcher reads: "== n of 4: ..." is a step, "== building" th
 it is. The last line of all says what went wrong, in words for the player. (Without the ready engine: native/setup.sh.)
 
 With --prepare it keeps to the rules of RecompLauncher (recomplauncher.json at the top of the download): lines "progress 0.4 text" instead,
-"wrong-input <game or empires> <why>" for a disc that is not the right one, and nothing is built when the game is already there."""
+"wrong-input <game, empires or dw2> <why>" for a disc that is not the right one, and nothing is built when the game is already there."""
 import concurrent.futures
 import ctypes
 import glob
@@ -237,16 +237,16 @@ def link(objects, empires):
 def picked(words):
     """The discs the player chose in RecompLauncher go into discs.txt. Without --game the ones of the last time are taken."""
     found = {}
-    for name, key, title in (('game', 'XL', 'Xtreme Legends'), ('empires', 'EMPIRES', 'Empires')):
+    for name, key, title in (('game', 'XL', 'Xtreme Legends'), ('empires', 'EMPIRES', 'Empires'), ('dw2', 'DW2', '')):
         path = next((w.split('=', 1)[1] for w in words if w.startswith('--%s=' % name)), '')
         if not path:
             continue
         is_, text = discs.look(path) if os.path.isfile(path) else (None, 'not a file')
         if is_ != key:
             text = re.sub(r'^(?=not |another |the \w+ version)', 'this is ', text) if not is_ else 'this is ' + text
-            say('wrong-input %s %s. Choose your disc of Dynasty Warriors 4: %s (USA).' % (name, text[0].upper() + text[1:], title))
+            say('wrong-input %s %s. Choose your disc of Dynasty Warriors %s (USA).' % (name, text[0].upper() + text[1:], '4: ' + title if title else '2'))
             sys.exit(1)
-        found[key] = path
+        found[key] = discs.track(path)
     if 'XL' in found:
         discs.write(HERE, found)
     elif not os.path.exists(os.path.join(HERE, 'discs.txt')):
@@ -255,7 +255,7 @@ def picked(words):
 
 def wanted(empires):
     """What the game is made for, besides the version in ready/made.txt."""
-    return '%s, %s Empires\n' % (KIND, 'with' if empires else 'without')
+    return '%s, %s Empires%s\n' % (KIND, 'with' if empires else 'without', ', with Dynasty Warriors 2' if os.path.exists(game.discs()['DW2']) else '')
 
 
 def text_of(path):

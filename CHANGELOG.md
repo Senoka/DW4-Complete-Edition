@@ -1,0 +1,367 @@
+# Changelog
+
+What is new in each version, the newest first. The download is on the [releases page](../../releases/latest).
+
+## New in 1.23: DW2 Mode and exclusive full screen
+
+(OPTIONAL) **The eight battlefields of Dynasty Warriors 2**, from your own disc of it (USA, a `.cue` with its `.bin`, or an `.iso`). Without that disc everything is as before.
+
+- **In the launcher:** press *Discs*, add your disc of Dynasty Warriors 2, then *Add DW2 Mode*.
+- **DW2 MODE** stands in the main menu behind FREE MODE (Xtreme Legends).
+- **A timeline** from 184 to 234: Yellow Turban Rebellion, Hu Lao Gate, Guan Du, Chang Ban, Chi Bi, He Fei, Yi Ling, Wu Zhang Plains. Each battle opens when the one before it is won. Up and down choose the side you fight on; a mark shows with which side you have won.
+- **From Dynasty Warriors 2:** the land, castles, camps, ships, water, sky, light, snow and rain, where the armies stand, who leads them, and which way they march. **From Dynasty Warriors 4:** the people, their moves, music and voices.
+- **Gates and drawbridges** open in the battle itself when the captain who guards them falls.
+- No scenes, only army against army. Weapons, bodyguards, levels and your other settings work as in Free Mode, two players too.
+
+**Not in it:** Dynasty Warriors 2's fire attacks and other scenes, its music, and splinters when boxes break.
+
+### Both games
+
+- (OPTIONAL) **Exclusive full screen**, as a third choice at OPTIONS, GRAPHICS, page 3, FULL SCREEN, in both games and in the launcher. It sets your screen for the game while you play. By itself it keeps your resolution and takes the highest refresh rate that fits 60 pictures a second (60, 120, 240 ...); press X on EXCLUSIVE, or click the resolution in the launcher, for a list of what your screen can show. The usual full screen is still there and is better for switching between windows.
+- **Fixed: the small map moved left and right** in widescreen while a ring pulsed on it, on battlefields with a narrow map (Jie Ting for example).
+
+**Not tried enough yet:** exclusive full screen has not been played on a real screen before this release, only its menus and what it picks. If your screen stays dark or looks wrong, F11 goes back to a window. The battles of DW2 Mode have run from both sides, but nobody has played them all to the end by hand. Reports on both are very welcome.
+
+## New in 1.22.1: small fixes
+
+- **Fixed: after a pause the camera could go through the ground for a moment,** with TURN CAMERA or CAMERA HEIGHT. It is now where it was before the pause.
+- **Fixed: the game waited for the disk** each time you picked up a weapon or an item with WEAPON LOOT, and now and then while your squads fought. That could be felt as a short hitch on a slow disk. These files are now written while the game goes on.
+- **SET BODYGUARDS is tidier.** Long names stay in their column, rows no longer run into each other, and in widescreen nothing jumps over to the right side. The color and the leader points have a line of their own. Long names also fit in WEAPON INFO and on the page of the items found.
+
+A tester felt a hitch when an officer was defeated. We could not make it happen here, so we do not know whether the disk was the cause. If you still feel it, please send the newest `play_...txt` from `native/saves/logs`.
+
+## New in 1.22: weapon loot, a force of your own, new health bars
+
+This is the largest update so far. In short:
+
+- **Extreme Legends:** weapons with random bonuses drop in battle and every character can use them, you lead up to six squads of your own that gain levels, and in Free Mode you choose how hard a stage is.
+- **Both games:** two new kinds of health bars, health bars for allies, sounds from farther away, a FULL SCREEN row in the options.
+- **Fixed:** slow motion in the largest fights, a grey veil over the picture with SUNBEAMS, a flickering elephant, the camera's INVERT, and more.
+
+Everything new is **off** at first, and with all options off the games play like the original. Empire Mode gets what is marked "both games"; its weapons and bodyguards stay as they are.
+
+### Extreme Legends: OPTIONS, SETTINGS, page 4 (L1 / R1 turn the pages)
+
+(OPTIONAL) **WEAPON LOOT**
+
+- Weapons no longer level up. Named officers drop them instead, in the item boxes the game already has, with a power of their own and up to four random bonuses.
+- Each officer leaves **one** thing: a sword or a shield (15% each), a weapon (30%, half of them for the character you play), a weapon for your soldiers, of a kind you have with you (20%), or an item for them (20%). Without BODYGUARD FORCE the last 40% are the game's own item boxes.
+- All weapons are in one inventory, and **every character can use every weapon**, with the moves that belong to it.
+- EQUIPMENT, WEAPON INFO: choose, sort, **combine** (give one weapon up to put one of its bonuses on another) and **discard** (R1, it asks first).
+- The harder the stage and the difficulty of the game, the better the finds. A page behind the battle shows what you found.
+
+(OPTIONAL) **RARE WEAPON LOOT**: the 10th and 11th weapons are found like the others, instead of being won by special conditions. The best chance is on the hardest stages.
+
+(OPTIONAL) **STAGE DIFFICULTY**: in Free Mode, after choosing a stage, left and right set how hard it is. The loot goes by your choice.
+
+(OPTIONAL) **BODYGUARD FORCE**: up to six squads in place of your bodyguards, as large as SQUAD SIZE says, with green health bars.
+
+- You begin with one squad of swordsmen. More squads and more kinds of soldiers come with your rank: spearmen, archers, crossbowmen, bombadiers, guards and others.
+- Some kinds are earned: win where the Yellow Turbans, the Nanman or the Amazons fight, or raise Sun Shang Xiang or Yue Ying.
+- Officers can lead your squads, for **leader points**: a major costs 1, a general 3, a main character 5. You begin with 1 point and have 10 at the highest rank. In Musou Mode only people of your own force who are not in the stage.
+- A Juggernaut squad has one, two or three machines, by SQUAD SIZE.
+- EQUIPMENT, SET BODYGUARDS puts the force together. Circle chooses the color of your soldiers.
+- The orders are on SELECT as before: follow and defend, hold the position, and attack. With attack they march the way **you** face and fight whoever is in their way.
+- Stages of Legend Mode that say "No bodyguards" have none of these squads either, and in those that say "No items" their items count for nothing. Xtreme Mode, Versus and Challenge Mode never have them.
+
+**With both WEAPON LOOT and BODYGUARD FORCE on, your soldiers get better too**
+
+- Your squads are as strong as the ordinary squads of the stage you play. Every kind of soldier has a level from 1 to 20, for each character separately: one level for every 100 enemies the squad itself defeats. Every level adds 3% to life, attack and defense.
+- They fight better with every level, up to the best the game's computer can do. At level 20 whoever leads them fights as the enemy does in a duel.
+- They carry items (Peacock Urn, Tiger Amulet, Tortoise Amulet and others that are of use to them): one at first, one more every five levels. The best one you have found is the one they use, as in the original.
+- They use weapons of their own, in five tiers, which you combine and discard like yours. A soldier gets a quarter of the power such a weapon gives a main character; Juggernauts get all of it. Whoever leads a squad can have a weapon out of your own inventory, with all its power.
+- Square on SET BODYGUARDS shows what a squad carries. After a battle you see which squads have reached a new level.
+
+What you find and put together is kept in three files beside the memory card (`.weapons`, `.force` and `.gear`). The game's own save is not touched, so you can switch the options off again at any time.
+
+### Both games
+
+- (OPTIONAL) **HEALTH BARS** (SETTINGS, page 2): NORMAL is the original's. **DW2** gives everybody a slim one, as in Dynasty Warriors 2. **SQUAD** is one bar for each squad with a block for every soldier who is left. It floats over the middle of the squad, glides instead of jumping when somebody falls, and rises as you come closer. When the captain falls it shows the next one's health. Blue are allies, red the enemy, green your own squads.
+- (OPTIONAL) **ALLY BARS** (SETTINGS, page 2): soldiers of your side have health bars too.
+- (OPTIONAL) **SOUND DISTANCE** (SOUND): how far away you still hear a battle, 1 to 4 times the original.
+- (OPTIONAL) **SHADOW DISTANCE** (GRAPHICS, effects): how far shadows reach, apart from how fine they are.
+- (OPTIONAL) **FULL SCREEN** (GRAPHICS, page 3): the game remembers it. F11 still works.
+
+### Fixed and better, in both games
+
+- **Slow motion in the largest fights is gone at the highest CPU POWER.** At 4x the game itself could still fall behind although 60 pictures a second were shown. The highest step now gives it as much as it needs.
+- **SUNBEAMS laid a grey veil over everything far away,** whichever way you looked, and took the color out of dark slopes and distant soldiers. Now the light in the air shows where you look toward the sun.
+- **TURN CAMERA: ON and INVERT were the wrong way round.** With ON, up now looks up; with INVERT, up looks down. If it feels upside down after the update, switch to the other one.
+- **LIGHTING** no longer makes people shine. On their faces and hair one saw every single triangle.
+- With more soldiers than in the original, an elephant you ride flickered between invisible and glaring. As in the original, it is now see-through while you ride it.
+- NAMES AND LIFE did nothing in Empires with more soldiers than in the original.
+- With VIEW DISTANCE raised, names and health bars are seen as far away as the people.
+- Dragging the window no longer stops the picture and the sound.
+- **Less work for the graphics card at castles** when SOLDIERS or TROOP DISTANCE is raised: the games drew the glare of the sun, a costly effect, even when a wall hides it. In our test in front of a castle wall (large settings, resolution 4x, GeForce RTX 5080) a picture takes the card 3.5 milliseconds instead of 4.7.
+- The play log in `native/saves/logs` says when other programs, virtual machines too, take the processor from the game.
+- Widescreen: the EQUIPMENT pages when you come back to them, the page of the items found behind a battle, and in Empires the words shown while the archive loads.
+
+### Not tried yet
+
+How strong your squads are on the hardest stages, how often weapons drop over many battles, and the new health bars with two players. Please tell us how it feels.
+
+## New in 1.21: no more slow seconds while the PC is idle
+
+- **Fixed: in large battles the game could drop from 60 to between 25 and 45 pictures a second for some seconds, with slower sound, although neither the processor nor the graphics card was busy.** Our program had asked Windows to keep it on the fast cores of the processor. That could end with its main threads crowded onto one core while the others had nothing to do. Now Windows is free to choose.
+- **Who this is for:** processors with fast and small cores, such as many Intel Core processors since the 12th generation. On other processors our program never asked for this, and nothing changes there.
+- **What it brought here** (Intel Core i9-14900KF, one crowded battle at 60 pictures a second, both versions in turns, 3,117 pictures each): 42 pictures came late in 1.20, none in 1.21. The slow seconds come and go, so please tell us if you still meet them.
+
+**Also fixed, in Empires with WIDESCREEN on:**
+
+- The grid behind the page before a battle reaches both edges of the screen again.
+- SELECT PROPOSAL: the column of officers no longer moves to the right when REJECT ALL is chosen.
+- The GOLD window stands in its place at once when a page opens. Before, it slid there from the middle.
+- Many other parts of the menus know their place from the first moment and slide less while a page opens.
+
+**Also new:** on a new memory card the game no longer asks whether to set the difficulty to EASY. It goes straight to the main menu, as if the answer had been NO. The difficulty is still in the options.
+
+Nothing else about the game changes, and there is no new option. We could only measure on one PC. If you still see slow seconds, tell us the name of your processor and send the newest `play_...txt` from `native/saves/logs`.
+
+## New in 1.20: a program to start the game with
+
+- **New: `Play DW4 Complete Edition.exe`,** for Steam, shortcuts and everything else that wants a program instead of a `.cmd` file. It starts the game just as the `.cmd` file of the same name does, with the same saves and settings, and stays until you close the game.
+
+**To add the game to Steam:**
+
+1. Set the game up first, with **Dynasty Warriors 4 Complete Edition**.
+2. In Steam choose *Games*, *Add a Non-Steam Game to My Library*, *Browse*, and pick **Play DW4 Complete Edition.exe** in the folder of the game. Leave the file where it is.
+3. For full screen, write `--fullscreen` into the launch options.
+
+We tested the program by itself, not inside Steam. If the overlay, your controller or the playing time does not work there, please tell us.
+
+The `.cmd` files are still there, so your shortcuts and RecompLauncher work as before. The game itself is the same as in 1.19.
+
+## New in 1.19: faster large battles
+
+Large battles were held back by the processor, not by the graphics card. This version starts to rewrite that work. Nothing about the game changes, and there is no new option.
+
+- **The work before the drawing is much shorter.** What is in view, the ground, houses, people and their triangles are now worked out in larger steps, and what has not changed since the last time is not made again.
+- **What it brought here** (GeForce RTX 5080, resolution 4x, no limit on the pictures, two test battles, against 1.18):
+
+| Test battle | 1.18 | 1.19 |
+|---|---|---|
+| Xtreme Legends, 384 soldiers, nearly everything at maximum | about 123 pictures a second | about 162 |
+| The same battle with the original settings | about 454 | about 545 |
+| Empires, nearly everything at maximum | about 217 | about 229 |
+
+- **The picture is the same.** We compared test battles and menus of both games dot by dot, with the new work on and off.
+
+We could only measure on one PC, and it has a fast processor. If you have an older or slower one, tell us what you see, better or worse, with the name of your processor. If people, houses or the ground look wrong anywhere, a screenshot with the name of the stage helps most.
+
+## New in 1.18: battle fixes, four new options and sharper menus
+
+Thanks to the player who sent a list of sixteen wishes for the battles. Fourteen of them are in. All five rows are in both games: Option, SETTINGS (page 2 with L1 / R1), in Empires GAME SETTINGS.
+
+- **New: BATTLE FIXES.** Corrects mistakes of the original in some attacks. **It is on at first,** also after an update. OFF brings the original's attacks back.
+  - Lightning orb: whoever falls by the bolt counts as your K.O.
+  - Xiahou Dun: the last blow of his Musou hits more often.
+  - Zhang Fei: his sixth blow hits more often.
+  - Zhou Yu: his fourth charge attack always goes on to its end, also when it hits nobody.
+  - Sun Quan, Yuan Shao, Yue Ying and Zhu Rong: the last blow of their third charge attack has the element of the weapon.
+  - Lu Bu: his Musou ends with the smash on the ground of his true Musou.
+  - Lu Bu and Zhang Fei: their shout breaks a guard. Zhuge Liang's shout has its voice.
+  - Spears of officers: the blows of the Musou attacks no longer throw people out of reach. The spear of soldiers holds a little longer.
+- **New: NAMES AND LIFE.** The names and life bars of people near you stay on the screen.
+- **New: MUSOU PAUSE.** OFF lets the battle go on while a Musou attack begins.
+- **New: CHARGE REWARD.** Filling the Musou gauge by hand, from half or less, gives some life and more attack, defense or speed for 30 seconds.
+- **New: SMARTER CPU.** Computer officers have a real parry, and those with a sword go past their fourth blow. Skilled opponents do it more often, weak ones hardly ever.
+
+These four are as in the original at first. With everything off a battle plays as it does on the disc; we compared a test battle picture by picture.
+
+Two wishes are still open, because we found nothing wrong: the timing of Zhang Jiao's fourth and sixth charge attack, and the running horse. If you see it, a short video helps a lot.
+
+**Also new, most of it from a second list of a player:**
+
+- **Fixed: thin outlines around icons and words** in menus and on the battle screen when RESOLUTION is above 1x. In both games.
+- **Fixed: the stage select of Musou Mode stood stretched for a moment** while it opened, with FPS UNLOCK on.
+- **Fixed: the short hitch when the game saves.** The memory card is written beside the game now. On our test PC the game stood still for 8 to 26 milliseconds, now for 1.5. It should help more on slower drives; we could not measure that.
+- **New: TURN CAMERA has a third choice, INVERT** (Option, GRAPHICS, page 1, in both games). It swaps up and down on the right stick.
+- **The program is called `DW4CompleteEdition.exe` now** instead of `ps2run.exe`, the name other games made this way have as well. Start the game as before. Only if you made a shortcut to the old file yourself, make a new one to **Play DW4 Complete Edition**.
+
+Still open: shadows of the sun that appear only from a certain distance. We could not see it here. A screenshot with the name of the stage helps a lot.
+
+Where the game decides about five of these things was shown by the PCSX2 patches of Michael (Musou Warriors).
+
+## New in 1.17: widescreen repairs in Empire Mode
+
+Thanks to the player who sent two pictures from Empire Mode in 16:9. Both showed real faults, and next to them we found two more. All four are fixed. Only Empires in 16:9 changes: 4:3 and Xtreme Legends look exactly as before.
+
+- **Fixed: CHANGE RANK.** OFFICER, DONE and the names of the lieutenants stood outside their windows.
+- **Fixed: two small bars alone near the middle in a battle.** They show how long double attack and double defense last, and belong right beside your officer's name. There they are again.
+- **Fixed: PERSONNEL.** The card of an officer or an item opened in the middle and then jumped to the left. Now it opens in its place.
+- **Fixed: the arrows on the map.** On REGION INFO, FORCE INFO and PERSONNEL some of them stood beside the regions they belong to.
+
+If you see something torn or in the wrong place in 16:9, a screenshot helps a lot.
+
+## New in 1.16: FPS unlock
+
+- **New: FPS UNLOCK** (Option, GRAPHICS, page 1, in both games). The original shows 60 pictures a second. Now you can choose 120, 180, 240 or as many as possible (up to 480). The game runs at the same speed as before: the additional pictures are drawn in between, with people, the camera and everything else part of the way through their movement. Menus, maps and life bars stay where the game puts them.
+- **It is off at first,** and then nothing changes.
+- **It does not make a slow PC faster.** The graphics card has more to draw, so it is for PCs with room to spare and works best with a screen above 60 Hz. If your PC cannot keep up, the number of pictures goes down by itself, and the game keeps its speed. On our test PC (GeForce RTX 5080, resolution 4x) two battles gave 420 to 480 pictures a second with the original settings. With everything at maximum and 384 soldiers it was 120 in a quiet place, and in thick fighting it stayed at 60.
+- **On a 60 Hz screen** you may see tearing, because the picture no longer waits for the screen when it is faster. The picture also comes about a sixtieth of a second later than with the option off.
+- **This is new and little played.** We tried it in a window, on a 60 Hz screen, in a handful of battles. We could not try a faster screen, other graphics cards, or ReShade together with it. If something trembles, tears apart or flashes, tell us the stage, your settings and your screen; a video helps most.
+
+## New in 1.15: widescreen repairs
+
+Thanks to the player who sent four pictures of menus in 16:9. All four showed real faults, and next to them we found more. The picture in 4:3 is unchanged.
+
+**Dynasty Warriors 4: Xtreme Legends**
+
+- **Fixed: names of commanders torn in two** on the page before a battle and in the pause menu, when the row was long (The Campaign for Jing).
+- **Fixed: UNIT INFO jumped to the side for a moment every few seconds,** in time with 2P PRESS START, and its title stood in the middle instead of at the left edge.
+- **Fixed: LOAD FILE in Musou Mode.** The scroll bar stood away from its list, and words and panels slid in at different speeds.
+- **Fixed: smaller things in Legend Mode and Xtreme Mode:** the soft edge of the officer's picture beside his story, and the word "Mission" on its band.
+
+**Dynasty Warriors 4: Empires**
+
+- **Fixed: the first menu.** The yellow line was broken, a part of the officer's picture was covered, and the ring of names stood beside it instead of around it.
+- **Fixed: questions pulled the page behind them apart.** At "Begin battle?" the words EQUIPMENT, OBJECTIVES and START left their frame. On SELECT PROPOSAL the cards drifted apart and REJECT ALL left its column.
+- **Fixed: conversations** stood left of the middle and moved whenever somebody else spoke.
+- **Fixed: the line that says what the buttons do** broke in two when a window opened behind it.
+
+If you see something torn or in the wrong place in 16:9, a screenshot helps a lot.
+
+## New in 1.14: call your horse
+
+- **New: HORSE WHISTLE** (Option, SETTINGS; in Empires GAME SETTINGS). Press **L3** in a battle and your horse runs to you: the one of the harness you have equipped, otherwise the one you rode last, otherwise a brown one with a saddle. **Keep the button held** and you walk to its side and get on as soon as it stands.
+  L3 is awkward to hold? Choose **D-PAD** in the same row: then up on the D-pad calls the horse, and no longer makes you walk. Both players can call theirs. The game has no whistle, so the horse answers with its neigh.
+- **HORSE WHISTLE is on at first,** as the only one of the options that change the battle. OFF leaves L3 without a use, as in the original.
+- **The switch ORIGINAL GAME is gone.** It is not needed: with all options off a battle plays as the original; we compared a test battle picture by picture. If you had the switch on, all options are off after the update, and the settings it kept for you have to be chosen again.
+- What has no option of its own stays: the start right at the main menu, the added entries of the menus, and Empires' officer editor in Xtreme Legends.
+
+If a horse does not find its way to you somewhere, tell us the stage and the place.
+
+## New in 1.13: less work for every picture
+
+Thanks to the player who counted what the graphics card gets.
+
+- **About half to a third of the vertices.** Every triangle was sent with twice the corners it needs, and nearly all people were drawn a second time for nothing. In the Yellow Turban Menace the 3D map takes about 15,000 vertices now instead of 29,000, and a picture of the battle about 198,000 instead of 442,000. The picture is exactly the same: we compared it dot by dot in many battles.
+- **The largest battles are a little faster.** With 384 soldiers and everything at maximum our test PC (GeForce RTX 5080) makes about 130 pictures a second instead of 120. Usual battles and menus are as fast as before there. We have no weaker graphics card to measure with, so reports are welcome.
+- **Soldiers and objects out of view:** we counted those too. The game leaves out by itself what is beside the picture or behind the camera, so there was nothing to gain.
+
+## New in 1.12: fires and scenery
+
+Thanks to the player who reported the first two, with a video.
+
+- **Fixed: shadows that turned around you near a fire,** and came and went as the camera moved, with SHADOWS on. They stay where they belong now, in both games. The light of the fire on people is unchanged.
+- **New: SCENERY DETAIL** (Option, GRAPHICS, page 3, in both games). The original gives houses, fences and trees far away a simpler model, and the change is sudden. SOFT CHANGE lets them fade from one to the other, 2X to 4X keep the full model that many times farther, and EVERYWHERE keeps it always. It is at ORIGINAL at first.
+- **DETAIL DISTANCE is called SOLDIER DETAIL now.** It does what it did, and your setting stays.
+- **Fixed: enhanced graphics in Empires took no notice of the weather's light.** In rain, for example, people and shadows are softer now.
+- **Fixed: a description that was longer than its box** (CENTER CAMERA). All descriptions in both games were measured, and a few others were worded better.
+
+## New in 1.11: officers again
+
+- **OFFICER EDIT in Xtreme Legends: the weapon decides how fast an officer is,** as in the game's own editor. TYPE and SKILL are gone from it, and so are the bars. They came from Empires and could make somebody very slow: a Crusader ran at 80, while the Rapier alone gives 135. Officers you have already are converted by themselves, and what they gained with swords and shields stays. Empires' own editor still has its types and skills.
+- **Fixed: officers with unique weapons stood in story scenes with empty hands.** They have the weapon of the original there now. In duels they show their new one.
+- **UNIQUE OFFICERS is off at first now,** so a new installation plays like the original. If you have played an older version, your setting stays as it is: SETTINGS switches it off or on.
+- **Fixed: parts of walls that got darker or lighter for a moment** while the camera moved, with LIGHTING on. In our two test scenes about nine of ten such flashes are gone.
+- **Fixed: tiny flickering specks on walls and along shadows** with enhanced graphics and ANTI-ALIASING.
+- **A little less work for the graphics card** with shadows and ambient occlusion: about a tenth less for a picture in our test battle with everything at maximum.
+
+## New in 1.10: ReShade, depth of field and distant soldiers
+
+Thanks to the player who reported most of this, with pictures and a video.
+
+- **ReShade: the life bars, the map and the messages stay in front of the effects.** Copy `DW4CE_HUD.fx` from the folder `reshade` of this download into ReShade's `reshade-shaders\Shaders`. In the game press Home, switch on **DW4CE HUD 1: remember** and **DW4CE HUD 2: put back**, and drag the first to the top of the list and the second to the bottom. Everything between them stays behind the HUD, also with two players, and leaves menus alone. No add-on is needed. An effect that is meant for the whole picture goes below the second one. Tried with ReShade 6.5.1 on Direct3D 12.
+- **DEPTH OF FIELD: all of the distance is soft now.** Names, life bars over people, dust, fire, sparks, trails and water far away stayed sharp until now. What is near stays sharp.
+- **Fixed: dark shapes of soldiers in the fog.** With a raised TROOP DISTANCE soldiers were drawn behind the end of the fog, in the snow at Hu Lao Gate for example. They come out of the fog now. TROOP DISTANCE therefore shows people as far as you can see: raise VIEW DISTANCE as well.
+- **Far fewer draw calls for distant soldiers.** In our test battles the largest number for one picture went from about 45,000 to under 3,000 with everything at maximum, and from about 3,200 to under 800 with the original settings.
+- **New: DETAIL DISTANCE** (Option, GRAPHICS, page 3, in both games). The game draws soldiers far away with simpler models when there are more of them than in the original. This says how far they keep their full detail: the usual distance, 2, 3 or 4 times that, or everywhere. "Everywhere" with 384 soldiers needs a fast PC.
+- **Soldiers no longer jump from one model to the next.** They change softly.
+- **TEXTURE FILTER** now also works on the player and on weapons.
+- **Fixed: two rows of Empires' options had the wrong name.** UNIQUE OFFICERS was called MASS BATTLES, and SOUNDS AT ONCE was called UNIQUE OFFICERS.
+
+## New in 1.9: officers
+
+- **Fixed: officers you made wandered from file to file** when you turned the pages of SELECT FILE. Every file has its fixed place now, on all 13 pages.
+- **Fixed: CONTINUE went on with somebody else.** A battle saved in the middle, Xtreme Mode and a story of Musou Mode remember who plays, also after you looked through the pages of the editor. In a story this goes for the game's own additional officers as well: until now such a story always went on with Zhao Yun. (Stories saved with an older version do not contain who it was and still do.)
+- **Fixed: wrong or missing names and portraits.** Officers you made have their own name and picture on the Showdown screen and in the rankings of Challenge Mode and Xtreme Mode. Famous officers have their own portrait on EQUIPMENT, PERSONAL and CHANGE CHARACTER, and on UNIT INFO, where some were only an outline. Two officers side by side sometimes had the same picture; no longer.
+- **Fixed: changing an officer** (his colour, type or moves) no longer takes back what he has gained.
+- **Fixed: weak officers with a new memory card.** Until the game was started for the second time, the additional officers had no life, Musou, attack and defense of their own and one bodyguard instead of two. Ten of them (Yu Ji, Huang Cheng Yuan, E Huan, Guo Sheng, Jian Shou, Hou Lan, Cao Jie, Duan Gui, Zhang Rang and Zhao Zhong) never had any. All have their values now, and what they gained stays on top.
+- **Musou Mode: all officers you made are in the list** of every force, not only four.
+- **The remarks from Empires are gone from the battles of Xtreme Legends.** Officers you made say what belongs there: "Enemy officer defeated!" and the lines of a duel. Their battle cries stay, and Empire Mode is unchanged.
+
+## New in 1.8.1: the sounds of the story scenes
+
+- **Fixed: story scenes were missing most of their sounds** when SOLDIERS or SQUAD SIZE was raised. Lu Bu's halberd at Hu Lao Gate made no sound when it hit. In the scenes at the start of a new empire in Empires, 53 of 56 sounds were left out. Scenes now sound exactly as in the original games. (With the original settings they always did.)
+
+## New in 1.8
+
+**Update the game takes longer this time,** because the game is put together again.
+
+- **Fixed: menus that ran at 8 pictures a second.** Version 1.7 drew parts of menus that wait beside the screen, in full size, for nothing. The menu of Xtreme Mode was the worst (over 100 milliseconds for a picture, now about 3); Legend Mode and Free Mode were slower than they should be as well. This came with 1.7.
+- **Fixed: wild colours, bodies in pieces and a few pictures a second in the middle of a battle.** With more than about 250 people on the field (SOLDIERS above 192) an arrow or a blast could write over the game's own memory. This was in every version since SOLDIERS went up to 384.
+- **Fixed: two bodies in one place in OFFICER EDIT** after a battle had been left with Select + Start.
+- **Fixed: all officers you made had the same portrait** on the select screen after a battle. Everybody has his own now.
+- **New: portraits for the models Male and Female.** The original has only an outline for them. They are drawn from the game's own models, in every colour, with every head and chest.
+- **Fixed: famous officers showed their old plain portrait** in the menus of Xtreme Mode.
+- **New: DEPTH OF FIELD** (Option, GRAPHICS, page 2; off by default, in both games). The distance gets soft, people near you stay sharp.
+- **AMBIENT SHADE is now called AMBIENT OCCLUSION.** Your setting stays.
+- **ReShade: effects that need depth work now.** Depth of field, ambient occlusion and the like find a depth buffer in battles, with ReShade's own settings for it. One player reports a crash with a ReShade add-on. It does not happen here, so if you see it, please open an issue with your `ReShade.log`, the name of the add-on and your graphics card.
+- **Fixed: with two players the effects were missing in the lower half.**
+- **Fixed:** "Page 2 of 3" broke into two lines with the buttons of an Xbox controller.
+- **An updated game is now exactly the same as a fresh one.** Until now an update also built in what the game had written down while you played, so every updated copy was a little different.
+
+## New in 1.7: much faster
+
+**Update the game takes longer this time,** because the game is put together again.
+
+- **The graphics card has far less to do:** a third to two thirds less work for each picture in battles, depending on your settings. Textures are read the way today's graphics cards do it, not the PS2's way for every dot. This is what held back players with older cards (RX 570 and the like), however few soldiers they chose.
+- **Menus no longer dip.** The game woke one of its helpers over 100,000 times a second there.
+- **Less work for the processor,** most of all on PCs with four cores.
+- **New: FRAME SKIP** (Option, GRAPHICS, page 3; off by default). A PC that cannot draw 60 pictures a second skips some and keeps the game at full speed, instead of going into slow motion.
+- The numbers in the window's title: CPU is now of the whole processor, and the wrong GPU number on AMD cards is gone.
+- If a graphics card cannot do the new drawing, the game goes back to the old one by itself.
+
+## Fixed in 1.6.2
+
+- **CONTINUE on the main menu** shows famous officers and the ones you made with their own portraits.
+
+## New in 1.6.1
+
+- **The Additional Officers list shows the famous officers as they look in battle**, with their weapons.
+
+## New in 1.6
+
+- **Every famous officer has his own look in every battle of Xtreme Legends.** Until now a battle could show two kinds of these figures, and 15 officers had to stay plain.
+- Fixed: a quick save made in a battle with a version before 1.5 was loaded without its people.
+
+## New in 1.5
+
+**Please update from 1.4.3**, which has the first of these errors.
+
+- Fixed: **figures and text vanished in the Additional Officers list, and battles hung or crashed after it** (1.4.3). Memory was not given back.
+- Fixed: with more than 192 soldiers, a second battle in the same session could fail (all versions so far).
+- **Officer Edit has Xtreme Legends' own two models again**, Male and Female, beside the six of Empires, in the same list.
+- **No limit any more on how many different fighting styles a battle has** in Xtreme Legends: every officer keeps the moves that are his.
+
+## New in 1.4.3
+
+- **The PS2's memory limit is gone.** Both games had 32 MB; now they can use about 150 MB. Battles with many different officers no longer run out of room, and there is space for what comes next.
+- **The list of files a battle loads** is much longer. It was nearly full in large battles, and files beyond its end were silently left out.
+- **Empires, 16:9:** the settings box behind "Choose a game scenario and select difficulty." slides straight to its place instead of jumping.
+
+## Fixed in 1.4.2
+
+- **Yi Ling crashed or froze** while loading with UNIQUE OFFICERS on. The game ran out of the PS2's memory there; now it gets more when it needs it, in Xtreme Legends and in Empires.
+- **The highlight on the character select screen** was far off in 16:9 for whoever stands 13th in a row, an edited officer for example.
+
+## Fixed in 1.4.1
+
+- **Life bars over soldiers' heads** stacked up in one place instead of following the soldiers (1.3 and 1.4). Names and life bars are again exactly where the original games put them, in 4:3 and in 16:9.
+
+## New in 1.4
+
+**Camera** (OPTION, GRAPHICS; all three are off by default):
+- **TURN CAMERA** (new): the right stick turns the camera around you, on foot and on horseback, and tilts it up and down. It swings back behind you as you run. With two players each has their own.
+- **ATTACK CAMERA** (new): L1 (LB) brings the camera behind you in the middle of an attack.
+- **CENTER CAMERA** is now only for L1 outside of attacks. If you used it for attacks in 1.3, switch ATTACK CAMERA on as well.
+- While you hold L1 the camera follows your back, also when you turn.
+
+**Faster:**
+- **Shader cache:** from the second start on, the shaders are ready at once instead of after one to two seconds, and going back to a graphics option you have used before no longer stops the game for a moment. (Direct3D 12; Vulkan drivers do this themselves.)
+- 55 small graphics programs of the games that no test had met so far are built in as well. Scenes that need one of them no longer have to work it out slowly while they play.
+
+**New in 1.3, if you missed it:** over a hundred better known officers with weapons of their own, 26 of them with a look and portrait of their own, 52 edited officers with portraits instead of 4, VSYNC, ANTI-ALIASING, FSR upscaling and Xbox buttons.
+
+**Known:** the duel lines of officers you made are always the standard male or female voice. A battle in Xtreme Legends has room for two kinds of the unique officers' figures; if there are more, the others look as before.

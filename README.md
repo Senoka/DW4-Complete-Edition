@@ -9,7 +9,7 @@ your PC and compiled there, from your own discs.
 
 **No part of the games is in here.** You need your own copy of Dynasty Warriors 4: Xtreme Legends (USA) as an `.iso` or `.chd` file. All of Dynasty
 Warriors 4 is on that disc too, so its own disc is not needed. Dynasty Warriors 4: Empires (USA) is optional: it adds Empire Mode, its
-officer editor, and the moves and voices of the officers.
+officer editor, and the moves and voices of the officers. Dynasty Warriors 2 (USA, a `.cue` with its `.bin`, or an `.iso`) is optional too: it adds DW2 Mode.
 
 ## How to install
 
@@ -27,6 +27,8 @@ That one file is all there is to download, for new and old PCs alike. Everything
 Nothing is installed into Windows and no administrator rights are needed. To remove everything, delete the folder (your saves are in
 `native\saves`). For an update, close the game, unpack the new zip over the old folder, start
 **Dynasty Warriors 4 Complete Edition** again and press **Update the game**; your saves and settings stay.
+
+What is new in each version: [CHANGELOG](CHANGELOG.md).
 
 **With RecompLauncher:** the same download works with [RecompLauncher](https://recomplauncher.com). It asks for your discs, makes the game
 and starts it, and has the settings on the game's page. Saves are then in `recompdata\saves`, where it can back them up.
@@ -47,6 +49,9 @@ takes 4 GB more for each.
 At first the game plays as it did on the PlayStation 2; only the horse whistle and the battle fixes are on already. The rest is up to you, in the game's own option menus:
 
 - **One game:** all modes of the three games from one main menu, with one memory card. It starts right in the menu. No disc swapping, no "load original".
+- **DW2 Mode (optional, needs your disc of Dynasty Warriors 2):** its eight battlefields in Xtreme Legends' main menu, on a timeline from 184 to 234. Each battle opens
+  when the one before it is won, and you can fight on either side. The land, castles, gates, water, sky, weather and armies are those of Dynasty Warriors 2, the people
+  those of Dynasty Warriors 4. No scenes, just army against army.
 - **Bigger battles:** up to 384 soldiers on screen, squads of up to 20, and whole armies that join the fight at once.
 - **Picture:** true 16:9, a field of view up to 90 degrees, a higher camera, more view distance, more detail for soldiers and scenery far away, sharper resolution, a texture filter, anti-aliasing, FSR upscaling, vsync on or off, FPS unlock (more than 60 pictures a second at the same game speed), frame skip for slow PCs.
 - **Enhanced graphics:** shadows, ambient occlusion, lighting, surfaces, glow, sunbeams, depth of field, colors and anti-aliasing, together or one by one.

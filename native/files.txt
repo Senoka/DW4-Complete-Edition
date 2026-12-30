@@ -1,6 +1,7 @@
 .gitattributes
 .github/ISSUE_TEMPLATE/report.yml
 .gitignore
+CHANGELOG.md
 CREDITS.md
 Dynasty Warriors 4 Complete Edition.cmd
 LICENSE
@@ -31,6 +32,9 @@ native/licenses/wgpu-native-apache.txt
 native/licenses/wgpu-native-mit.txt
 native/mods/build_armpics.py
 native/mods/build_begins.py
+native/mods/build_dw2.py
+native/mods/build_dw2_armies.py
+native/mods/build_dw2_brief.py
 native/mods/build_editor.py
 native/mods/build_emp.py
 native/mods/build_figures.py
@@ -80,6 +84,9 @@ native/ps2-native-recomp/host/dw4ce_crew.cpp
 native/ps2-native-recomp/host/dw4ce_crew.hpp
 native/ps2-native-recomp/host/dw4ce_crowd.cpp
 native/ps2-native-recomp/host/dw4ce_draw.hpp
+native/ps2-native-recomp/host/dw4ce_dw2.cpp
+native/ps2-native-recomp/host/dw4ce_dw2.hpp
+native/ps2-native-recomp/host/dw4ce_dw2_page.cpp
 native/ps2-native-recomp/host/dw4ce_edited.cpp
 native/ps2-native-recomp/host/dw4ce_editor.cpp
 native/ps2-native-recomp/host/dw4ce_empires.cpp
@@ -120,6 +127,7 @@ native/ps2-native-recomp/host/dw4ce_officer_names.cpp
 native/ps2-native-recomp/host/dw4ce_officer_painting.cpp
 native/ps2-native-recomp/host/dw4ce_officers.cpp
 native/ps2-native-recomp/host/dw4ce_playlog.cpp
+native/ps2-native-recomp/host/dw4ce_screens.hpp
 native/ps2-native-recomp/host/dw4ce_squads.cpp
 native/ps2-native-recomp/host/dw4ce_stage.cpp
 native/ps2-native-recomp/host/dw4ce_thin.cpp

@@ -178,6 +178,7 @@ void input(const Cpu &c, std::uint32_t man, bool begins, bool holds, std::uint32
 }
 
 void raise(const Cpu &c, std::uint32_t view) {
+    if (view == 0 && frame_count() % 200 == 0 && running() == Game::Xl) dw2::ground_said(c);
     if (view >= g_raised.size()) return;
     Raised &r = g_raised[view];
     const std::uint32_t at = record(view);

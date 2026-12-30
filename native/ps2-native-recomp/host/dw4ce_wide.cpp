@@ -32,7 +32,7 @@ constexpr std::uint32_t kDisplays = 0xFFBF;    // in battle: depths from here on
 constexpr std::uint32_t kLetters = 0x34C0;
 constexpr std::uint32_t kFrames = 0x39C0;      // the texture with frames, lines and numbers, in both games
 
-enum : std::uint64_t { kEmpires = 1, kBattle = 2 };   // what every_frame() says about the screen; from bit 8 on the number of the overlay
+enum : std::uint64_t { kEmpires = 1, kBattle = 2, kTimeline = 1ull << 20 };   // what every_frame() says about the screen; from bit 8 on the number of the overlay
 
 // Time as the shapes tell it: a picture is over when it is copied to where the TV looks. The drawing thread runs behind the game, by more or by
 // less, so the game's own count of refreshes says nothing about which shapes belong together.
@@ -282,12 +282,17 @@ struct Screen {
 
     // A display at a side of a battle stays there, however long what is said in it. What lies on it goes with it, at whatever depth: the fill of
     // a bar, whose length changes all the time, and the frame around it.
-    std::vector<int> sides(const std::vector<Box> &box) const {
+    std::vector<int> sides(const std::vector<Box> &box) {
         std::vector<int> side(box.size());    // -1 left, 1 right
         std::vector<int> open;
+        // The small map stands in a field at the right (464 to 624) and in the middle of it when it is narrow. A ring that opens and closes on it made the whole
+        // wider and narrower, and the map went to and fro with it (up to 1.22.1; Jie Ting): with the player on it it is the map, and that is at the right.
+        if (!paused)
+            for (int i = 0; i < n; ++i)
+                if (const Box &b = box[top(i)]; arrow(shapes[i]) && b.x1 > b.x0 && b.x0 >= kWidth / 2) side[top(i)] = 1;
         for (int i = 0; i < n; ++i) {
             const Box &b = box[i];
-            if (b.x1 <= b.x0) continue;
+            if (b.x1 <= b.x0 || side[i]) continue;
             const float left = std::max(0.0f, b.x0), right = std::max(0.0f, kWidth - b.x1);
             if (std::min(left, right) <= 48 && std::fabs(left - right) > 16) side[i] = left < right ? -1 : 1;
             else open.push_back(i);
@@ -1039,6 +1044,12 @@ void decide(const std::vector<Shape> &given, std::vector<Place> &places, std::ui
         const std::uint64_t head[] = {frame_count(), what, given.size(), sizeof(Shape)};
         std::fwrite(head, sizeof head, 1, kept), std::fwrite(given.data(), sizeof(Shape), given.size(), kept);
     }
+    if (what & kTimeline) {  // DW2 MODE's page is drawn for 16:9 already; only the line of buttons at the foot is the game's, and stands at the right
+        for (std::size_t i = 0; i < given.size(); ++i)
+            if (given[i].y0 >= 405 && given[i].frame == kPicture) places[i].how = Place::move, places[i].ax = kSmaller, places[i].bx = kFree;
+        if (std::any_of(given.begin(), given.end(), [](const Shape &s) { return s.frame == 0; })) ++g_picture;
+        return;
+    }
     const bool paused = what & kBattle && pausing(given), pages = paused && !(what & kEmpires);
     std::vector<Shape> full;
     if (pages) {    // a battle is drawn with half the lines
@@ -1058,6 +1069,21 @@ void decide(const std::vector<Shape> &given, std::vector<Place> &places, std::ui
     for (const int i : s.leading) s.lead(i);
     if (pages)
         for (Place &p : places) p.by /= 2;
+    static const bool map_said = std::getenv("DW4_TRACE_MAP") != nullptr;  // where the small map of a battle stands, each time that changes, and all that hangs together with it
+    if (map_said && s.battle && !paused)
+        for (int i = 0; i < s.n; ++i) {
+            static float was[2] = {-1, -1};
+            const int half = shapes[i].y0 > 112;
+            if (!Screen::arrow(shapes[i]) || shapes[i].frame != kPicture || std::fabs(places[i].bx - was[half]) < 0.3f) continue;
+            was[half] = places[i].bx;
+            Box b;
+            for (int j = 0; j < s.n; ++j)
+                if (!s.up.empty() && s.top(j) == s.top(i)) b.add(shapes[j]);
+            std::fprintf(stderr, "[map] frame %llu: the player at %.0f %.0f is moved by %.1f; it holds %.0f,%.0f-%.0f,%.0f:", static_cast<unsigned long long>(frame_count()), shapes[i].x0, shapes[i].y0, was[half], b.x0, b.y0, b.x1, b.y1);
+            for (int j = 0; j < s.n; ++j)
+                if (s.top(j) == s.top(i) && (shapes[j].x0 < b.x0 + 1 || shapes[j].x1 > b.x1 - 1)) std::fprintf(stderr, " %.0f,%.0f-%.0f,%.0f z%X T%X", shapes[j].x0, shapes[j].y0, shapes[j].x1, shapes[j].y1, shapes[j].z, shapes[j].texture);
+            std::fputc('\n', stderr);
+        }
     if (std::any_of(given.begin(), given.end(), [](const Shape &s) { return s.frame == 0; })) ++g_picture;
     if (!said_frame()) return;
     std::fprintf(stderr, "[wide] frame %llu, screen %llX: %d shapes\n", static_cast<unsigned long long>(frame_count()), static_cast<unsigned long long>(what), s.n);
@@ -1087,6 +1113,7 @@ void every_frame() {
     std::uint64_t screen = empires ? kEmpires : 0;
     if (ld32(empires ? 0x3C8130 : 0x3626F0) & 0x9000) screen |= kBattle;
     if (ld32(overlay) == 0x336F574D) screen |= static_cast<std::uint64_t>(1 + (ld32(overlay + 4) & 0xF)) << 8;   // "MWo3" and the overlay's number
+    if (!empires && dw2::page_open()) screen |= kTimeline;
     static std::uint64_t said = ~0ull;
     if (screen != said) ui::set_screen(said = screen);
 }

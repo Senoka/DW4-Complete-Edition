@@ -858,10 +858,66 @@ void rewrite_keys_file(const std::function<std::string(const std::string &)> &ch
 
 // --- the quick menu ---
 
-void toggle_fullscreen() {
-    const bool full = SDL_GetWindowFlags(g_window) & SDL_WINDOW_FULLSCREEN;
-    SDL_SetWindowFullscreen(g_window, full ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP);
-    full_screen::now = (SDL_GetWindowFlags(g_window) & SDL_WINDOW_FULLSCREEN) != 0;
+// What exclusive full screen sets the screen to. The size is the desktop's unless the settings name one. The rate is the highest at which each of the game's 60
+// pictures a second is shown equally long (60, 120, 240 ...), else the desktop's: at 75 or 144 some are shown longer than others.
+bool exclusive_mode(SDL_DisplayMode &to) {
+    const int screen = std::max(0, SDL_GetWindowDisplayIndex(g_window)), hertz = full_screen::hertz;
+    SDL_DisplayMode desktop{};
+    if (SDL_GetDesktopDisplayMode(screen, &desktop) != 0) return false;
+    const int w = full_screen::width > 0 ? full_screen::width.load() : desktop.w, h = full_screen::height > 0 ? full_screen::height.load() : desktop.h;
+    const auto even = [](int hz) { const double n = hz / 60.0, whole = std::floor(n + 0.5); return whole >= 1 && std::fabs(n / whole - 1) < 0.018; };
+    bool found = false;
+    int best = -1;
+    for (int i = 0, n = SDL_GetNumDisplayModes(screen); i < n; ++i) {
+        SDL_DisplayMode m{};
+        if (SDL_GetDisplayMode(screen, i, &m) != 0 || m.w != w || m.h != h) continue;
+        const int worth = hertz > 0 ? 100000 - std::abs(m.refresh_rate - hertz) : even(m.refresh_rate) ? 100000 + m.refresh_rate : m.refresh_rate == desktop.refresh_rate ? 50000 : m.refresh_rate;
+        if (worth > best) best = worth, to = m, found = true;
+    }
+    if (!found) std::fprintf(stderr, "[window] this screen has no %d x %d: exclusive full screen keeps the desktop's size\n", w, h), to = desktop;
+    return true;
+}
+
+// For the list in the games' menus. Of 59 and 60 a second, 119 and 120 only the latter: screens name both
+void find_screen_modes() {
+    if (full_screen::modes_known) return;
+    std::vector<full_screen::Mode> all;
+    const int screen = std::max(0, SDL_GetWindowDisplayIndex(g_window));
+    for (int i = 0, n = SDL_GetNumDisplayModes(screen); i < n; ++i)
+        if (SDL_DisplayMode m{}; SDL_GetDisplayMode(screen, i, &m) == 0 && m.w >= 640 && m.h >= 480 && m.refresh_rate >= 50) all.push_back({m.w, m.h, m.refresh_rate});
+    std::sort(all.begin(), all.end(), [](const auto &a, const auto &b) { return a.w != b.w ? a.w > b.w : a.h != b.h ? a.h > b.h : a.hz > b.hz; });
+    for (const auto &m : all) {
+        if (!full_screen::modes.empty()) {
+            const auto &last = full_screen::modes.back();
+            if (last.w == m.w && last.h == m.h && last.hz - m.hz <= 1) continue;
+        }
+        full_screen::modes.push_back(m);
+    }
+    full_screen::modes_known = true;
+}
+
+void set_full_screen(int mode) {
+    if (SDL_GetWindowFlags(g_window) & SDL_WINDOW_FULLSCREEN) SDL_SetWindowFullscreen(g_window, 0);  // from one kind to the other by way of the window
+    int is = full_screen::kWindow;
+    if (SDL_DisplayMode m{}; mode == full_screen::kExclusive && exclusive_mode(m)) {
+        if (SDL_SetWindowDisplayMode(g_window, &m) == 0 && SDL_SetWindowFullscreen(g_window, SDL_WINDOW_FULLSCREEN) == 0) {
+            SDL_DisplayMode got{};
+            if (SDL_GetCurrentDisplayMode(std::max(0, SDL_GetWindowDisplayIndex(g_window)), &got) != 0) got = m;
+            full_screen::set_width = got.w, full_screen::set_height = got.h, full_screen::set_hertz = got.refresh_rate, is = full_screen::kExclusive;
+            std::fprintf(stderr, "[window] exclusive full screen: asked for %d x %d at %d Hz, the screen shows %d x %d at %d Hz\n", m.w, m.h, m.refresh_rate, got.w, got.h, got.refresh_rate);
+        } else {
+            std::fprintf(stderr, "[window] no exclusive full screen (%s): the usual one instead\n", SDL_GetError());
+            SDL_SetWindowFullscreen(g_window, 0);
+        }
+    }
+    if (mode != full_screen::kWindow && !is && SDL_SetWindowFullscreen(g_window, SDL_WINDOW_FULLSCREEN_DESKTOP) == 0) is = full_screen::kFull;
+    full_screen::now = is;
+}
+void toggle_fullscreen() {  // F11: between the window and the kind of full screen there was last
+    static int last = full_screen::kFull;
+    const int now = full_screen::now;
+    if (now > 0) last = now;
+    set_full_screen(now > 0 ? full_screen::kWindow : last);
 }
 
 void window_pixels(int &w, int &h) {
@@ -1314,7 +1370,7 @@ struct EventTimer {
 
 void poll() {
     window_stage("window thread: starting a pass of poll()");
-    if (const int asked = full_screen::wanted.exchange(-1); asked >= 0 && asked != full_screen::now) toggle_fullscreen();  // the game's own menu
+    if (const int asked = full_screen::wanted.exchange(-1); asked >= 0 && (full_screen::again.exchange(false) || asked != full_screen::now)) set_full_screen(asked);  // the game's own menu
     if (!g_script.empty()) play_pad_script();
     ps2::quick_watchdog();
     take_key_card_answer();
@@ -2134,8 +2190,10 @@ bool open_window(bool fullscreen) {
     if (!g_sharp_locked && g_keys.sharp_2d >= 0) ps2::os::set_env("PS2_SHARP_2D", std::to_string(g_keys.sharp_2d));
     g_sharp_now = ps2::os::env("PS2_SHARP_2D").empty() ? 1 : std::clamp(std::atoi(ps2::os::env("PS2_SHARP_2D").c_str()), 0, 2);
     g_sharp_next = g_sharp_locked ? g_sharp_now : (g_keys.sharp_2d >= 0 ? g_keys.sharp_2d : g_sharp_now);
-    fullscreen |= full_screen::wanted.exchange(-1) == 1 && !std::getenv("PS2_WINDOW_BACK");  // the settings say so (never a test behind the other windows)
-    Uint32 flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI | (fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0u);
+    const int asked = full_screen::wanted.exchange(-1);
+    fullscreen |= asked > 0 && !std::getenv("PS2_WINDOW_BACK");  // the settings say so (never a test behind the other windows)
+    const bool exclusive = fullscreen && asked == full_screen::kExclusive;
+    Uint32 flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI | (fullscreen && !exclusive ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0u);
 #ifdef __APPLE__
     if (!std::getenv("PS2_SDL_RENDERER")) flags |= SDL_WINDOW_METAL;
 #endif
@@ -2157,8 +2215,14 @@ bool open_window(bool fullscreen) {
         std::fprintf(stderr, "SDL: %s\n", SDL_GetError());
         return false;
     }
-    full_screen::now = fullscreen;
+    full_screen::now = fullscreen && !exclusive ? full_screen::kFull : full_screen::kWindow;
     SDL_ShowWindow(g_window);
+    find_screen_modes();
+    if (std::getenv("PS2_SCREEN_MODES")) {  // for tests: what exclusive full screen would take, without setting it
+        SDL_DisplayMode m{};
+        if (exclusive_mode(m)) std::fprintf(stderr, "[window] exclusive full screen would be %d x %d at %d Hz\n", m.w, m.h, m.refresh_rate);
+    }
+    if (exclusive) set_full_screen(full_screen::kExclusive);
     if (!back) SDL_RaiseWindow(g_window);
 #ifdef _WIN32
     SDL_SysWMinfo wm_info;

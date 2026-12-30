@@ -8,6 +8,9 @@
 // put together here, out of the letters of the menu's own picture, and take the place of the entry that is not in the list.
 
 #include "dw4ce.hpp"
+#include "dw4ce_addresses.hpp"
+#include "dw4ce_draw.hpp"
+#include "dw4ce_guest.hpp"
 
 #include "ps2/disc.hpp"
 #include "ps2/generated.hpp"
@@ -36,6 +39,7 @@ constexpr std::uint32_t kPictures = 0x362C74;                         // pointer
 constexpr std::uint32_t kEntries = 0xD180, kCursor = 0xD188, kKinds = 0xD190;  // in the menu's work area: how many, where the cursor starts, which
 constexpr std::uint32_t kModes = 0x31B590;                            // the mode of every kind of entry
 constexpr std::uint32_t kMusou = 0, kLoadOriginal = 8, kXtreme = 10;  // kinds of entries
+constexpr std::uint32_t kDw2 = 11, kFreeMode = 5;                     // DW2 MODE is a kind of its own: Free Mode, with the timeline (dw4ce_dw2_page.cpp)
 constexpr std::uint32_t kEmpireMode = 0x13;                           // a mode the main loop does not know: it goes back to the menu
 
 // DW4_OLD_MENU=1: the menu as it was before, for the recordings of button presses made then
@@ -132,25 +136,65 @@ Letter bolder(const Letter &l) {
     return out;
 }
 
-// EMPIRE MODE as the labels are: the letters shaded by row, a grey line around them, a soft shadow to the lower right
+// A word and MODE as the labels are: the letters shaded by row, a grey line around them, a soft shadow to the lower right. `middle`: how far MODE moves
+std::vector<std::uint8_t> lettered(const Label &l, const Mask &xtreme, const std::vector<Letter> &letters, int middle);
 std::vector<std::uint8_t> empire_mode(const Label &l) {
     const Mask xtreme = bright(l, kXtremeRow);
-    const Letter letters[] = {
+    return lettered(l, xtreme, {
         cut(xtreme, 180, 207, 0.2f, 60),                                                    // E
         cut(xtreme, 136, 177, 0.2f, 60),                                                    // M
         reshaped(bolder(cut(bright(l, kEncyclopediaRow), 227, 253, 0.17f, 59)), 1, 0.03f),  // P
         reshaped(cut(bright(l, kLoadRow), 261, 275, 0.16f, 60), 33.0f / 31.0f, 0.04f),      // I
         cut(xtreme, 74, 105, 0.2f, 60),                                                     // R
         cut(xtreme, 106, 133, 0.2f, 60),                                                    // E
+    }, -4);  // the word is shorter than XTREME: the label moves to the middle again
+}
+
+// A letter turned half round about its own middle: an M is a W then
+Letter upside_down(const Letter &l) {
+    Letter out{Mask(kW * kH), l.width};
+    for (int y = 28; y <= kBase; ++y)
+        for (int x = 0; x < 100; ++x)
+            if (const int fx = 2 * kLeft + l.width - 1 + 6 - x; fx >= 0 && fx < kW) at(out.mask, x, y) = get(l.mask, fx, 28 + kBase - y);
+    return out;
+}
+// The menu's lettering has no numbers: a 2 in its way, thick and thin and leaning, 32 rows high
+Letter two() {
+    Letter out{Mask(kW * kH), 27};
+    const auto inside = [](float u, float v) {  // u 0 to 27, v 0 (its top) to 32
+        const auto round = [&](float x, float y, float rx, float ry) { return (u - x) * (u - x) / (rx * rx) + (v - y) * (v - y) / (ry * ry) <= 1; };
+        if (round(6.5f, 8.8f, 4.0f, 4.0f)) return true;                                             // the drop its bow begins with
+        if (round(13.5f, 9.8f, 11.5f, 9.8f) && !round(11.2f, 10.6f, 5.6f, 8.4f) && (v < 9 || u > 14) && v < 17.5f) return true;  // the bow
+        const float t = (v - 12) / 15;                                                              // the stroke down to the left
+        if (t >= 0 && t <= 1 && u >= 17.0f - 15.5f * t && u <= 24.6f - 17.6f * t) return true;
+        if (v >= 25.2f && u >= 1.0f && u <= 25.0f && v <= 32) return true;                          // the foot
+        return v >= 20.5f && v <= 32 && u >= 25.6f - (v - 20.5f) * 0.55f && u <= 27.2f;              // and its end
     };
-    constexpr int kGap = 3, kMiddle = -4;  // the word is shorter than XTREME: the label moves to the middle again
+    for (int y = 28; y < kBase; ++y)
+        for (int x = 0; x < 100; ++x) {
+            int n = 0;
+            for (int i = 0; i < 16; ++i) {
+                const float fx = static_cast<float>(x) + (static_cast<float>(i % 4) + 0.5f) / 4, fy = static_cast<float>(y) + (static_cast<float>(i / 4) + 0.5f) / 4;
+                n += inside(fx - kLeft + (fy - kBase) * 0.2f, fy - 28);
+            }
+            at(out.mask, x, y) = static_cast<float>(n) / 16;
+        }
+    return out;
+}
+std::vector<std::uint8_t> dw2_mode(const Label &l) {
+    const Mask xtreme = bright(l, kXtremeRow);
+    return lettered(l, xtreme, {cut(xtreme, 302, 335, 0.2f, 60), upside_down(cut(xtreme, 136, 177, 0.2f, 60)), two()}, -44);
+}
+
+std::vector<std::uint8_t> lettered(const Label &l, const Mask &xtreme, const std::vector<Letter> &letters, int kMiddle) {
+    constexpr int kGap = 3;
     Mask fill(kW * kH);
     for (int y = 0; y < kH; ++y)
         for (int x = 0; x < kW; ++x)
             if (static_cast<float>(x) + static_cast<float>(y - kBase) * 0.2f >= 215 && x + kMiddle >= 0) at(fill, x + kMiddle, y) = get(xtreme, x, y);  // MODE
     int x = 208 + kMiddle;
     for (const Letter &k : letters) x -= k.width;
-    x -= kGap * (static_cast<int>(std::size(letters)) - 1);
+    x -= kGap * (static_cast<int>(letters.size()) - 1);
     for (const Letter &k : letters) {
         for (int y = 0; y < kH; ++y)
             for (int i = 0; i < 100; ++i)
@@ -226,6 +270,28 @@ bool write_words(std::uint32_t kind) {
     return true;
 }
 
+// DW2 MODE has a picture of its own: the menu's has eleven rows and all of them can be needed
+constexpr std::uint32_t kBlock = own::kDw2.at + 0x400, kTim = own::kDw2.at + 0x2000;
+struct {
+    bool words = false, sent = false;
+} g_dw2;
+bool g_was_dw2 = false;  // the cursor stood on it
+bool dw2_words() {
+    Label labels;
+    if (!find_labels(labels)) return false;
+    static const std::vector<std::uint8_t> words = dw2_mode(labels);
+    const std::uint32_t archive = ld32(kPictures);
+    std::uint32_t p = archive + ((4 + 4 * ld32(archive) + 15) & ~15u);
+    for (int k = 0; k < kLabelsPicture; ++k) p += ld32(archive + 4 + 4 * static_cast<std::uint32_t>(k)) * 16;
+    const std::uint32_t head = labels.pixels - p, image = ld32(p + 24), cluts = ld32(p + 20), size = kW * kH;
+    if (kTim + head + size + cluts > own::kDw2.end || head > 256) return false;
+    for (std::uint32_t i = 0; i < head; i += 4) st32(kTim + i, ld32(p + i));
+    st32(kTim + 16, head - 16 + size + cluts), st32(kTim + 24, size), st32(kTim + 36, kW | static_cast<std::uint32_t>(kH) << 16);
+    for (std::uint32_t i = 0; i < size; ++i) st8(kTim + head + i, words[i]);
+    for (std::uint32_t i = 0; i < cluts; i += 4) st32(kTim + head + size + i, ld32(labels.pixels + image + i));
+    return true;
+}
+
 }  // namespace
 
 // 0x12E0F0: the first mode, three films with the logos. s0: whether they were cut short, which leads straight to the menu, without the opening too.
@@ -242,13 +308,69 @@ std::uint32_t original_loaded(Cpu &c) {
     battle_is_over();
     edited::main_menu(c);
     unique::now();
+    dw2::forget(), dw2::chosen_in_menu(false);
     if (complete_edition() && !as_before()) st32(kOriginalLoaded, 1);
     return 0;
 }
 
 // 0x1F53E0: the kinds of the entries are listed. s0: the menu's work area, s1: how many there are, s3: the mode the game comes back from.
+static std::uint32_t with_empires(Cpu &c);
 std::uint32_t entries_made(Cpu &c) {
-    if (!has_empires() || as_before()) return 0;
+    g_dw2 = {};
+    if (as_before()) return 0;
+    if (!dw2::there()) return with_empires(c);
+    const std::uint32_t before = c.r[17].w[0], menu = c.r[16].w[0], kinds = menu + kKinds, done = with_empires(c), n = c.r[17].w[0];
+    // behind FREE MODE. With a battle to go on with and EMPIRE MODE there are twelve, exactly as many as there is room for
+    std::uint32_t place = n;
+    for (std::uint32_t i = 0; i < n; ++i)
+        if (ld32(kinds + 4 * i) == kMusou + 1) place = i + 1;
+    if (before < 2 || n > 11 || place == n || !(g_dw2.words = dw2_words())) return done;
+    st32(kModes + 4 * kDw2, kFreeMode);
+    for (std::uint32_t i = n; i > place; --i) st32(kinds + 4 * i, ld32(kinds + 4 * (i - 1)));
+    st32(kinds + 4 * place, kDw2);
+    c.r[17].sd[0] = static_cast<std::int32_t>(n + 1);
+    // where the cursor stands: Free Mode's place is found first, so ours is said here
+    const bool back = g_was_dw2 && c.r[19].w[0] == kFreeMode && ld32(kinds) != 7;  // (with a battle to go on with, the game chooses CONTINUE)
+    if (!done && !back) return 0;
+    st32(menu + kEntries, n + 1);
+    st32(menu + kCursor, back ? place : ld32(menu + kCursor) + (ld32(menu + kCursor) >= place ? 1 : 0));
+    return kListDone;
+}
+
+// 0x1F6C30, right behind the drawing of the labels: ours has a picture of its own, and its place in the drawing list is told so
+std::uint32_t labels_drawn(Cpu &c) {
+    if (!g_dw2.words) return 0;
+    const std::uint32_t menu = ld32(0x362C7C), n = ld32(menu + kEntries), at = ld32(menu + 0xFF4);
+    if (!n || n > 12) return 0;
+    const bool ours = ld32(menu + kKinds + 4 * (at % n)) == kDw2;
+    g_was_dw2 = ours, dw2::chosen_in_menu(ours);
+    if (!g_dw2.sent) {  // the way into the card's memory, behind everything the menu has there
+        std::uint32_t place = 0, colours = 0;
+        Guest g(c);
+        for (std::uint32_t i = 0; i < 96; ++i) {
+            const std::uint32_t block = menu + 0x5980 + i * 0x140;
+            g.arg(0, block), g.arg(1, 1), place = std::max(place, g.call(0x133060));
+            g.arg(0, block), g.arg(1, 1), colours = std::max(colours, g.call(0x133020));
+        }
+        g_dw2.sent = true, place = std::max(place, 0x2E40u);  // from 0x2F00 on the pictures of all menus lie, with their colours at 0x3CC0
+        std::fprintf(stderr, "[menu] DW2 MODE: its label lies at %X, colours at %X of the card's memory\n", place, colours);
+        for (std::uint32_t i = 0; i < 0x140; i += 8) st64(kBlock + i, 0);
+        g.arg(0, kBlock), g.arg(1, kTim), g.arg(2, place), g.arg(3, colours), g.call(0x133240);
+    }
+    draw::upload(kBlock);
+    for (std::uint32_t i = 0; i < 10; ++i) {
+        const std::uint32_t slot = menu + 0x370 + (ld32(draw::kBuffer) & 1) * 0x640 + 0xA0 + i * 0x90;
+        const bool this_one = ld32(menu + kKinds + 4 * ((at + n + 6 - i) % n)) == kDw2;
+        st64(slot + 0x58, ld64((this_one ? kBlock : menu + 0x5C00) + 0x110));  // the game says once which picture it is
+        if (!this_one) continue;
+        st64(slot + 0x60, 10 | 383ull << 14 | 79ull << 34);
+        st64(slot + 0x70, 8 | 8ull << 16), st64(slot + 0x80, (384 * 16 + 8) | (80ull * 16 + 8) << 16);
+    }
+    return 0;
+}
+
+static std::uint32_t with_empires(Cpu &c) {
+    if (!has_empires()) return 0;
     const std::uint32_t menu = c.r[16].w[0], n = c.r[17].w[0], kinds = menu + kKinds;
     if (n < 2 || n > 10) return 0;
     std::uint32_t xtreme = n;

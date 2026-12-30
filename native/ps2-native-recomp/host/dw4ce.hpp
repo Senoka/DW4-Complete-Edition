@@ -54,7 +54,7 @@ struct Settings {
     bool xbox = false;     // the buttons of an Xbox controller in the games' texts and pictures
     bool frame_skip = false;  // a computer that is too slow leaves pictures out and keeps the speed of the game, instead of going slower
     int fps = 0;           // FPS UNLOCK (ps2/between.hpp): pictures in between, 0 none (60 a second, as in the original), then the steps of graphics::kFps
-    bool full = false;     // full screen, as the window was when the settings were written last (full_screen.hpp)
+    int full = 0;          // 1 full screen, 2 exclusive, as the window was when the settings were written last (full_screen.hpp)
     bool vsync = true;     // every picture waits for the screen's refresh. Off: it is shown at once, which may tear
     bool vulkan = false;   // which interface of the graphics card draws, from the next start on: Vulkan, or Direct3D 12
     bool original = false; // tests (DW4_ORIGINAL=1): none of the above counts
@@ -90,6 +90,17 @@ void every_frame();
 // The four officers one can make, the same in both games (dw4ce_edited.cpp)
 struct Made { std::uint32_t figure, voice, type, skill, colour, parts[4], moves; };  // what is chosen in the officer editor
 
+namespace dw2 {  // the stages of Dynasty Warriors 2 (dw4ce_dw2.cpp)
+int stage(), side();  // which of them is played, -1: none; and on which side
+bool there();  // the player has the disc: the mode is in the menu
+std::uint32_t choose(ps2::Cpu &), free_mode(ps2::Cpu &), results(ps2::Cpu &), mode_over(ps2::Cpu &);  // dw4ce_dw2_page.cpp
+void every_frame(), won(), middle_saved(), chosen_in_menu(bool ours), forget();
+bool help_text(ps2::Cpu &), page_open();
+bool file(const ps2::Cpu &, std::uint32_t &number, std::uint32_t back), sky(ps2::Cpu &);
+std::uint32_t name_text(ps2::Cpu &);
+void given_back(), ground_said(const ps2::Cpu &);
+std::uint32_t begins(ps2::Cpu &), thing_hit(ps2::Cpu &), scene(ps2::Cpu &);
+}
 namespace figures { std::uint32_t lines_listed(ps2::Cpu &), part_placed(ps2::Cpu &), parts_placed(ps2::Cpu &); }  // dw4ce_figures.cpp
 
 // Empires' officer editor inside Xtreme Legends' own (dw4ce_editor.cpp)
@@ -260,7 +271,7 @@ std::uint32_t opens(ps2::Cpu &), opened(ps2::Cpu &), down(ps2::Cpu &), up(ps2::C
 void battle_is_over();  // the main menu begins: nothing of a battle is remembered any more (dw4ce.cpp)
 
 namespace main_menu {
-std::uint32_t logos(ps2::Cpu &), original_loaded(ps2::Cpu &), entries_made(ps2::Cpu &), unknown_mode(ps2::Cpu &);
+std::uint32_t logos(ps2::Cpu &), original_loaded(ps2::Cpu &), entries_made(ps2::Cpu &), labels_drawn(ps2::Cpu &), unknown_mode(ps2::Cpu &);
 }
 
 // The tables of people of the battle that runs (dw4ce.cpp)

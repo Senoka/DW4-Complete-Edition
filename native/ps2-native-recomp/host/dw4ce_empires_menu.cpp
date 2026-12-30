@@ -15,6 +15,7 @@
 
 #include "dw4ce_empires.hpp"
 #include "dw4ce_guest.hpp"
+#include "dw4ce_screens.hpp"
 #include "full_screen.hpp"
 
 #include "../runtime/src/gs/gif.hpp"
@@ -59,7 +60,7 @@ constexpr std::uint32_t kFirstSprite = 50, kSpriteRoom = 50;  // those of the bu
 constexpr std::uint32_t kPictures = 26, kLabels = 10, kWords = 14, kIcons = 15, kRowNames = 8, kChoices = 22, kChoicesLit = 23, kBar = 17, kBarLit = 18;
 
 // ---------------------------------------------------------------- ours: the file, then what has to stay with a saved state
-constexpr std::uint32_t kFile = 0x3E00000, kFileRoom = 0x20000, kMagic = 0x45344544, kVersion = 22;
+constexpr std::uint32_t kFile = 0x3E00000, kFileRoom = 0x20000, kMagic = 0x45344544, kVersion = 23;
 constexpr std::uint32_t kReady = kFile + kFileRoom, kPhase = kReady + 4, kStep = kReady + 8, kRow = kReady + 12, kTex0 = kReady + 16;
 constexpr std::uint32_t kGuests = kReady + 0x40, kGuestsPhase = kGuests + 4, kGuestsStep = kGuests + 8, kGuestsRow = kGuests + 12, kGuestsSay = kGuests + 16, kGuestsSet = kGuests + 20;  // our rows on another page: which page
 constexpr std::uint32_t kPageTexture = 0x3100;  // in video memory, between the background (its last page ends at 0x30CC) and the font (0x34C0): on the sheet of the weapons (weapon_sheet)
@@ -140,8 +141,9 @@ struct Sprites {
     std::uint32_t next = 0, alpha;
     int middle = 14;    // of a row's box: 28 on the game's own pages
     bool grey = false;  // what is added now has no say while ORIGINAL GAME is on
+    int under = 0, under_to = 0;  // between these the list of resolutions lies over the choices
     void add(std::uint32_t picture, Box to, int u, int v, int h = 0) {  // h: how high the piece is in its picture, when it is drawn lower
-        if (next == kSpriteRoom) return;
+        if (next == kSpriteRoom || (to.x >= kValues && to.y + to.h / 2 > under && to.y + to.h / 2 < under_to)) return;
         const std::uint32_t at = kSprites + (kFirstSprite + next++) * kSpriteSize;
         st8(at, 0x80), st8(at + 1, 0x80), st8(at + 2, static_cast<std::uint8_t>(picture)), st8(at + 3, static_cast<std::uint8_t>(grey ? alpha * 3 / 10 : alpha));
         put(at + 4, to);
@@ -193,7 +195,7 @@ void word(Sprites &p, int x, int y, bool ours, int u, int v, bool lit) {
 void on_or_off(Sprites &p, int x, int y, bool on) { word(p, x, y, false, 0, 48, on), word(p, x + 84, y, false, 0, 72, !on); }
 void name(Sprites &p, int x, int y, int row) {
     // names that share a row of the picture: from where on, and how wide (HALVES in build_menu_emp.py)
-    static constexpr struct { int row, at, w; } kShares[] = {{graphics::fx_glow, 0, 42}, {graphics::fx_reach, 42, 118}, {graphics::buttons, 0, 80}, {graphics::vsync, 80, 80}, {graphics::fx_colors, 0, 58}, {graphics::full_view, 58, 102},
+    static constexpr struct { int row, at, w; } kShares[] = {{graphics::fx_glow, 0, 42}, {graphics::fx_reach, 42, 118}, {graphics::buttons, 0, 80}, {graphics::vsync, 80, 80}, {graphics::fx_colors, 0, 58}, {graphics::effects, 0, 80}, {graphics::full_view, 58, 102},
                                                             {graphics::soldiers, 0, 80}, {graphics::ally_bars, 80, 80}, {graphics::cpu_power, 0, 72}, {graphics::health_bars, 72, 88}, {graphics::fx_light, 0, 62}, {graphics::battle_fixes, 62, 98}};
     for (const auto &h : kShares)
         if (h.row == row) return p.add(kOwnTexture, {x + (kNameW - h.w) / 2, y + p.middle - kOwnH / 2, h.w, kOwnH}, h.at, kOwnH * name_row(row));
@@ -206,6 +208,14 @@ void page_number(int page, int of, std::uint32_t alpha) {
     for (std::uint32_t i = 0; i <= which.size(); ++i) st8(kShortLine + 6 + i, static_cast<std::uint8_t>(which[i]));
 }
 
+constexpr Box kList{kValues, 168, kValueW, 144};  // the resolutions, above FULL SCREEN
+constexpr std::uint32_t kListEntry = 25;       // the last of the menu's 26 boxes
+static_assert(2 * graphics::kMostRows <= kListEntry);
+void put_line(std::uint32_t to, const std::string &s, int x, int y, std::uint32_t alpha) {
+    st8(to, alpha != 0), st8(to + 1, static_cast<std::uint8_t>(alpha)), st16(to + 2, static_cast<std::uint16_t>(x)), st16(to + 4, static_cast<std::uint16_t>(y));
+    for (std::uint32_t k = 0; k < 0x40; ++k) st8(to + 6 + k, k < s.size() && k < 0x3F ? static_cast<std::uint8_t>(s[k]) : 0);
+}
+
 void show(const Cpu &c) {
     using namespace graphics;
     const Settings &s = settings();
@@ -216,17 +226,20 @@ void show(const Cpu &c) {
     const std::uint32_t alpha = static_cast<std::uint32_t>(128 * (opens ? share(step, 24, 4) : 1 - share(step, 0, 4)));
 
     box(kFrames, kFrame, frame);
+    const bool list = screens::is_open() && page == 2 && alpha;
     for (int i = 0; i < kMostRows; ++i) {  // on the shorter page nothing is seen of the last ones
         const int r = std::min(first + i, last);
         const float size = first + i <= last ? boxes : 0;
         box(kBoxes + static_cast<std::uint32_t>(2 * i) * kFrameSize, {kNames, row_y(r), kNameW, kBoxH}, size);
-        box(kBoxes + static_cast<std::uint32_t>(2 * i + 1) * kFrameSize, r == last ? kSaid : Box{kValues, row_y(r), kValueW, kBoxH}, size);
+        box(kBoxes + static_cast<std::uint32_t>(2 * i + 1) * kFrameSize, r == last ? kSaid : Box{kValues, row_y(r), kValueW, kBoxH}, list && row_y(r) >= kList.y - 1 && row_y(r) < row_y(full_view) ? 0 : size);
     }
+    box(kBoxes + kListEntry * kFrameSize, kList, list ? 1.0f : 0.0f);
     const bool glows = opens && step == kOpened;
     st8(kGlows, glows);
     if (glows) put(kGlows + 4, {kNames, row_y(static_cast<int>(row)), kNameW, kBoxH});
 
     Sprites p{0, alpha, kBoxH / 2};
+    if (list) p.under = kList.y, p.under_to = kList.y + kList.h;
     if (alpha) {
         for (int i = first; i < last; ++i) p.grey = off(i), name(p, kNames, row_y(i), i);
         p.grey = off(last);
@@ -237,7 +250,10 @@ void show(const Cpu &c) {
             bar_of(resolution, scale(), 4), bar_of(texture_filter, s.filter + 1, kFilters + 1), bar_of(detail_distance, s.detail, 5), bar_of(scenery_detail, s.objects + 1, 6);
             pair(aspect, 1, wide()), pair(renderer, 2, s.vulkan), pair(buttons, 4, s.xbox);
             p.grey = off(upscaling), word(p, 244, row_y(upscaling), false, 0, 72, !s.upscaling), word(p, 328, row_y(upscaling), true, 80, kOwnH * (kWordRow + 3), s.upscaling != 0);
-            p.grey = false, on_or_off(p, 244, row_y(vsync), s.vsync), on_or_off(p, 244, row_y(frame_skip), s.frame_skip), on_or_off(p, 244, row_y(full_view), full_screen::is(s.full));
+            p.grey = false, on_or_off(p, 244, row_y(vsync), s.vsync), on_or_off(p, 244, row_y(frame_skip), s.frame_skip);
+            const int screen = full_screen::mode(s.full);
+            word(p, 244, row_y(full_view), false, 0, 72, !screen), word(p, 328, row_y(full_view), false, 0, 48, screen == full_screen::kFull);
+            word(p, 412, row_y(full_view), true, 80, kOwnH * name_row(effects), screen == full_screen::kExclusive);  // it stands beside EFFECTS
         } else if (page == 1)
             for (int r = effects; r < fx_defaults; ++r) {
                 if (!fx_switch(r)) bar_of(r, fx_level(r), kLevels);
@@ -252,7 +268,19 @@ void show(const Cpu &c) {
         on_or_off(p, 244, row_y(center_camera), s.center), on_or_off(p, 244, row_y(attack_centering), s.center_attack);
     }
     for (std::uint32_t i = p.next; i < kSpriteRoom; ++i) st8(kSprites + (kFirstSprite + i) * kSpriteSize + 3, 0);
-    say(c, kSaid, alpha ? description(static_cast<int>(row)) : std::string(), alpha);
+    if (list) {  // three rows above the chosen one and three below it, each three one text; there are no more texts, so nothing is said meanwhile
+        std::string above, below;  // (a break is not followed by an empty row: the game's routine leaves out what comes after it)
+        int gone = 0;
+        for (int i = 1; i <= screens::kAround; ++i) {
+            if (const std::string t = screens::line(i - 1 - screens::kAround); t.empty()) ++gone;
+            else above += (above.empty() ? "" : "\n") + t;
+            if (const std::string t = screens::line(i); !t.empty()) below += (below.empty() ? "" : "\n") + t;
+        }
+        put_line(kLines, above, kList.x + 14, kList.y + 2 + 20 * gone, above.empty() ? 0 : alpha / 2), put_line(kLines + kLineSize, below, kList.x + 14, kList.y + 2 + 20 * (screens::kAround + 1), below.empty() ? 0 : alpha / 2);
+        put_line(kOtherLine, screens::line(0), kList.x + 14, kList.y + 2 + 20 * screens::kAround, alpha);
+    } else {
+        say(c, kSaid, alpha ? description(static_cast<int>(row)) : std::string(), alpha), st8(kOtherLine, 0);
+    }
     measure_descriptions([&c](const std::string &s) { return text_width(c, s); }, std::min(kSaid.w, kSaidBelow.w) - 24);
     page_number(page, kPages, alpha);
 }
@@ -285,6 +313,13 @@ void buttons(const Cpu &c) {
     using namespace graphics;
     const std::uint32_t pressed = ld32(kPressed), repeated = ld32(kRepeated);
     int row = static_cast<int>(ld32(kRow) % kAllRows);
+    if (row != full_view) screens::g_at = -1;  // the page was left with Select + Start while the list was open
+    if (screens::is_open()) {
+        const int did = screens::buttons(pressed, repeated);
+        if (did != screens::nothing) play(c, did == screens::taken ? kChosen : did == screens::left ? kBack : kMoved);
+        if (!screens::is_open()) hint(c, row);
+        return;
+    }
     if (pressed & 0x1000) {
         save();
         st32(kStateBefore, kOurState), st32(kState, kListState);
@@ -301,6 +336,7 @@ void buttons(const Cpu &c) {
         glow_from(23, 1), hint(c, row), play(c, kMoved);
     } else if (pressed & 0x4000) {
         if (resets(row) && set_defaults(row)) play(c, kChosen);
+        if (row == full_view && screens::open()) hint(c, kAllRows - 1), play(c, kChosen);  // "Select Enter Back", as on the last row
     } else if (repeated & 0xA0) {
         if (change(row, repeated & 0x20 ? 1 : -1)) play(c, kChanged);
     }
@@ -568,11 +604,23 @@ std::uint32_t option_frame(Cpu &c) {
         if (ld32(kStep) >= kClosed) {
             st32(kPhase, closed);
             st8(kFrames, 0);
-            give_back(0, 2 * graphics::kMostRows, 0), give_back_lines(), give_back_line(kShortLine);
+            give_back(0, 2 * graphics::kMostRows, 0), give_back_lines(), give_back_line(kShortLine), give_back_line(kOtherLine), st8(kBoxes + kListEntry * kFrameSize, 0);
             return 0;
         }
     }
     show(c);
+    return 0;
+}
+
+// 0x6A5638: v0 is four times the letters of the two texts, which the room for them is measured by. The breaks between the rows of the list of resolutions are no letters
+// that are drawn: what is kept for them stays unwritten, and the card draws whatever lies there.
+std::uint32_t option_letters(Cpu &c) {
+    if (!ready() || !screens::is_open()) return 0;
+    int breaks = 0;
+    for (std::uint32_t line = 0; line < 2; ++line)
+        if (ld8(kLines + line * kLineSize))
+            for (std::uint32_t at = kLines + line * kLineSize + 6; ld8(at); ++at) breaks += ld8(at) == 10;
+    c.r[2].sd[0] = static_cast<std::int32_t>(c.r[2].w[0]) - 4 * breaks;
     return 0;
 }
 

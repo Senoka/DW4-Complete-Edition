@@ -574,7 +574,11 @@ void falls(const Cpu &c) {
         fell = true;
         for (std::uint32_t i = 0; i < kSquadCount; ++i) {
             const std::uint32_t squad = here().squads + i * kSquadSize;
-            if (!ld8(squad + 0x50) || ld8(squad + 0x4E) != (std::getenv("DW4_CHIEF_OURS") ? 0 : 1) || ld8(squad + 0x54) != 1) continue;
+            static const char *row = std::getenv("DW4_CHIEF_ROW");  // DW4_CHIEF_ROW=<n>: not the commander but the n-th squad of the enemy, from 0
+            if (row && ld8(squad + 0x4E) == 1 && ld8(squad + 0x50)) {
+                static int seen = 0;
+                if (seen++ != std::atoi(row)) continue;
+            } else if (row || !ld8(squad + 0x50) || ld8(squad + 0x4E) != (std::getenv("DW4_CHIEF_OURS") ? 0 : 1) || ld8(squad + 0x54) != 1) continue;
             Guest g(c);
             g.arg(0, squad), g.call(0x161E00);
             std::fprintf(stderr, "[falls] the commander, squad %u\n", i);
@@ -1105,7 +1109,7 @@ std::uint32_t page_drawn(Cpu &c) {
 // 0x631A30, the results: the page of the weapon's experience, one after the other for both players. There is none
 std::uint32_t experience_page(Cpu &c) {
     if (ld32(0x631A30) != 0x27BDFF70u) return 0;
-    if (!g_results.open) force::battle_won(), gear::battle_over();
+    if (!g_results.open) dw2::won(), force::battle_won(), gear::battle_over();
     if (!on()) return 0;
     const std::uint32_t p = c.r[4].w[0] & 1;
     // what the game's own conditions have given: 0x46E674 is a byte for it, bit 0 the 10th weapon, bit 1 the 11th
