@@ -11,6 +11,10 @@ your PC and compiled there, from your own discs.
 Warriors 4 is on that disc too, so its own disc is not needed. Dynasty Warriors 4: Empires (USA) is optional: it adds Empire Mode, its
 officer editor, and the moves and voices of the officers. Dynasty Warriors 2 (USA, a `.cue` with its `.bin`, or an `.iso`) is optional too: it adds DW2 Mode.
 
+## Thank you
+
+A big thank you to the Musou Warriors discord. Credit to RonHughMan26 and Moni for all the help with bugs, feedback, and great suggestions for the recomp. Thanks to Michael for the inspiration to make it.
+
 ## How to install
 
 ### [Download DW4-Complete-Edition-Windows-x64.zip](../../releases/latest/download/DW4-Complete-Edition-Windows-x64.zip) (about 100 MB)
