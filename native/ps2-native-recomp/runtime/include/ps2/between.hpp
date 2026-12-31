@@ -27,6 +27,7 @@ struct Screen {
     bool (*timing)(std::uint64_t &vblank, std::uint64_t &period) = nullptr;
 };
 void screen(const Screen &s);
+void begin_anew();                            // any thread: the window has come back, or stands on another screen: what was slow meanwhile says nothing about now
 bool past_screen();                           // the screen is too slow for more than 60: pictures do not wait for it, whatever VSYNC says
 
 int part();                                   // drawing thread: the picture being shown is the game's own (0), or which of those before it (from 1)

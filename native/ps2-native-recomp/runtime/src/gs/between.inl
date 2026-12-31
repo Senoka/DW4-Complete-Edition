@@ -28,6 +28,8 @@ int forced() {
 }
 }  // namespace
 void set(int pictures) { g_most.store(std::clamp(pictures, 0, kMostPictures), std::memory_order_relaxed); }
+std::atomic<bool> g_anew{false};
+void begin_anew() { g_anew.store(true, std::memory_order_relaxed); }
 bool on() { return forced() || g_most.load(std::memory_order_relaxed) > 1; }
 void frame_started(std::uint64_t ns) { g_started.store(ns, std::memory_order_relaxed); }
 void screen(const Screen &s) {
@@ -972,6 +974,7 @@ void plan(Take &k) {
     Tween &g = g_tween;
     const std::uint64_t now = now_ns();
     g.at = 0, g.count = 1, g.drawn = false, g.part[0] = 1.0f, g.moment[0] = 0;
+    if (ps2::between::g_anew.exchange(false, std::memory_order_relaxed)) g.frames = 0;
     if (!g.frames++) {  // it begins (again)
         g.lag = 0, g.pace = g.used_pace = 0, g.seen = g.behind = g.calm = 0, g.need_at = 0, g.next_refresh = 0, g.pace_until = 0, g.pace_hold = 5000000000ull, g.frame = 0;
         std::fill(std::begin(g.needs), std::end(g.needs), 0.0);
@@ -1015,7 +1018,10 @@ void plan(Take &k) {
 
     // The pace: late pictures slow it down for a while; what cannot be done at all is not tried.
     if (g.seen >= 60) {
-        if (g.behind * 5 > g.seen && settled) ++g.pace, g.pace_until = now + g.pace_hold, g.pace_hold = std::min<std::uint64_t>(g.pace_hold * 2, 80000000000ull);
+        if (g.behind * 5 > g.seen && settled) {
+            if (beat(c, g.pace).between > 0) ++g.pace;  // (slower than 60 a second there is nothing)
+            g.pace_until = now + g.pace_hold, g.pace_hold = std::min<std::uint64_t>(g.pace_hold * 2, 40000000000ull);
+        }
         else if (g.pace && now > g.pace_until) --g.pace;
         else if (!g.pace && now > g.pace_until + 60000000000ull) g.pace_hold = 5000000000ull;
         g.seen = g.behind = 0;
@@ -1027,7 +1033,11 @@ void plan(Take &k) {
     else if (pace < g.used_pace && (++g.calm > 60 || !settled)) g.used_pace = pace, g.calm = 0;
     else if (pace == g.used_pace) g.calm = 0;
     b = beat(c, g.used_pace);
-    if (!(b.between > 0)) return;
+    if (!(b.between > 0)) {  // at 60 a second. These count too: up to 1.25 they did not, and whoever had once come down to 60 stayed there for the rest of the battle
+        static const bool as_before = os::env("PS2_BETWEEN_STUCK") == "1";  // for tests
+        if (!as_before) ++g.seen;
+        return;
+    }
     const double from = static_cast<double>(k.started) + g.lag, to = from + step;
     if (!b.n) {
         double next = static_cast<double>(g.next_refresh);
@@ -1163,6 +1173,8 @@ template <class Show> Rendered step(const Show &on_present, double budget_ms, bo
             g.spent_playing += now_ns() - began;
             continue;
         }
+        static const unsigned slow = [] { const std::string v = os::env("PS2_BETWEEN_SLOW"); return v.empty() ? 0u : static_cast<unsigned>(std::stoul(v)); }();  // for tests: ten seconds from this frame on every picture takes 9 ms more
+        if (slow && g.frames >= slow && g.frames < slow + 600) queue::nap(9000000);
         const std::uint64_t due = g.moment[g.at], now = now_ns();
         if (due > now + 30000) {
             if (now > until) return Rendered::busy;

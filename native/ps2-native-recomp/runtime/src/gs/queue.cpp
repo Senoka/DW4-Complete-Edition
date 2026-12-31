@@ -735,6 +735,18 @@ bool guard(void *at, std::size_t bytes, bool on) {
 #endif
 }
 
+}
+namespace ps2 {
+bool under_wine() {
+#ifdef _WIN32
+    const HMODULE system = GetModuleHandleW(L"ntdll.dll");
+    return system && GetProcAddress(system, "wine_get_version");
+#else
+    return false;
+#endif
+}
+}
+namespace ps2::gs::queue {
 void nap(std::uint64_t ns) {
 #if defined(_WIN32) && !defined(__EMSCRIPTEN__)
     static const HANDLE timer = CreateWaitableTimerExW(nullptr, nullptr, 0x00000002 /* CREATE_WAITABLE_TIMER_HIGH_RESOLUTION */, TIMER_ALL_ACCESS);

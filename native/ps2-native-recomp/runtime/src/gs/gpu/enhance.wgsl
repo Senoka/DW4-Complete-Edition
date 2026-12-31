@@ -1215,7 +1215,22 @@ fn e_glow_up(@builtin(global_invocation_id) gid: vec3<u32>) {
         c = c + textureSampleLevel(e_smaller, e_smooth, uv + d * s, 0.0);
         c = c + textureSampleLevel(e_smaller, e_smooth, uv + d * select(vec2<f32>(s.x, 0.0), vec2<f32>(0.0, s.x), i >= 2u), 0.0) * 2.0;
     }
-    textureStore(e_small_out, gid.xy, textureLoad(e_small, gid.xy, 0) + c / 16.0 * e.glow.z);
+    var o = textureLoad(e_small, gid.xy, 0) + c / 16.0 * e.glow.z;
+    if (size.x * 4u >= e.area.z) {
+        // The last step, a quarter as wide as the picture. A lamp, a fire, the sky between trees glow; where half the picture is bright, the light sand of an open field, all of it gave light to all of
+        // it and lay over everything as a veil (up to 1.25). So the more of the picture is bright, the less: how much there is on average, asked at 24 places of the blurred one
+        let low = vec2<f32>(e.area.xy) / (vec2<f32>(size) * vec2<f32>(4.0, 2.0));
+        let high = vec2<f32>(e.area.zw) / (vec2<f32>(size) * vec2<f32>(4.0, 2.0));
+        var all_of_it = 0.0;
+        for (var y = 0u; y < 4u; y = y + 1u) {
+            for (var x = 0u; x < 6u; x = x + 1u) {
+                let g = textureSampleLevel(e_smaller, e_smooth, mix(low, high, (vec2<f32>(f32(x), f32(y)) + 0.5) / vec2<f32>(6.0, 4.0)), 0.0).xyz;
+                all_of_it = all_of_it + max(max(g.x, g.y), g.z) / 24.0;
+            }
+        }
+        o = o / (1.0 + max(all_of_it - 0.10, 0.0) * 6.0);
+    }
+    textureStore(e_small_out, gid.xy, o);
 }
 
 fn e_at(at: vec2<i32>) -> vec4<f32> {

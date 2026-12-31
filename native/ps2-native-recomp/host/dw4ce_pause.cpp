@@ -46,16 +46,16 @@ constexpr Row kList[] = {
     {level_view, "View Distance"}, {troop_view, "Troop Distance"}, {detail_distance, "Soldier Detail"}, {scenery_detail, "Scenery Detail"}, {texture_filter, "Texture Filter"},
     {effects, "Effects"}, {fx_shadows, "Shadows"}, {fx_reach, "Shadow Distance"}, {fx_shade, "Ambient Occlusion"}, {fx_light, "Lighting"}, {fx_surfaces, "Surfaces"}, {fx_glow, "Glow"},
     {fx_sunbeams, "Sunbeams"}, {fx_lens, "Depth of Field"}, {fx_colors, "Colors"}, {fx_edges, "Anti-Aliasing"},
-    {field_of_view, "Field of View"}, {camera_height, "Camera Height"}, {turn_camera, "Turn Camera"}, {center_camera, "Center Camera"}, {attack_centering, "Attack Camera"},
-    {names_and_life, "Names and Life"}, {health_bars, "Health Bars"}, {ally_bars, "Ally Bars"}, {enemy_morale, "Morale"}, {turn_lock, "Turn Lock"}, {horse_whistle, "Horse Whistle"},
+    {field_of_view, "Field of View"}, {camera_height, "Camera Height"}, {turn_camera, "Turn Camera"}, {turn_speed, "Turn Speed"}, {center_camera, "Center Camera"}, {attack_centering, "Attack Camera"},
+    {names_and_life, "Names and Life"}, {health_bars, "Health Bars"}, {ally_bars, "Ally Bars"}, {enemy_morale, "Morale"}, {turn_lock, "Turn Lock"}, {defeat_scenes, "Defeat Scenes"}, {horse_whistle, "Horse Whistle"},
     {charge_reward, "Charge Reward"}, {smarter_cpu, "Smarter CPU"}, {sounds_at_once, "Sounds at Once"}, {sound_distance, "Sound Distance"}, {buttons, "Buttons"},
 };
 constexpr int kAll = static_cast<int>(std::size(kList));
-int count() { return draw::empires() ? kAll - 1 : kAll; }
-const Row &row(int i) {  // Empires has no TURN LOCK
+int count() { return draw::empires() ? kAll - 2 : kAll; }
+const Row &row(int i) {  // Empires has neither TURN LOCK nor DEFEAT SCENES
     if (!draw::empires()) return kList[i];
     static const int without = static_cast<int>(std::find_if(std::begin(kList), std::end(kList), [](const Row &r) { return r.is == turn_lock; }) - std::begin(kList));
-    return kList[i + (i >= without)];
+    return kList[i + 2 * (i >= without)];
 }
 
 bool g_open = false, g_changed = false, g_title = false, g_leaves = false;  // leaves: the page is done, its heading still on its way
@@ -81,6 +81,7 @@ std::string value(int row) {
     case texture_filter: return s.filter <= 0 ? "Original" : s.filter == 1 ? "Trilinear" : std::to_string(filter_places(s.filter)) + "x";
     case field_of_view: return std::to_string(s.fov);
     case camera_height: return s.height <= 0 ? "Original" : "+" + std::to_string(s.height);
+    case turn_speed: return s.turn_speed % 100 == 0 ? std::to_string(s.turn_speed / 100) + "x" : s.turn_speed == 150 ? "1.5x" : s.turn_speed == 75 ? "0.75x" : "0.5x";
     case turn_camera: return s.turn == 2 ? "Inverted" : on(s.turn);
     case center_camera: return on(s.center);
     case attack_centering: return on(s.center_attack);
@@ -91,7 +92,7 @@ std::string value(int row) {
     case sounds_at_once: return times(s.sounds);
     case sound_distance: return times(s.reach);
     case buttons: return s.xbox ? "Xbox" : "PS2";
-    case fps_display: case ally_bars: case turn_lock: case charge_reward: case smarter_cpu: return on(switched_on(row));
+    case fps_display: case ally_bars: case turn_lock: case charge_reward: case smarter_cpu: case defeat_scenes: return on(switched_on(row));
     default: break;
     }
     const int l = fx_level(row);

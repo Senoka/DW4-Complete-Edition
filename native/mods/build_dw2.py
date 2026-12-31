@@ -546,21 +546,10 @@ def crossed(o, d, P):
 
 
 def outward(polys):
-    """DW2 does not care on which side a face is seen, here it only holds from the side it looks to. So outwards: where a ray leaves the solid without meeting another
-    face, or meets an even number. By the middle of the whole (up to 1.23.1) a walk along a wall, lower than its battlements, looked down: one fell through it.
-    What cannot be told, a single sheet, an open solid, is there on both sides"""
-    L = [(p, normal(p)) for p in polys if len(p) >= 3]
-    L, out = [(p, n) for p, n in L if n], []
-    for p, n in L:
-        mid, odd = [sum(q[i] for q in p) / len(p) for i in range(3)], []
-        for s in (1, -1):
-            d, o = [s * n[k] + (.0137, .0291, .0173)[k] for k in range(3)], [mid[k] + s * n[k] * .5 for k in range(3)]      # (a little aslant: never along an edge)
-            odd.append(sum(crossed(o, d, q) for q, _ in L if q is not p) % 2)
-        if odd != [1, 0]:
-            out.append(p)
-        if odd != [0, 1]:
-            out.append(p[::-1])
-    return out
+    """A face holds only from the side it looks to, and DW2's faces look to the right one, each of them (compared with rays, all eight stages: where the two differ, in the passages of the gates,
+    the rays are wrong, for a wall is open where the next one begins). So they stay as they are. By the middle of the whole (1.23) one fell through walks along a wall; by rays (up to 1.25)
+    the sides of a gate's passage held only from within the wall. And no face on both sides: the game pushes people out along whichever it meets, also into the wall"""
+    return [p for p in polys if len(p) >= 3]
 
 
 END = bytes(0x30)

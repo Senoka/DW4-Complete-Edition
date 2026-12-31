@@ -336,4 +336,23 @@ std::uint32_t how_solid(Cpu &c) {
     return 0;
 }
 
+// DEFEAT SCENES. XL 0x1A1B90: an enemy has fallen, the game has made its messages of it, v0 of them. The second one is the scene of a well-known officer; the game itself makes none
+// for the commander of the other side, whose fall ends the battle. (Scenes the script of a stage asks for go another way, 0x1870F0, and stay.)
+std::uint32_t defeat_told(Cpu &c) {
+    if (c.r[2].w[0] != 2 || settings().defeat_scenes) return 0;
+    c.r[2].sd[0] = 1;
+    std::fprintf(stderr, "[fixes] frame %llu: no scene for a defeated officer\n", static_cast<unsigned long long>(frame_count()));
+    return 0;
+}
+
+// XL 0x223208: a duel has been won. s1 says whether the same scene follows; without it the game goes on as with EVENTS off
+std::uint32_t duel_over(Cpu &c) {
+    if (!c.r[17].w[0] || settings().defeat_scenes) return 0;
+    constexpr std::uint32_t kLoser = 0x58F7E0, kCommander = 0x3626AC;  // the other side's commander, his number plus one
+    if (ld32(kLoser) + 1 == ld32(kCommander)) return 0;
+    c.r[17].sd[0] = 0;
+    std::fprintf(stderr, "[fixes] frame %llu: no scene after a duel\n", static_cast<unsigned long long>(frame_count()));
+    return 0;
+}
+
 }  // namespace dw4ce::fixes

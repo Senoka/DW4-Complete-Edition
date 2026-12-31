@@ -89,7 +89,7 @@ At first the game plays as it did on the PlayStation 2; only the horse whistle a
 A game controller works at once. On the keyboard: **W A S D** moves, the arrow keys are the D-pad, **I J K L** is the right stick, the
 mouse buttons, **Space**, **E**, **Q**, **R**, **F** and **Shift** are the buttons, **Esc** is Start.
 
-**F5** quick save · **F8** quick load · **F9** report a problem · **F11** full screen (also OPTIONS, GRAPHICS, page 3, and the game remembers it). All settings are in the games' own options; other keyboard keys: `native/saves/keys.ini`.
+**F5** quick save · **F8** quick load · **F9** report a problem · **F11** full screen (also OPTIONS, GRAPHICS, SYSTEM, and the game remembers it). All settings are in the games' own options; other keyboard keys: `native/saves/keys.ini`.
 
 ## When something goes wrong
 
@@ -98,8 +98,8 @@ mouse buttons, **Space**, **E**, **Q**, **R**, **F** and **Shift** are the butto
 - **The game does not start:** update the driver of your graphics card.
 - **Windows blocks it and offers no *Run anyway*:** that is Smart App Control of Windows 11, which refuses every program without a paid
   signature, so also the one your PC has just made.
-- **It is slow on an older PC:** keep *Soldiers*, the squad size and *Effects* at their original settings; a lower *Resolution* on the GRAPHICS page helps too.
-- **It is slow with the biggest armies:** lower *Soldiers* on the GRAPHICS page, or raise *CPU power* there.
+- **It is slow on an older PC:** keep *Soldiers*, the squad size and *Effects* at their original settings; a lower *Resolution* (GRAPHICS, SYSTEM) helps too.
+- **It is slow with the biggest armies:** lower *Soldiers* (GRAPHICS, DETAIL), or raise *CPU power* (GRAPHICS, SYSTEM).
 
 Still wrong? [Tell us here](../../issues/new/choose); the form asks for what is needed. This is young software that has been played on few
 PCs so far, so "everything works" is worth a report too, above all with AMD or Intel graphics.

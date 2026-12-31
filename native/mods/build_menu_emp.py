@@ -15,16 +15,16 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from build_menu import Picture, cross, from_art, k_of, linkdata_start, narrower, save, y_of
 
-MAGIC, VERSION = 0x45344544, 25  # "DE4E"
+MAGIC, VERSION = 0x45344544, 26  # "DE4E"
 ARCHIVE, SECTOR = 38, 2048
 LABELS, WORDS, ICONS, ROWS, CHOICES = 10, 14, 15, 8, 22  # pictures of the archive: the list, the words behind it, its icons, the rows of the pages, their choices
 ROW_W, ROW_H, CELL_W = 160, 24, 80
 ROW_KEPT = range(1, 23)  # of the 24 lines of a row of the page: the first and the last are empty
-PAGE = ['VIEW DISTANCE', 'TROOP DISTANCE', ('SOLDIERS', 'ALLY BARS'), 'FIELD OF VIEW', 'CAMERA HEIGHT', 'TURN CAMERA', 'CENTER CAMERA', 'ATTACK CAMERA', ('CPU POWER', 'HEALTH BARS'), 'FPS UNLOCK',  # in the order of the rows (host/dw4ce.hpp)
-        ('EFFECTS', 'EXCLUSIVE'), ('SHADOWS', 'NAMED'), 'AMBIENT OCCLUSION', ('LIGHTING', 'BATTLE FIXES'), ('SURFACES', 'MORALE'), ('GLOW', 'SHADOW DISTANCE'), 'SUNBEAMS', 'DEPTH OF FIELD', ('COLORS', 'FULL SCREEN'), 'ANTI-ALIASING',
-        'RESOLUTION', 'UPSCALING', 'TEXTURE FILTER', 'SOLDIER DETAIL', 'SCENERY DETAIL', 'ASPECT RATIO', 'SOUND DISTANCE', 'FRAME SKIP', 'RENDERER', ('BUTTONS', 'VSYNC'),
-        'SQUAD SIZE', 'MASS BATTLES', 'UNIQUE OFFICERS', 'HORSE WHISTLE', 'NAMES AND LIFE', 'MUSOU PAUSE', 'CHARGE REWARD', 'SMARTER CPU', 'SOUNDS AT ONCE']  # these for GAME SETTINGS and SOUND, the others for GRAPHICS
-HALVES = {'GLOW': 42, 'SHADOW DISTANCE': 118, 'COLORS': 58, 'FULL SCREEN': 102, 'CPU POWER': 72, 'HEALTH BARS': 88, 'LIGHTING': 62, 'BATTLE FIXES': 98}  # how wide those are that do not share their row evenly
+PAGE = ['VIEW DISTANCE', 'TROOP DISTANCE', ('SOLDIERS', 'ALLY BARS'), 'FIELD OF VIEW', 'CAMERA HEIGHT', 'TURN CAMERA', 'CENTER CAMERA', 'ATTACK CAMERA', ('CPU POWER', 'HEALTH BARS'), 'FPS UNLOCK',  # kNames in dw4ce_empires_menu.cpp has the same order
+        ('EFFECTS', 'EXCLUSIVE'), ('SHADOWS', 'NAMED'), 'AMBIENT OCCLUSION', ('LIGHTING', 'BATTLE FIXES'), ('SURFACES', 'MORALE'), ('GLOW', 'SHADOW DISTANCE'), ('SUNBEAMS', 'DETAIL'), 'DEPTH OF FIELD', ('COLORS', 'FULL SCREEN'), 'ANTI-ALIASING',
+        ('RESOLUTION', 'SYSTEM'), ('UPSCALING', 'CAMERA'), 'TEXTURE FILTER', 'SOLDIER DETAIL', 'SCENERY DETAIL', 'ASPECT RATIO', 'SOUND DISTANCE', 'FRAME SKIP', ('RENDERER', 'TURN SPEED'), ('BUTTONS', 'VSYNC'),
+        'SQUAD SIZE', 'MASS BATTLES', 'UNIQUE OFFICERS', 'HORSE WHISTLE', 'NAMES AND LIFE', 'MUSOU PAUSE', 'CHARGE REWARD', 'SMARTER CPU', 'SOUNDS AT ONCE']
+HALVES = {'RESOLUTION': 90, 'SYSTEM': 70, 'UPSCALING': 88, 'CAMERA': 72, 'SUNBEAMS': 88, 'DETAIL': 72, 'RENDERER': 76, 'TURN SPEED': 84, 'GLOW': 42, 'SHADOW DISTANCE': 118, 'COLORS': 58, 'FULL SCREEN': 102, 'CPU POWER': 72, 'HEALTH BARS': 88, 'LIGHTING': 62, 'BATTLE FIXES': 98}  # how wide those are that do not share their row evenly
 CELLS = [['LARGE', 'HUGE'], ['4:3', '16:9'], ['DIRECTX', 'VULKAN'], ['INVERT', 'FSR'], ['PS2', 'XBOX'], ['L3', 'D-PAD'], ['SQUAD', 'DW2']]  # NORMAL, ON, OFF and RESET TO DEFAULT are in the game's pictures
 
 

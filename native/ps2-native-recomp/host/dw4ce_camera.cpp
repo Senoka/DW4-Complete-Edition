@@ -25,6 +25,7 @@
 #include <bit>
 #include <cmath>
 #include <cstdio>
+#include <vector>
 #include <cstdlib>
 #include <numbers>
 
@@ -155,7 +156,14 @@ void input(const Cpu &c, std::uint32_t man, bool begins, bool holds, std::uint32
     t.man = man, t.read = frame_count();
     // what he does just now: 16 bytes, the last word is the number of the attack or 0xFFFF
     const std::uint32_t motion = ld32(man + 0x5C);
-    const bool attacks = motion && motion < kRamSize && (ld32(motion + 12) & 0xFFFF) != 0xFFFF, wanted = attacks ? s.center_attack : s.center;
+    // (moves from 150 on are those of his weapon: blows, charge attacks, Musou, also in the air and on a horse. Some below have such a number too: getting up from the ground is one, 43, and
+    // whoever tapped L1 to be on his feet sooner had the camera jump behind him each time, up to 1.25)
+    const bool attacks = motion && motion < kRamSize && ld16(man + 0x40) >= 150 && (ld32(motion + 12) & 0xFFFF) != 0xFFFF, wanted = attacks ? s.center_attack : s.center;
+    static const bool log = std::getenv("DW4_TRACE_GUARD") != nullptr;  // each action of the first player, and whether it counts as an attack
+    if (static std::uint32_t before = ~0u; log && man == character(0) && (before != ld32(man + 0x40) || begins)) {
+        before = ld32(man + 0x40);
+        std::fprintf(stderr, "[guard] frame %llu: action %u, attack %04X, flags %08X%s%s\n", static_cast<unsigned long long>(frame_count()), before, motion && motion < kRamSize ? ld32(motion + 12) & 0xFFFF : 0xFFFF, ld32(man + 0x190), attacks ? ", attacks" : "", begins ? ", L1" : "");
+    }
     if (wanted && begins) t.left = 24, t.up = 0;
     else if (wanted && holds && t.left > 0) t.left = std::max(t.left, 2);
     if (!s.turn) {
@@ -169,10 +177,11 @@ void input(const Cpu &c, std::uint32_t man, bool begins, bool holds, std::uint32
         const float v = (static_cast<float>(g.call(here().stick) & 255) - 127.5f) / 127.5f, size = std::clamp((std::fabs(v) - 0.25f) / 0.7f, 0.0f, 1.0f);
         stick[i] = std::copysign(size * size * 0.6f + size * 0.4f, v) * (size > 0 ? 1.0f : 0.0f);
     }
-    t.across = stick[0];
+    const float speed = static_cast<float>(s.turn_speed) / 100;  // TURN SPEED
+    t.across = stick[0] * speed;
     if (stick[0] != 0 || stick[1] != 0) t.left = 0;
     // Up looks up; with INVERT up looks down, so the camera goes up. (Up to the tenth 1.22 the two were the wrong way round: the owner, 2026-12-29.)
-    t.up = std::clamp(t.up + (s.turn == 2 ? -stick[1] : stick[1]) * kUp, kUpLeast, kUpMost);
+    t.up = std::clamp(t.up + (s.turn == 2 ? -stick[1] : stick[1]) * kUp * speed, kUpLeast, kUpMost);
     static const char *held = std::getenv("DW4_CAMERA_UP");  // for tests: as if the stick had brought it there, in degrees
     if (held) t.up = static_cast<float>(std::atof(held));
 }

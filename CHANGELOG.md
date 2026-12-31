@@ -2,6 +2,20 @@
 
 What is new in each version, the newest first. The download is on the [releases page](../../releases/latest).
 
+## New in 1.26: a tidier GRAPHICS menu, DW2 Mode repairs, and a frame rate that comes back
+
+- **GRAPHICS is sorted.** It opens with four names, CAMERA, DETAIL, EFFECTS and SYSTEM. Cross opens one, Triangle goes back, L1/R1 go on to the next one. DEFAULT sets only the page you are on. In both games.
+- (OPTIONAL) **DEFEAT SCENES**, in SETTINGS and in the pause of a battle: turn it off and the battle goes on when an officer falls, without the scene. All other scenes stay. Xtreme Legends only; Empires has no such scenes.
+- (OPTIONAL) **TURN SPEED**, in GRAPHICS under CAMERA: how fast the right stick turns the camera, from half to three times the usual speed.
+- **ATTACK CAMERA** no longer moves the camera when you tap L1 to get up from the ground. It counts only real attacks now.
+- **FPS UNLOCK came down to 60 and stayed there.** After a slow moment, after a switch to another screen or after dragging the window it never went up again. Now it does. With several screens it goes by the one the window is on.
+- **Dragging the window** no longer makes the frame rate dip.
+- **DW2 Mode:** you could ride through the walls beside the gates, soldiers walked on the water, and with GLOW on high the light sand was far too bright.
+- On SETTINGS, "Page 3 of 4" was broken into two lines.
+- **Steam Deck and Linux (Proton):** the game starts with Vulkan there. This is meant for a report that it did not start, and could not be tried here.
+
+**Not tried enough yet:** two real screens, coming back to exclusive full screen, DEFEAT SCENES after a duel and with two players. Reports are welcome.
+
 ## New in 1.25: earn your characters, as in Dynasty Warriors 4
 
 - (OPTIONAL) **EARN CHARACTERS**, a switch at the bottom of the launcher. In Dynasty Warriors 4 you began with nine characters and had to earn the others; Xtreme Legends has everybody from the start. With this on it is as in Dynasty Warriors 4: you begin with Guan Yu, Zhang Fei, Liu Bei, Xiahou Dun, Cao Cao, Xiahou Yuan, Sun Shang Xiang, Sun Jian and Huang Gai, and with the stories of Wei, Wu and Shu.

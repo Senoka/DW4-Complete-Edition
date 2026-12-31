@@ -946,6 +946,17 @@ void glide(Screen &s) {
         if (g_picture - picture > 3) g_before.clear(), g_dim_before.clear();
         picture = g_picture;
     }
+    // Xtreme Legends' options: what stands at the top right names the page (L1/R1), the four names of GRAPHICS have nothing there. When that changes another page is there at once, and what
+    // happens to look like something of the one before does not glide from there: the names stand at the left, the pages in the middle.
+    bool cut = false;
+    if (s.options && s.n > 20) {
+        static float before = 0;
+        float says = 0;
+        for (const Shape &a : s.shapes)
+            if (a.textured && a.texture == kLetters && a.x0 > 400 && std::fabs(a.y0 - 36) < 4) says += (a.u0 + 3 * a.v0 + 1) * (a.x0 - 399);
+        if (std::fabs(says - before) > 0.5f) g_before.clear(), g_dim_before.clear(), cut = true;
+        before = says;
+    }
     if (s.battle && !s.paused) return;    // the displays of a battle have their places from the first moment on
     s.find_ends();
     constexpr float kNew = 1e9f;
@@ -979,7 +990,7 @@ void glide(Screen &s) {
         calm[i] = least < stands && std::fabs(last->x1 - a.x1) < 0.6f && std::fabs(last->y1 - a.y1) < stands;
         still += calm[i];
     }
-    const bool rest = s.battle || still * 10 >= pieces.size() * 9;
+    const bool rest = s.battle || cut || still * 10 >= pieces.size() * 9;
     // What belongs together goes together
     const auto one = [&](int a, int b) {
         return s.top(a) == s.top(b) || (s.shapes[a].z == s.shapes[b].z && std::fabs(s.places[a].bx - s.places[b].bx) < 0.1f && std::fabs(s.ends[a] - s.ends[b]) < 0.1f);

@@ -44,6 +44,7 @@ struct Settings {
     int bars = 0;            // HEALTH BARS: 0 the game's, 1 one for a squad with a block for each who is left, 2 for everybody one like those of Dynasty Warriors 2
     bool musou_pause = true;  // MUSOU PAUSE: everything stands still for a moment when a player begins a Musou attack
     bool charge_reward = false;  // CHARGE REWARD: filling the Musou gauge by hand gives a bonus and some life
+    bool defeat_scenes = true;  // DEFEAT SCENES, Xtreme Legends only: a scene when a well-known officer falls who is not the commander
     bool smart_cpu = false;  // SMARTER CPU: computer officers parry and finish their strings of blows
     bool fixes = true;     // BATTLE FIXES (on from the start since 2026-12-28, the owner's word): slips in the tables of moves, and whom a bolt of lightning finishes counts
     bool unique = false;   // the better known officers have the weapons and moves of characters that suit them (dw4ce_unique.cpp)
@@ -51,6 +52,7 @@ struct Settings {
     bool loot = false, rare_loot = false;  // WEAPON LOOT, RARE WEAPON LOOT: weapons are found (dw4ce_loot.cpp), the 10th and 11th as well
     bool stage_choice = false;  // STAGE DIFFICULTY: in Free Mode the player says how hard the map is (dw4ce_stage.cpp)
     bool force = false;    // BODYGUARD FORCE: a force of several squads in place of the bodyguards (dw4ce_force.cpp)
+    int turn_speed = 100;  // how fast it does, in percent (graphics::kTurnSpeeds)
     int turn = 0;          // the right stick turns the camera; 2: with up and down the other way round
     bool center_attack = false;  // L1 brings the camera behind the player while he attacks
     bool center = false;   // guarding brings the camera behind the player also while running
@@ -121,7 +123,7 @@ bool help_text(ps2::Cpu &), page_open();
 bool file(const ps2::Cpu &, std::uint32_t &number, std::uint32_t back), sky(ps2::Cpu &);
 std::uint32_t name_text(ps2::Cpu &);
 void given_back(), ground_said(const ps2::Cpu &);
-std::uint32_t begins(ps2::Cpu &), thing_hit(ps2::Cpu &), scene(ps2::Cpu &);
+std::uint32_t begins(ps2::Cpu &), lines_hold(ps2::Cpu &), thing_hit(ps2::Cpu &), scene(ps2::Cpu &);
 }
 namespace figures { std::uint32_t lines_listed(ps2::Cpu &), part_placed(ps2::Cpu &), parts_placed(ps2::Cpu &); }  // dw4ce_figures.cpp
 
@@ -208,27 +210,41 @@ constexpr int ee_percent(int power) { return power >= 4 ? 1600 : power * 100; }
 
 // The rows of our settings, in both games (dw4ce_menu.cpp): those of the two GRAPHICS pages, the others stand on the games' own pages
 namespace graphics {
-enum Row { level_view, troop_view, soldiers, field_of_view, camera_height, turn_camera, center_camera, attack_centering, cpu_power, fps_unlock, defaults,                   // the battle
-           effects, fx_shadows, fx_reach, fx_shade, fx_light, fx_surfaces, fx_glow, fx_sunbeams, fx_lens, fx_colors, fx_edges, fx_defaults,                        // the effects
-           resolution, upscaling, texture_filter, detail_distance, scenery_detail, aspect, vsync, frame_skip, renderer, buttons, full_view, screen_defaults,                           // the screen
+enum Row { to_camera, to_detail, to_effects, to_system,                                                                                              // GRAPHICS opens with these: Cross opens the page
+           field_of_view, camera_height, turn_camera, turn_speed, center_camera, attack_centering, camera_defaults,                                      // the camera
+           level_view, troop_view, soldiers, detail_distance, scenery_detail, texture_filter, detail_defaults,                                           // how much there is to see
+           effects, fx_shadows, fx_reach, fx_shade, fx_light, fx_surfaces, fx_glow, fx_sunbeams, fx_lens, fx_colors, fx_edges, fx_defaults,              // the effects
+           resolution, upscaling, aspect, full_view, vsync, fps_unlock, frame_skip, renderer, cpu_power, buttons, screen_defaults,                       // the screen and the PC
            squad_size, mass_battles, turn_lock, unique_officers, horse_whistle,                                                                          // the battle, on the games' own pages
            names_and_life, musou_pause, charge_reward, smarter_cpu, battle_fixes,
            weapon_loot, rare_weapon_loot, stage_difficulty, bodyguard_force,
            ally_bars, health_bars,  // (in both games; behind the others for the sake of the pictures with the names)
            sounds_at_once, sound_distance,
            enemy_morale,
-           fps_display };  // only on the page in the pause (dw4ce_pause.cpp), OPTION has no row left
+           fps_display,  // only on the page in the pause (dw4ce_pause.cpp), OPTION has no row left
+           defeat_scenes };  // on the SETTINGS page of Xtreme Legends; its name is in the picture of the effects
             // on the SETTINGS page of both games, last because the pictures with the names are full: its name stands beside DEFAULT (XL) and SURFACES (Empires)
                                                                     // these in Xtreme Legends only
-constexpr int kPages = 3, kAllRows = squad_size, kMostRows = effects > resolution - effects ? effects : resolution - effects;  // of all pages, and of the longest one
-constexpr int page_of(int row) { return row >= resolution ? 2 : row >= effects ? 1 : 0; }
-constexpr int first_of(int page) { return page >= 3 ? static_cast<int>(squad_size) : page == 2 ? static_cast<int>(resolution) : page ? static_cast<int>(effects) : 0; }
-constexpr int rows_of(int page) { return first_of(page + 1) - first_of(page); }    // the last is DEFAULT
-constexpr bool resets(int row) { return row == defaults || row == fx_defaults || row == screen_defaults; }
-constexpr int other_page(int row, int way) {                                       // the row beside it on the next one (1) or the one before (-1)
-    const int to = (page_of(row) + way + kPages) % kPages, at = row - first_of(page_of(row)), last = rows_of(to) - 1;
+constexpr int kFirst[] = {to_camera, field_of_view, level_view, effects, resolution, squad_size}, kPages = 5, kAllRows = squad_size, kMostRows = resolution - effects;  // where each page begins; and the longest one
+constexpr int page_of(int row) { return row >= resolution ? 4 : row >= effects ? 3 : row >= level_view ? 2 : row >= field_of_view ? 1 : 0; }
+constexpr int first_of(int page) { return kFirst[page]; }
+constexpr int rows_of(int page) { return kFirst[page + 1] - kFirst[page]; }    // the last is DEFAULT, but not on the first page
+static_assert(kMostRows >= rows_of(1) && kMostRows >= rows_of(2) && kMostRows >= rows_of(4));
+constexpr bool leads(int row) { return row <= to_system; }                     // it opens a page
+constexpr bool resets(int row) { return row == camera_defaults || row == detail_defaults || row == fx_defaults || row == screen_defaults; }
+constexpr int next_row(int row, int way) {                                     // the one below (1) or above (-1), round the page
+    const int page = page_of(row), rows = rows_of(page);
+    return first_of(page) + (row - first_of(page) + way + rows) % rows;
+}
+constexpr int other_page(int row, int way) {                                   // the row beside it on the next one (1) or the one before (-1); the first page is not among them
+    const int from = page_of(row);
+    if (!from) return row;
+    const int to = (from - 1 + way + kPages - 1) % (kPages - 1) + 1, at = row - first_of(from), last = rows_of(to) - 1;
     return first_of(to) + (resets(row) || at > last ? last : at == last ? last - 1 : at);
 }
+constexpr const char *kPageNames[] = {"", "Camera", "Detail", "Effects", "System"};
+constexpr int kTurnSpeeds[] = {50, 75, 100, 150, 200, 300}, kTurnSteps = 6;     // TURN SPEED in percent; 100 is what it was before there was a choice
+int turn_step();
 constexpr int kFilters = 5;       // steps of the texture filter above the original's: blended levels, then 2, 4, 8 and 16 places along a slant
 inline std::uint32_t filter_places(int step) { return step <= 0 ? 0u : 1u << (step - 1); }
 constexpr int kLevels = 3;        // of an effect, besides off
@@ -322,6 +338,7 @@ std::uint32_t strip_two(ps2::Cpu &), strip_one(ps2::Cpu &);  // hooks
 }
 namespace fixes {
 bool bars_chosen(std::uint32_t player);  // whether he has names and life bars switched on with L2, whatever NAMES AND LIFE makes of it
+std::uint32_t defeat_told(ps2::Cpu &), duel_over(ps2::Cpu &);  // DEFEAT SCENES
 std::uint32_t how_solid(ps2::Cpu &), styles_joined(ps2::Cpu &), parry_loaded(ps2::Cpu &), musou_begun(ps2::Cpu &), gauge_moves(ps2::Cpu &), bolt_thrown(ps2::Cpu &), bolt_made(ps2::Cpu &), somebody_finished(ps2::Cpu &), thing_hits(ps2::Cpu &), blow_meets(ps2::Cpu &), sign_seen(ps2::Cpu &);  // hooks
 void every_frame();
 void forget();   // a battle is over

@@ -17,6 +17,7 @@ std::uint32_t texture_filter();
 // Depth in finer steps than the console's far from the camera (gs.wgsl, deep): for things drawn farther away than the game does by itself.
 // Which interface of the graphics card draws: 0 Direct3D 12, 1 Vulkan (Windows). What is wanted counts when the window opens; the other one is tried when it
 // cannot start. PS2_GPU_BACKEND, when it is set, wins.
+bool under_wine();  // Windows as Wine or Proton make it
 void want_graphics_api(int api);
 int wanted_graphics_api();
 void note_graphics_api(int api);

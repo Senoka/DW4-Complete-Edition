@@ -6402,7 +6402,10 @@ bool init(Mode m) {
         {
             order.push_back({WGPUInstanceBackend_DX12, "Direct3D 12"});
             order.push_back({WGPUInstanceBackend_Vulkan, "Vulkan"});
-            if (ps2::wanted_graphics_api() == 1) std::swap(order[0], order[1]);  // the game's options
+            // Under Wine or Proton (a Steam Deck) Direct3D 12 is itself made of Vulkan, and a player's game ended while it started (2026-12-30): there Vulkan comes first, whatever the options say
+            const bool wine = ps2::under_wine();
+            if (wine) std::fprintf(stderr, "[gpu] this is Wine or Proton: Vulkan first\n");
+            if (ps2::wanted_graphics_api() == 1 || wine) std::swap(order[0], order[1]);  // the game's options
         }
 #else
         order.push_back({WGPUInstanceBackend_Primary, "the best API"});

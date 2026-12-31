@@ -1405,6 +1405,7 @@ void poll() {
         if (e.type == SDL_WINDOWEVENT && (e.window.event == SDL_WINDOWEVENT_FOCUS_GAINED || e.window.event == SDL_WINDOWEVENT_FOCUS_LOST)) {
             if (e.window.event == SDL_WINDOWEVENT_FOCUS_GAINED) {
                 g_focus_gained_ticks = SDL_GetTicks();
+                ps2::between::begin_anew();
                 reload_keys_if_changed();
             }
             apply_mouse_mode();
@@ -1561,8 +1562,17 @@ private:
         looked_ = now;
         DWM_TIMING_INFO info{};
         info.cbSize = sizeof info;
-        if (FAILED(DwmGetCompositionTimingInfo(nullptr, &info)) || !info.qpcRefreshPeriod) {
-            period_ = 0.0, refresh_ = 0.0;
+        const bool clock = SUCCEEDED(DwmGetCompositionTimingInfo(nullptr, &info)) && info.qpcRefreshPeriod;
+        // Windows has one such clock for all screens. With several of them it can be another one's than that of the window, and a game on 144 went by the 60 beside it (a player with two
+        // screens, 2026-12-30). So the window's own screen is asked too, and where the two do not agree its number counts and the clock does not
+        const double own = own_hertz(), says = clock ? static_cast<double>(frequency) / static_cast<double>(info.qpcRefreshPeriod) : 0.0;
+        if (own != own_was_) {
+            if (own_was_ > 0.0) std::fprintf(stderr, "[pace] the window is on a screen of %.0f pictures a second now, before %.0f\n", own, own_was_), ps2::between::begin_anew();
+            own_was_ = own;
+        }
+        if (!clock || (own > 1.0 && std::fabs(says / own - 1.0) > 0.03)) {
+            if (static bool told = false; clock && !told) told = true, std::fprintf(stderr, "[pace] Windows' clock says %.1f, the window's screen shows %.0f: by the console's own clock\n", says, own);
+            period_ = 0.0, refresh_ = clock ? static_cast<double>(frequency) / own : 0.0, vblank_ = 0, seen_ = 0;
             return;
         }
         // The period is given in whole ticks and rounded; over many refreshes it is known better. They are counted by the time between two looks: Windows' own count (cRefresh)
@@ -1591,6 +1601,26 @@ private:
         }
 #endif
     }
+#ifdef _WIN32
+    // What the screen shows on which the window is, or most of it; 0: not known. PS2_OWN_HERTZ=<n>: for tests
+    static double own_hertz() {
+        static const std::string said = ps2::os::env("PS2_OWN_HERTZ");
+        if (!said.empty()) return std::atof(said.c_str());
+        static HWND window = nullptr;
+        if (!window && g_window) {
+            SDL_SysWMinfo wm{};
+            SDL_VERSION(&wm.version);
+            if (SDL_GetWindowWMInfo(g_window, &wm) && wm.subsystem == SDL_SYSWM_WINDOWS) window = wm.info.win.window;
+        }
+        MONITORINFOEXW screen{};
+        screen.cbSize = sizeof screen;
+        DEVMODEW mode{};
+        mode.dmSize = sizeof mode;
+        if (!window || !GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), &screen) || !EnumDisplaySettingsW(screen.szDevice, ENUM_CURRENT_SETTINGS, &mode)) return 0.0;
+        return mode.dmDisplayFrequency > 1 ? static_cast<double>(mode.dmDisplayFrequency) : 0.0;
+    }
+    double own_was_ = 0.0;
+#endif
     std::uint64_t looked_ = 0, first_count_ = 0, first_at_ = 0, seen_ = 0, count_ = 0;
     double period_ = 0.0, first_period_ = 0.0;
     int refreshes_ = 1;
@@ -2106,8 +2136,25 @@ void while_window_answers(const std::function<void()> &work) {
 // and the game, which waits for its pictures to be taken, stood still with its sound (a player, 2026-12-29). So the pictures are shown out of that loop too.
 namespace {
 WNDPROC g_window_proc = nullptr;
-bool g_showing_in_drag = false;
+std::atomic<bool> g_showing_in_drag{false};
 constexpr UINT_PTR kDragTimer = 0xD4CE;
+constexpr UINT kDragRound = WM_APP + 0x4CE;
+std::atomic<bool> g_dragged{false}, g_round_asked{false};
+std::atomic<std::uint64_t> g_round_over{0};
+// Windows' timer comes every 16 ms at best, and each movement of the mouse ends a round: pictures were missing in between, the frames dipped while one dragged (the owner, 2026-12-30). So a
+// thread asks for the next round one millisecond after the last one; in that one Windows can take what the mouse has said
+void ask_for_rounds(HWND h) {
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
+    const HANDLE timer = CreateWaitableTimerExW(nullptr, nullptr, 0x00000002 /* CREATE_WAITABLE_TIMER_HIGH_RESOLUTION */, TIMER_ALL_ACCESS);
+    while (g_dragged.load()) {
+        LARGE_INTEGER due;
+        due.QuadPart = -5000;  // half a millisecond
+        if (timer && SetWaitableTimer(timer, &due, 0, nullptr, nullptr, FALSE)) WaitForSingleObject(timer, INFINITE);
+        else Sleep(1);
+        if (!g_showing_in_drag && !g_round_asked.load() && steady_ns(SDL_GetPerformanceCounter()) > g_round_over.load() + 1000000) g_round_asked = true, PostMessageW(h, kDragRound, 0, 0);
+    }
+    if (timer) CloseHandle(timer);
+}
 void show_while_dragged() {
     if (g_showing_in_drag) return;
     g_showing_in_drag = true;
@@ -2123,15 +2170,20 @@ void show_while_dragged() {
         if (ps2::render_pending(g_gpu_present, g_gpu_present ? none : copy, show_speed, 8.0) == ps2::Rendered::idle) ps2::wait_render_work(2);
     } while (!HIWORD(GetQueueStatus(QS_ALLINPUT)) && std::chrono::steady_clock::now() - begun < std::chrono::milliseconds(100));
     g_showing_in_drag = false;
+    g_round_over = steady_ns(SDL_GetPerformanceCounter());
 }
 LRESULT CALLBACK while_dragged(HWND h, UINT m, WPARAM w, LPARAM l) {
     static unsigned shown = 0;
-    if (m == WM_ENTERSIZEMOVE || m == WM_ENTERMENULOOP) shown = 0, SetTimer(h, kDragTimer, USER_TIMER_MINIMUM, nullptr);
-    else if (m == WM_EXITSIZEMOVE || m == WM_EXITMENULOOP) {
+    if (m == WM_ENTERSIZEMOVE || m == WM_ENTERMENULOOP) {
+        shown = 0, SetTimer(h, kDragTimer, USER_TIMER_MINIMUM, nullptr);
+        if (!g_dragged.exchange(true)) g_round_asked = false, std::thread(ask_for_rounds, h).detach();
+    } else if (m == WM_EXITSIZEMOVE || m == WM_EXITMENULOOP) {
         KillTimer(h, kDragTimer);
+        g_dragged = false;
         static unsigned told = 0;
         if (told++ < 5) std::fprintf(stderr, "[window] dragged: went on showing pictures, %u rounds\n", shown);
-    } else if (m == WM_TIMER && w == kDragTimer) {
+    } else if (m == kDragRound || (m == WM_TIMER && w == kDragTimer)) {
+        if (m == kDragRound) g_round_asked = false;
         ++shown, show_while_dragged();
         return 0;
     } else if (m == WM_NCLBUTTONDOWN && w == HTCAPTION) PostMessageW(h, WM_MOUSEMOVE, 0, 0);  // else Windows waits half a second to see whether it is a click

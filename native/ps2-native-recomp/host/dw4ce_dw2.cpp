@@ -222,6 +222,68 @@ void ground_said(const Cpu &c) {
             std::fclose(f);
             std::fprintf(stderr, "[floors] stage %d: %d asked, %d not there\n", stage(), asked, gone);
         }
+    // DW4_DW2_WALLS=<file>, lines "x z ux uz half across y": a wall as a rectangle on the ground (middle, the way it runs, half its length and half its thickness). A walker (50 wide) and a
+    // rider (150) go at it step by step, each step asked of the game (0x134500), from both sides, straight and aslant, slowly and fast; who gets into it is written down (runs/dw2walls.sh)
+    if (static const char *walls = std::getenv("DW4_DW2_WALLS"); walls && stage() >= 0)
+        if (std::FILE *f = std::fopen(walls, "rb")) {
+            float x, z, ux, uz, half, across, y;
+            int asked = 0, in = 0;
+            while (std::fscanf(f, "%f %f %f %f %f %f %f", &x, &z, &ux, &uz, &half, &across, &y) == 7)
+                for (int rides = 0; rides < 2; ++rides)
+                    for (const float side : {1.0f, -1.0f})
+                        for (const float along : {-0.8f, 0.0f, 0.8f})
+                            for (const float slant : {-1.2f, 0.0f, 1.2f})
+                                for (const float pace : {12.0f, 45.0f}) {
+                                    const float wide = rides ? 150.0f : 50.0f, start = across + wide + 60, size = std::hypot(1.0f, slant);
+                                    const float dx = (-uz * side + ux * slant) / size * -pace, dz = (ux * side + uz * slant) / size * -pace;
+                                    float at[4] = {x + ux * half * along - uz * side * start, y, z + uz * half * along + ux * side * start, 1};
+                                    const float from[2] = {at[0], at[2]};
+                                    ++asked;
+                                    for (float gone = 0; gone < start + across + 200; gone += pace) {
+                                        Guest h(c);
+                                        const std::uint32_t was = h.scratch, to = was + 16, out = was + 32, kind = was + 48;
+                                        const float next[4] = {at[0] + dx, y, at[2] + dz, 1};
+                                        for (std::uint32_t i = 0; i < 4; ++i) st32(was + 4 * i, std::bit_cast<std::uint32_t>(at[i])), st32(to + 4 * i, std::bit_cast<std::uint32_t>(next[i]));
+                                        h.w.f[12] = std::bit_cast<std::uint32_t>(wide);
+                                        h.arg(0, was), h.arg(1, to), h.arg(2, 1), h.arg(3, static_cast<std::uint32_t>(rides)), h.arg(4, out), h.arg(5, kind);
+                                        const bool hits = h.call(0x134500) != 0;
+                                        for (std::uint32_t i = 0; i < 4; i += 2) at[i] = hits ? std::bit_cast<float>(ld32(out + 4 * i)) : next[i];
+                                        static const char *one = std::getenv("DW4_DW2_WALK");  // "x:z": the walks that begin there, step by step
+                                        float ox = 0, oz = 0;
+                                        if (one && std::sscanf(one, "%f:%f", &ox, &oz) == 2 && std::fabs(from[0] - ox) < 1 && std::fabs(from[1] - oz) < 1) {
+                                            Guest k(c);
+                                            const std::uint32_t a = k.scratch, b = a + 16, where = a + 32, way = a + 48;
+                                            const float ahead[4] = {next[0] + dx / pace * wide, y, next[2] + dz / pace * wide, 1};
+                                            for (std::uint32_t i = 0; i < 4; ++i) st32(a + 4 * i, std::bit_cast<std::uint32_t>(next[i])), st32(b + 4 * i, std::bit_cast<std::uint32_t>(ahead[i]));
+                                            k.arg(0, a), k.arg(1, b), k.arg(2, where), k.arg(3, way), k.arg(4, 0);
+                                            const std::uint32_t found = k.call(0x135BB0);
+                                            const auto f = [](std::uint32_t q) { return static_cast<double>(std::bit_cast<float>(ld32(q))); };
+                                            std::fprintf(stderr, "[walk] by %.0f %.0f: to %.0f %.0f, %s, kind %u, is at %.0f %.0f; ahead %u at %.0f %.0f %.0f way %.2f %.2f %.2f\n", static_cast<double>(dx), static_cast<double>(dz), static_cast<double>(next[0]), static_cast<double>(next[2]), hits ? "stopped" : "free", 0u, static_cast<double>(at[0]), static_cast<double>(at[2]), found, f(where), f(where + 4), f(where + 8), f(way), f(way + 4), f(way + 8));
+                                        }
+                                        const float px = at[0] - x, pz = at[2] - z;
+                                        if (std::fabs(px * ux + pz * uz) < half && std::fabs(px * -uz + pz * ux) < across - 40) {
+                                            ++in;
+                                            std::fprintf(stderr, "[walls] %s from %.0f %.0f by %.0f %.0f gets in at %.0f %.0f\n", rides ? "rider" : "walker", static_cast<double>(from[0]), static_cast<double>(from[1]), static_cast<double>(dx), static_cast<double>(dz), static_cast<double>(at[0]), static_cast<double>(at[2]));
+                                            break;
+                                        }
+                                    }
+                                }
+            std::fclose(f);
+            std::fprintf(stderr, "[walls] stage %d: %d walks, %d got in\n", stage(), asked, in);
+        }
+    // DW4_DW2_RAYS=x:y:z:x:y:z+...: what each of these ways meets first
+    for (const char *one = std::getenv("DW4_DW2_RAYS"); one && stage() >= 0; one = std::strchr(one, '+')) {
+        if (*one == '+') ++one;
+        float v[6];
+        if (std::sscanf(one, "%f:%f:%f:%f:%f:%f", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5]) != 6) break;
+        Guest k(c);
+        const std::uint32_t a = k.scratch;
+        for (std::uint32_t i = 0; i < 8; ++i) st32(a + 4 * i, std::bit_cast<std::uint32_t>(i % 4 == 3 ? 1.0f : v[i / 4 * 3 + i % 4]));
+        k.arg(0, a), k.arg(1, a + 16), k.arg(2, a + 32), k.arg(3, a + 48), k.arg(4, 0);
+        const std::uint32_t found = k.call(0x135BB0);
+        const auto f = [](std::uint32_t q) { return static_cast<double>(std::bit_cast<float>(ld32(q))); };
+        std::fprintf(stderr, "[ray] %.0f %.0f %.0f to %.0f %.0f %.0f: %s %.0f %.0f %.0f way %.2f %.2f %.2f\n", static_cast<double>(v[0]), static_cast<double>(v[1]), static_cast<double>(v[2]), static_cast<double>(v[3]), static_cast<double>(v[4]), static_cast<double>(v[5]), found ? "meets" : "nothing", f(a + 32), f(a + 36), f(a + 40), f(a + 48), f(a + 52), f(a + 56));
+    }
     static const char *at = std::getenv("DW4_DW2_GROUND");
     if (!at || stage() < 0) return;
     float x = 0, z = 0, from = -2030;
@@ -248,6 +310,14 @@ std::uint32_t begins(Cpu &c) {  // 0x17B7B0
 }
 
 // A scene is to be shown (somebody of rank falls, a commander is beaten): not in ours, their places for the camera are those of another land
+// XL 0x1D9AA8: somebody who is no player has made his step; a2 says whether the lines nobody gets over (part 9) hold him: in the game only who has been beaten, the armies of its lands never
+// come near them. In ours they stood in the moats and on the water, up to 1.25: there the lines hold everybody
+std::uint32_t lines_hold(Cpu &c) {
+    static const bool off = std::getenv("DW4_DW2_NO_LINES") != nullptr;  // for tests: as it was
+    if (stage() >= 0 && !off) c.r[6].sd[0] = 1;
+    return 0;
+}
+
 std::uint32_t scene(Cpu &c) { return stage() < 0 ? 0 : c.r[31].w[0] | kReturn; }  // 0x20B2D0
 
 // Somebody's blow meets a thing: a0 the thing. A box or a pot of ours breaks: it is gone, one hears it, and what was in it lies there. (The game's own way

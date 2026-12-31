@@ -465,8 +465,39 @@ void tell_armies() {
     }
 }
 
+// For tests (DW4_DW2_CROSS=<file of lines "x z x z">): how many people have stepped over one of the lines nobody gets over, told every 600 frames (runs/dw2cross.sh)
+void tell_crossings() {
+    static const char *file = std::getenv("DW4_DW2_CROSS");
+    if (!file || !now().on) return;
+    struct Line { float ax, az, bx, bz; };
+    static std::vector<Line> lines;
+    static std::vector<std::array<float, 2>> was(1024);
+    static int over = 0, steps = 0;
+    if (lines.empty())
+        if (std::FILE *f = std::fopen(file, "rb")) {
+            Line l;
+            while (std::fscanf(f, "%f %f %f %f", &l.ax, &l.az, &l.bx, &l.bz) == 4) lines.push_back(l);
+            std::fclose(f);
+        }
+    for (std::uint32_t i = 0; i < people() && i < was.size(); ++i) {
+        const std::uint32_t man = character(i);
+        const float x = std::bit_cast<float>(ld32(man)), z = std::bit_cast<float>(ld32(man + 8)), px = was[i][0], pz = was[i][1];
+        was[i] = {x, z};
+        if (ld8(man + 0x1AE) == 0xFF || i == 0 || (x == px && z == pz) || std::hypot(x - px, z - pz) > 150) continue;
+        ++steps;
+        const auto side = [](float ax, float az, float bx, float bz, float cx, float cz) { return (bx - ax) * (cz - az) - (bz - az) * (cx - ax); };
+        for (const Line &l : lines)
+            if (side(l.ax, l.az, l.bx, l.bz, px, pz) * side(l.ax, l.az, l.bx, l.bz, x, z) < 0 && side(px, pz, x, z, l.ax, l.az) * side(px, pz, x, z, l.bx, l.bz) < 0) {
+                if (++over <= 5) std::fprintf(stderr, "[cross] person %u, kind %u, action %u over a line at %.0f %.0f\n", i, ld32(man + 0x19C), ld16(man + 0x40), static_cast<double>(x), static_cast<double>(z));
+                break;
+            }
+    }
+    if (frame_count() % 600 == 0) std::fprintf(stderr, "[cross] frame %llu: %d steps over a line of %d steps, %zu lines\n", static_cast<unsigned long long>(frame_count()), over, steps, lines.size());
+}
+
 void every_frame() {
     tell_armies();
+    tell_crossings();
     if (g_again && ld32(kReset)) g_again = false;
 }
 

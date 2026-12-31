@@ -183,6 +183,14 @@
       "defaults": {"battle_fixes": "1"}
     },
     {
+      "id": "defeat_scenes",
+      "label": "Defeat Scenes",
+      "group": "Game",
+      "help": "Extreme Legends only. A scene when a well-known enemy officer falls. Off: the battle goes on, all other scenes stay.",
+      "choices": [{"label": "On", "set": {"defeat_scenes": "1"}}, {"label": "Off", "set": {"defeat_scenes": "0"}}],
+      "defaults": {"defeat_scenes": "1"}
+    },
+    {
       "id": "weapon_loot",
       "label": "Weapon Loot",
       "group": "Game",
@@ -221,6 +229,14 @@
       "help": "On: the right stick turns the camera around you, up and down too. Inverted: the same with up and down the other way round.",
       "choices": [{"label": "Off", "set": {"turn_camera": "0"}}, {"label": "On", "set": {"turn_camera": "1"}}, {"label": "Inverted", "set": {"turn_camera": "2"}}],
       "defaults": {"turn_camera": "0"}
+    },
+    {
+      "id": "turn_speed",
+      "label": "Turn Speed",
+      "group": "Game",
+      "help": "How fast the right stick turns the camera.",
+      "choices": [{"label": "0.5x", "set": {"turn_speed": "50"}}, {"label": "0.75x", "set": {"turn_speed": "75"}}, {"label": "Normal", "set": {"turn_speed": "100"}}, {"label": "1.5x", "set": {"turn_speed": "150"}}, {"label": "2x", "set": {"turn_speed": "200"}}, {"label": "3x", "set": {"turn_speed": "300"}}],
+      "defaults": {"turn_speed": "100"}
     },
     {
       "id": "center_camera",
