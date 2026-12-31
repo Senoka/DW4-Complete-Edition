@@ -25,13 +25,51 @@ def gates_of(game, stage):
 
 class Ways:
     """Blocks of 5,000, 16 x 16 of them, and which lead to which, for every state of the gates (one bit each)"""
-    def __init__(s, game, stage):
+    def __init__(s, game, stage, walls=()):
         s.sb, s.bb, s.pb = game.read(stage, 'sb'), game.read(stage, 'bb'), game.read(stage, 'pb')
         s.gates = gates_of(game, stage)
         s.flags = sorted({g[2] for g in s.gates})
         s.edges = {(row, column): f for _, _, f, row, column in s.gates}
         s.blocks = [(x, z) for x in range(16) for z in range(16) if s.at(2 * x + 1, 2 * z + 1) & 3 != 3]
-        s.there = set(s.blocks)
+        s.there, s.walled = set(s.blocks), set()
+        s.wall_off(walls)
+
+    def wall_off(s, walls):
+        """An edge nobody gets across is shut, whatever .sb says: its 1 (against 2, a way) lies on the walls of the forts, and with those open the armies went for whoever stood behind the wall (up to
+        1.26.1). walls: boxes from above (build_dw2.joined). Tried in 25 places, 1,200 to both sides; beside a 1 a gap of less than 1,200 is the wall's end. No block is cut off by it"""
+        def meets(p, q, b):         # a way along x or z against a box
+            return min(p[0], q[0]) <= b[2] and max(p[0], q[0]) >= b[0] and min(p[1], q[1]) <= b[3] and max(p[1], q[1]) >= b[1]
+
+        def reached():
+            left, L = set(s.blocks), []
+            while left:
+                new, one = [left.pop()], set()
+                while new:
+                    x, z = new.pop()
+                    one.add((x, z))
+                    for w in (0, 2, 4, 6):
+                        q = x + STEP[w][0], z + STEP[w][1]
+                        if q in left and s.open(x, z, w, -1):
+                            left.discard(q)
+                            new.append(q)
+                L.append(one)
+            return len(L)
+        parts, narrow = reached(), []
+        for x, z in s.blocks if walls else ():
+            for w, dx, dz in (2, 1, 0), (4, 0, 1):
+                edge = 2 * x + 1 + dx, 2 * z + 1 + dz
+                if edge in s.edges or not s.open(x, z, w, -1):
+                    continue
+                X, Z = 5000 * (x + dx), 5000 * (z + dz)
+                near = [b for b in walls if b[0] <= X + 5000 and b[2] >= X - 1200 and b[1] <= Z + 5000 and b[3] >= Z - 1200]
+                free = sum(not any(meets((X - 1200, Z + t) if dx else (X + t, Z - 1200), (X + 1200, Z + t) if dx else (X + t, Z + 1200), b) for b in near) for t in range(100, 5000, 200))
+                if free == 0 or free < 6 and s.at(*edge) & 3 == 1:
+                    narrow.append((free, edge))
+        for free, edge in sorted(narrow):
+            s.walled.add(edge)
+            if reached() > parts:
+                s.walled.discard(edge)
+                print('left open, or a block would be cut off:', edge)
 
     def at(s, row, column):
         return s.sb[33 * row + column]
@@ -45,6 +83,8 @@ class Ways:
         if dx and dz:       # across a corner: only where all around it is open
             a, b = 4 if dz > 0 else 0, 2 if dx > 0 else 6
             return v & 7 == 0 and s.open(x, z, a, mask) and s.open(x, z, b, mask) and s.open(x + dx, z, a, mask) and s.open(x, z + dz, b, mask)
+        if (row, column) in s.walled:
+            return False
         f = s.edges.get((row, column))
         if f is not None:
             return bool(mask >> s.flags.index(f) & 1)

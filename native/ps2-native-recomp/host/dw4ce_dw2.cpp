@@ -309,11 +309,43 @@ std::uint32_t begins(Cpu &c) {  // 0x17B7B0
     return 0;
 }
 
+// DW4_DW2_ASK=<picture>:<x>:<z>:<x>:<z>+..., for tests: at that picture all gates open; before and after it is told every 100 pictures whether something is in the way from one place to the other
+void asks_the_way(const Cpu &c) {
+    static const char *spec = std::getenv("DW4_DW2_ASK");
+    static std::uint64_t last = 0;
+    if (!spec || stage() < 0 || (last && frame_count() < last + 100)) return;
+    last = frame_count();
+    const std::uint64_t at = std::strtoull(spec, nullptr, 10);
+    if (static bool opened = false; frame_count() >= at && !opened) {
+        opened = true;
+        const std::uint32_t events = ld16(ld32((c.r[28].w[0]) - 0x7650) + 8) - 1u;
+        for (std::uint32_t e = 0; e < events; e += 3) {
+            Guest g(c);
+            g.arg(0, e);
+            g.call(0x1F7C00);
+        }
+        std::fprintf(stderr, "[ask] %u gates open\n", events / 3);
+    }
+    std::fprintf(stderr, "[ask] frame %llu:", static_cast<unsigned long long>(last));
+    for (const char *one = std::strchr(spec, ':'); one; one = std::strchr(one, '+')) {
+        float v[4];
+        if (std::sscanf(++one, "%f:%f:%f:%f", &v[0], &v[1], &v[2], &v[3]) != 4) break;
+        Guest g(c);
+        const std::uint32_t a = g.scratch;
+        for (std::uint32_t i = 0; i < 8; ++i) st32(a + 4 * i, 0);
+        for (std::uint32_t i = 0; i < 4; ++i) st32(a + 8 * i, std::bit_cast<std::uint32_t>(v[i]));
+        g.arg(0, a), g.arg(1, a + 16);
+        std::fprintf(stderr, " %.0f %.0f to %.0f %.0f %s;", static_cast<double>(v[0]), static_cast<double>(v[1]), static_cast<double>(v[2]), static_cast<double>(v[3]), g.call(0x133E00) ? "in the way" : "free");
+    }
+    std::fputc('\n', stderr);
+}
+
 // A scene is to be shown (somebody of rank falls, a commander is beaten): not in ours, their places for the camera are those of another land
 // XL 0x1D9AA8: somebody who is no player has made his step; a2 says whether the lines nobody gets over (part 9) hold him: in the game only who has been beaten, the armies of its lands never
 // come near them. In ours they stood in the moats and on the water, up to 1.25: there the lines hold everybody
 std::uint32_t lines_hold(Cpu &c) {
     static const bool off = std::getenv("DW4_DW2_NO_LINES") != nullptr;  // for tests: as it was
+    asks_the_way(c);
     if (stage() >= 0 && !off) c.r[6].sd[0] = 1;
     return 0;
 }

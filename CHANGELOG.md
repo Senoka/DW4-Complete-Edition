@@ -2,6 +2,15 @@
 
 What is new in each version, the newest first. The download is on the [releases page](../../releases/latest).
 
+## New in 1.26.2: DW2 MODE, soldiers know where the walls are
+
+- **Soldiers no longer run on the spot against a wall** to reach somebody behind it. They saw no wall at all in the eight stages of DW2 MODE: whole companies ran at the palisade with you behind it. Now they see it and go round, through a gate if there is one that stands open. Armies no longer choose enemies behind the closed walls of a fort either.
+- Rows of GRAPHICS drawn in grey say what they need: TURN SPEED needs TURN CAMERA, SHADOW DISTANCE needs SHADOWS. Before they said "Off in this test."
+
+If you play with the disc of Dynasty Warriors 2, the setup makes its stages anew with this update; the disc image has to be where it was.
+
+Tried by the numbers in all eight stages, and with the player on the city wall of the Yellow Turban Rebellion: 78 and 137 times somebody was stuck at the foot of the wall there before, none now. No whole battle was played by hand with it. A few soldiers may still press against a gate that is shut, from within, as before.
+
 ## New in 1.26.1: safer with the largest armies
 
 - The game has extra memory for large armies, and a reserve for when that runs full. The reserve was never asked: with the memory full the game could have crashed. It works now. This concerns whoever plays with many soldiers, large squads, bodyguards and unique officers together.

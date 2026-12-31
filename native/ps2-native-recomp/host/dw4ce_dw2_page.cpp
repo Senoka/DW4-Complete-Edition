@@ -25,6 +25,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <map>
 #include <vector>
 
 namespace dw4ce::dw2 {
@@ -495,9 +496,56 @@ void tell_crossings() {
     if (frame_count() % 600 == 0) std::fprintf(stderr, "[cross] frame %llu: %d steps over a line of %d steps, %zu lines\n", static_cast<unsigned long long>(frame_count()), over, steps, lines.size());
 }
 
+// For tests (DW4_DW2_PRESSED=<file of boxes "x z x z">): how many people run and stay where they are at a wall, and where, told every 300 frames (runs/dw2press.sh)
+void tell_pressed() {
+    static const char *file = std::getenv("DW4_DW2_PRESSED");
+    if (!file || !now().on) return;
+    struct Box { float ax, az, bx, bz; };
+    static std::vector<Box> boxes;
+    struct Was { float x, z; int moving; };
+    static std::vector<Was> was(1024);
+    static int pressed = 0, asked = 0;
+    static std::map<std::uint32_t, int> moves;
+    static std::map<std::pair<int, int>, int> places;
+    if (boxes.empty())
+        if (std::FILE *f = std::fopen(file, "rb")) {
+            Box b;
+            while (std::fscanf(f, "%f %f %f %f", &b.ax, &b.az, &b.bx, &b.bz) == 4) boxes.push_back(b);
+            std::fclose(f);
+        }
+    if (frame_count() % 60) return;
+    double sx = 0, sz = 0;
+    int here = 0;
+    for (std::uint32_t i = 1; i < people() && i < was.size(); ++i) {
+        const std::uint32_t man = character(i);
+        const float x = std::bit_cast<float>(ld32(man)), z = std::bit_cast<float>(ld32(man + 8)), px = was[i].x, pz = was[i].z;
+        const std::uint32_t move = ld16(man + 0x40);
+        was[i] = {x, z, static_cast<int>(move)};
+        if (ld8(man + 0x1AE) == 0xFF || (x == 0 && z == 0)) continue;
+        ++asked;
+        if (std::hypot(x - px, z - pz) > 60) continue;
+        for (const Box &b : boxes)
+            if (x > b.ax - 110 && x < b.bx + 110 && z > b.az - 110 && z < b.bz + 110) {
+                ++moves[move];
+                if (move != 5) break;  // only who runs
+                ++places[{static_cast<int>(x / 500) * 500, static_cast<int>(z / 1000) * 1000}];
+                ++pressed, ++here, sx += x, sz += z;
+                break;
+            }
+    }
+    if (here >= 8) std::fprintf(stderr, "[pressed] frame %llu: %d at once, middle %.0f %.0f\n", static_cast<unsigned long long>(frame_count()), here, sx / here, sz / here);
+    if (frame_count() % 300 == 0) {
+        std::fprintf(stderr, "[pressed] frame %llu: %d of %d so far, %zu boxes; moves", static_cast<unsigned long long>(frame_count()), pressed, asked, boxes.size());
+        for (const auto &[m, n] : moves) if (n > 5) std::fprintf(stderr, " %u:%d", m, n);
+        for (const auto &[at, n] : places) if (n > 3) std::fprintf(stderr, ", %d at %d %d", n, at.first, at.second);
+        std::fputc('\n', stderr);
+    }
+}
+
 void every_frame() {
     tell_armies();
     tell_crossings();
+    tell_pressed();
     if (g_again && ld32(kReset)) g_again = false;
 }
 

@@ -744,6 +744,48 @@ def cloths(b):
 
 
 SOLID, THING, NOBODY = 0x800000, 0x01000400, 0xFFFFFFFF
+IN_THE_WAY = 0x6000000      # whoever walks asks for these two whether something stands between him and where he wants to go (0x133E00), and goes round it then
+
+
+def standing(q, pos, rot):
+    """The steep faces of a solid from above, as lines: what stops who walks. Not what is lower than a step or small enough to slip past (trees, posts), nor what begins above his head
+    (the beam over a gateway)"""
+    R, L = turn(rot), []
+    F = [[moved(v, R, pos) for v in f] for f in q['polys']]
+    all_ = [v for P in F for v in P]
+    foot = max((v[1] for v in all_), default=0)
+    for P in F:
+        n = normal(P[:3]) if len(P) > 2 else None
+        if n and abs(n[1]) < .5 and max(v[1] for v in P) - min(v[1] for v in P) >= 200 and max(v[1] for v in P) > foot - 250:
+            a, b = min(P, key=lambda v: (v[0], v[2])), max(P, key=lambda v: (v[0], v[2]))
+            if math.dist((a[0], a[2]), (b[0], b[2])) >= 100:
+                L.append((a[0], a[2], b[0], b[2]))
+    small = not all_ or max(max(v[k] for v in all_) - min(v[k] for v in all_) for k in (0, 2)) < 400
+    return [] if small else L
+
+
+def joined(L):
+    """Lines along x or z that lie on one another or follow one another become one; those aslant fall into pieces of 400 (the game asks for the box around a piece, not for the line)"""
+    rows, out = {}, []
+    for x0, z0, x1, z1 in L:
+        if abs(x1 - x0) < 30 or abs(z1 - z0) < 30:
+            up = abs(x1 - x0) < 30
+            rows.setdefault((up, round((x0 + x1 if up else z0 + z1) / 40)), []).append(tuple(sorted((z0, z1) if up else (x0, x1))))
+        else:
+            n = max(1, math.ceil(math.dist((x0, z0), (x1, z1)) / 400))
+            for i in range(n):
+                a, b = [(x0 + (x1 - x0) * k / n, z0 + (z1 - z0) * k / n) for k in (i, i + 1)]
+                out.append((min(a[0], b[0]), min(a[1], b[1]), max(a[0], b[0]), max(a[1], b[1])))
+    for (up, at), spans in rows.items():
+        spans.sort()
+        run = list(spans[0])
+        for a, b in spans[1:] + [(1e9, 1e9)]:
+            if a <= run[1] + 30:
+                run[1] = max(run[1], b)
+                continue
+            out.append((20 * at - 5, run[0], 20 * at + 5, run[1]) if up else (run[0], 20 * at - 5, run[1], 20 * at + 5))
+            run = [a, b]
+    return sorted(set(out))
 
 
 class Things:
@@ -778,10 +820,26 @@ class Things:
             if box:
                 P += [moved([box[3 * (i >> k & 1) + k] for k in range(3)], R, pos) for i in range(8)]
         if at != NOBODY:    # the camera: 4 = it always stops there, 0x20 = never; everything else is looked through when it is in the way
-            flags |= SOLID | (0x200000 if q['flags'] & 4 else 0x400000 if q['flags'] & 0x20 else 0)
+            flags |= SOLID | (0x200000 if q['flags'] & 4 else 0x400000 if q['flags'] & 0x20 else 0) | (IN_THE_WAY if ident in (2, 3, 4) else 0)
         lo, hi = [min(p[k] for p in P) for k in range(3)], [max(p[k] for p in P) for k in range(3)]
         m = [x for r in R for x in (*r, 0.)]
         return lo, hi, struct.pack('<8f12f4f8f3I2BH', *lo, 1., *hi, 1., *m, *pos, 1., *pos, 1., *rot, 0., at, model, flags, 128, 128, ident << 10 | state)
+
+    def barriers(s, L, empty):
+        """Boxes nobody sees and nobody runs against (their solid is a splinter deep below), only for the question whether a wall is in the way; those of a square of 3,200 are one thing"""
+        near, deep = {}, s.solid(dict(flags=1, polys=[((0., 0., 0.), (0., 10., 0.), (10., 10., 0.))]))
+        for b in L:
+            near.setdefault((int((b[0] + b[2]) // 6400), int((b[1] + b[3]) // 6400)), []).append(b)
+        for _, Q in sorted(near.items()):
+            for i in range(0, len(Q), 60):
+                P = []
+                for x0, z0, x1, z1 in Q[i:i + 60]:
+                    lo, hi, at = (x0, -100., z0), (x1, 100., z1), ((x0 + x1) / 2, 30000., (z0 + z1) / 2)
+                    P.append((lo, hi, struct.pack('<8f12f4f8f3I2BH', *lo, 1., *hi, 1., 1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1., 0., *at, 1., *at, 1., 0., 0., 0., 0.,
+                                                  deep, empty, THING | SOLID | 0x400000 | IN_THE_WAY, 128, 128, 0)))
+                there = len(s.places)
+                s.thing(0, P)
+                del s.places[there:]        # (nothing to draw)
 
     def thing(s, kind, L, marks=0):
         lo, hi = [min(p[0][k] for p in L) for k in range(3)], [max(p[1][k] for p in L) for k in range(3)]
@@ -826,6 +884,7 @@ def build(game, xl, stage, donor):
         by_ident.setdefault(q['ident'], q)
     empty = T.model(chain([], mat, False), None)
     flags, bridges, blockers = iter(cloths(game.read(stage, 'van'))), {}, {}
+    way = []        # what stands in the way of who walks
 
     def shape_of(key, L):
         if key not in look:
@@ -850,6 +909,8 @@ def build(game, xl, stage, donor):
         elif g['type'] == 2:        # a box (42 here) or a pot (1) that breaks, and what is in it: the same numbers up to 14; 24 is DW2's way of saving
             T.thing(1 if g['sub'] else 42, [p], (g['b16'] if g['b16'] < 15 else 1 if g['b16'] == 24 else 55) << 2)
         else:
+            if g['cob'] in by_ident and T.solid(by_ident[g['cob']]) != NOBODY:
+                way += standing(by_ident[g['cob']], g['pos'], g['rot'])
             T.thing(0, [p] + ([T.piece(shape_of((('cloth', id(cloth)), lamp.key(g)), cloth[0]), moved(cloth[1], turn(g['rot']), g['pos']), g['rot'], None)] if cloth and cloth[0] else []))
     for q in S:         # solids without a picture: walls nobody sees, and what blocks a gate
         if q['ident'] in used or T.solid(q) == NOBODY or q['moving'] in (3, 5, 6):
@@ -861,8 +922,11 @@ def build(game, xl, stage, donor):
         elif blocks and q['u10'] - 10 in bridges:
             blockers.setdefault(q['u10'] - 10, []).append(p)
         elif not blocks:
+            way += standing(q, q['pos'], q['rot'])
             T.thing(0, [p])
     blocked = {f: T.thing(2, L) for f, L in blockers.items()}
+    way = joined(way)
+    T.barriers(way, empty)
     # what can happen to the map: for each gate it opens, it closes, it stands open. (A leaf: 4, 5, 6. A bridge is raised, that is 'open' to the game, 0xB, and 0xC lets it down.)
     named = {f: [(T.thing(2, L), (4, 5, 6))] for f, L in gates.items()}
     named.update((f, [(t, (12, 11, 12)), (blocked[f], (4, 5, 6))] if f in blocked else [(t, (12, 11, 12))]) for f, t in bridges.items())
@@ -889,7 +953,7 @@ def build(game, xl, stage, donor):
         head.append(0x40 + len(body) if q else 0)
         body += q + bytes(-len(q) % 16)
     info = dict(pictures=room, materials=len(mat.list), shapes=len(T.rows), things=len(T.things), scenery=len(scenery), solids=len(T.solids), hills=hills,
-                gates=named, flags=next(flags, 'all hung'), sizes=[len(q) for q in parts], total=len(body) + 0x40)
+                in_the_way=len(way), way=way, gates=named, flags=next(flags, 'all hung'), sizes=[len(q) for q in parts], total=len(body) + 0x40)
     return pics, struct.pack('<16I', *head) + body, info
 
 
@@ -934,8 +998,9 @@ KINDS = 'pics', 'map', 'ways', 'roads', 'corner', 'battle', 'sky', 'ways2', 'cor
 
 def files(game, xl, s):
     pics, archive, info = build(game, xl, s, 1055)
-    print(s, info, flush=True)
-    ways = Ways(game, s)
+    print(s, {k: v for k, v in info.items() if k != 'way'}, flush=True)
+    ways = Ways(game, s, info['way'])
+    print(s, 'walled edges', len(ways.walled), sorted(ways.walled), flush=True)
     return dict(pics=pics, map=archive, sky=sky(game, xl, s), ways=ways.heads(0), ways2=ways.heads(1), roads=ways.roads(), corner=corner(game, s, 0), corner2=corner(game, s, 1),
                 battle=battle(game, xl, s, 0, 342), battle2=battle(game, xl, s, 1, 342), page=page(game, xl, s), brief=small_map(game, xl, s))
 

@@ -195,6 +195,7 @@ static std::string times(int n) { return n <= 1 ? std::string("As far as in the 
 static std::string about(int row);
 std::string description(int row) {
     if (!off(row)) return about(row);
+    if (!settings_held()) return about(row).substr(0, about(row).find('\n')) + (row == turn_speed ? "\nNeeds TURN CAMERA." : "\nNeeds SHADOWS.");  // grey because of another row, not because of a test
     return resets(row) ? std::string("A test: the original game.") : about(row).substr(0, about(row).find('\n')) + "\nOff in this test.";
 }
 static std::string about(int row) {
