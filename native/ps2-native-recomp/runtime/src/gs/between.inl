@@ -544,8 +544,14 @@ Found compare(Take &now, Take *before) {
         };
         const auto stands = [&] {
             if (!cam) return end(s, kLost, false);
-            bool sound = true;
-            for (std::uint32_t i = 0; i < s.corners; ++i) sound &= c[i].w > 0, from[i] = go_back(cam->back, c[i]);
+            // A piece of land that goes on under the camera has corners behind it (the game leaves out the triangles with them). They stay, all others move. Up to 1.26.2 the
+            // whole piece stayed then, and a hair of sky shone through between it and the one beside it (a player's clip, 2026-12-31)
+            bool sound = false;
+            for (std::uint32_t i = 0; i < s.corners; ++i) {
+                from[i] = c[i].w > 0 ? go_back(cam->back, c[i]) : Four{0, 0, 0, 0};
+                if (from[i][3] > 1e-6f) sound = true;
+                else from[i] = Four{0, 0, 0, 0};
+            }
             end(s, sound ? kStand : kGone, sound);
         };
         if (s.who) {
@@ -660,8 +666,17 @@ void place(Take &k, const Strip &s, float t) {
     const bool st = s.depth;  // (else the places on the texture are not divided by anything)
     for (std::uint32_t i = 0; i < s.corners; i += static_cast<std::uint32_t>(l.corners), p += l.bytes)
         for (int j = 0; j < l.corners; ++j, ++c, ++from) {
+            if (s.how == kStand && !((*from)[3] > 0)) {  // behind the camera
+                put_corner(p, l, l.at[j], c->x, c->y, c->z);
+                if (st) store(p + l.at[j].st, c->s), store(p + l.at[j].st + 4, c->t), store(p + l.at[j].st + 8, c->q);
+                continue;
+            }
             const Four to = full(*c), way = *from + (to - *from) * t;
-            const float q = 1.0f / way[3], x = way[0] * q * 16.0f + 0.5f, y = way[1] * q * 16.0f + 0.5f, z = way[2] * q + 0.5f;
+            const float q = 1.0f / way[3];
+            float x = way[0] * q * 16.0f + 0.5f, y = way[1] * q * 16.0f + 0.5f;
+            const float z = way[2] * q + 0.5f;
+            // (beyond what the number can hold, far outside the picture: at its end then. The piece beside it has the same corner and does the same)
+            if (s.how == kStand && way[3] > 1e-6f) x = std::clamp(x, 0.0f, 65535.0f), y = std::clamp(y, 0.0f, 65535.0f);
             if (!(way[3] > 1e-6f) || !(x >= 0.0f && x < 65536.0f && y >= 0.0f && y < 65536.0f && z >= 0.0f && z < 4294967040.0f)) return own_place(k, s);  // part of it is behind the camera by then
             put_corner(p, l, l.at[j], static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y), static_cast<std::uint32_t>(z));
             if (st) {
@@ -810,10 +825,14 @@ struct Tween {
     double needs[120] = {};
     unsigned need_at = 0, frames = 0;
     std::uint64_t spent = 0, spent_playing = 0, next_refresh = 0;
-    // the pace: 0 is as fast as asked for, each step up is slower
-    int pace = 0, used_pace = 0;
-    unsigned seen = 0, behind = 0, calm = 0;  // pictures, and those that came late, lately
-    std::uint64_t pace_until = 0, pace_hold = 5000000000ull;
+    // How many pictures a frame get: as many as fit into its time, in steps of a quarter (75, 90, 105 ... a second), decided anew in every frame
+    double fits = 0;          // what is given now; 0: not known yet
+    double limit = 8;         // no more than this: less each time it fell behind all the same (the game must never wait for these pictures), then more again within a second or two
+    double turn = 0;          // which of the possible moments get one: this much is saved up
+    double early = 0;         // ns, see plan()
+    unsigned calm = 0;        // frames in a row in which more would have fitted
+    unsigned fell_behind = 0; // for the log
+    double shows = 0, apart[2] = {1e18, -1e18};  // which moment of the game the picture shows that goes out next; and how far that is from when it goes out, the least and the most
     // for the log
     Found sums;
     unsigned takes = 0, shown = 0, late = 0;
@@ -943,30 +962,35 @@ template <class Show> void settle(const Show &on_present) {
 }
 
 // ---- how many pictures, and when
-struct Beat {
-    double between = 0;       // two pictures, ns; 0: at this pace there is nothing to gain
-    int n = 0;                // so many a frame, all alike; 0: as the refreshes fall
-};
 struct Clock {
     bool waits = false, known = false, follows = false;
     std::uint64_t vblank = 0, refresh = 0;
     double step = 0, hz = 0;
 };
-Beat beat(const Clock &c, int pace) {
-    const int most = ps2::between::g_most.load(std::memory_order_relaxed);
-    if (c.known && !c.follows) {  // the screen's own beat, 144 or 75 a second: every refresh, every second one, ...
-        int each = 1;
-        while (c.step / (static_cast<double>(c.refresh) * each) > most + 0.05) ++each;
-        const double r = static_cast<double>(c.refresh) * (each + pace);
-        return c.step / r > 1.15 ? Beat{r, 0} : Beat{};
-    }
-    const int screen = c.waits ? (c.hz > 0 ? std::clamp(static_cast<int>(std::lround(c.hz * c.step / 1e9)), 1, ps2::between::kMostPictures) : 1) : most;
-    int n = std::min(most, screen);
-    while (n > 1 && c.waits && screen % n) --n;  // (on a screen that is waited for, a picture stands for whole refreshes)
-    for (int left = pace; left > 0 && n > 1; --left)
-        do --n;
-        while (n > 1 && c.waits && screen % n);
-    return n > 1 ? Beat{c.step / n, n} : Beat{};
+// A new cost against the ones before: one long picture (something loads, a new program) is no reason to show fewer, a crowd counts within a few pictures
+void measured(double &cost, double ns) { cost += (std::min(ns, cost * 3 + 1e6) - cost) * 0.12; }
+
+// Which refreshes get a picture: `each` is saved up for every one, a whole one is spent. How many go by after this one until the next
+int until_next(double turn, double each) {
+    int n = 0;
+    do turn += each, ++n;
+    while (turn < 1.0 - 1e-6 && n < 64);
+    return n;
+}
+
+// Up to 1.26.2 one picture in five that came late took a whole step away (240, 120, 80, 60) for 5 to 40 seconds, whatever it had been late for, and the
+// number jumped (a player's clip, 2026-12-31; the owner: it should stay as high as possible and not force itself down). Now only this thread's own work
+// counts, and what fits is shown.
+double how_many(double most, double step) {
+    Tween &g = g_tween;
+    const double room = std::clamp(std::min((0.98 * step - g.frame) / std::max(g.each, 1e4), g.limit), 1.0, most);
+    const auto steps = [most](double v) { return v >= most - 1e-6 ? most : std::floor(v * 4 + 1e-6) / 4; };
+    if (!(g.fits > 0) || g.fits > most) g.fits = steps(room), g.calm = 0;
+    if (room < g.fits - 0.05) g.fits = steps(room), g.calm = 0;  // fewer at once
+    else if (steps(room) > g.fits && (room >= most || room > g.fits + 0.33)) {
+        if (++g.calm > 15) g.fits = steps(room), g.calm = 0;  // more after a quarter of a second
+    } else g.calm = 0;
+    return g.fits;
 }
 
 // How many pictures this one gets, where each stands and when it is shown.
@@ -975,14 +999,14 @@ void plan(Take &k) {
     const std::uint64_t now = now_ns();
     g.at = 0, g.count = 1, g.drawn = false, g.part[0] = 1.0f, g.moment[0] = 0;
     if (ps2::between::g_anew.exchange(false, std::memory_order_relaxed)) g.frames = 0;
-    if (!g.frames++) {  // it begins (again)
-        g.lag = 0, g.pace = g.used_pace = 0, g.seen = g.behind = g.calm = 0, g.need_at = 0, g.next_refresh = 0, g.pace_until = 0, g.pace_hold = 5000000000ull, g.frame = 0;
+    if (!g.frames++) {  // it begins (again): after a pause with what was right before it
+        g.lag = 0, g.calm = 0, g.need_at = 0, g.next_refresh = 0;
         std::fill(std::begin(g.needs), std::end(g.needs), 0.0);
     } else {
-        g.frame += (static_cast<double>(std::min<std::uint64_t>(g.spent, 50000000)) - g.frame) * 0.05;
+        measured(g.frame, static_cast<double>(g.spent));
+        g.limit = std::min<double>(ps2::between::kMostPictures, g.limit * 1.008);
     }
     g.spent = 0;
-    const bool settled = g.frames > 60;
     if (const int n = ps2::between::forced()) {
         g.count = k.once || !k.moving ? 1 : n;
         if (same_place() && !k.once) g.count = n;
@@ -990,7 +1014,8 @@ void plan(Take &k) {
         return;
     }
     if (!g.ready.empty() && (!k.started || static_cast<double>(now) - static_cast<double>(k.started) > g.lag + ps2::between::kStep)) {  // only catch up
-        if (settled) g.seen += 2, g.behind += 2;
+        if (g.frames > 60) g.limit = std::max(1.0, std::min(g.limit, g.fits > 0 ? g.fits : g.limit) * 0.8);
+        ++g.fell_behind;
         return;
     }
     if (k.once || !k.moving) return;  // a menu at rest, a film, a loading page
@@ -1003,6 +1028,8 @@ void plan(Take &k) {
     c.waits = ps2::vsync() && !ps2::between::past_screen(), c.hz = screen.hz;
     c.known = c.waits && screen.timing && screen.timing(c.vblank, c.refresh) && c.refresh > 1000000;
     c.follows = c.known && screen.follows;
+    static const double pretended = std::atof(os::env("PS2_BETWEEN_SCREEN").c_str());  // for tests: a screen of so many pictures a second that is waited for, whatever stands here
+    if (pretended > 1.0) c.waits = c.known = true, c.follows = false, c.hz = pretended, c.refresh = static_cast<std::uint64_t>(1e9 / pretended), c.vblank = 0;
     const double step = c.step = screen.follows ? static_cast<double>(screen.follows) : ps2::between::kStep;
     const double need = static_cast<double>(now) - static_cast<double>(k.started) + g.each + 3e5;
     if (!k.started || need < 0 || need > 4 * step) return;  // nobody keeps time (no speed limit), or a long stop
@@ -1016,45 +1043,43 @@ void plan(Take &k) {
     if (aim > g.lag) g.lag = aim;
     else g.lag = std::max(aim, g.lag - 20e3);
 
-    // The pace: late pictures slow it down for a while; what cannot be done at all is not tried.
-    if (g.seen >= 60) {
-        if (g.behind * 5 > g.seen && settled) {
-            if (beat(c, g.pace).between > 0) ++g.pace;  // (slower than 60 a second there is nothing)
-            g.pace_until = now + g.pace_hold, g.pace_hold = std::min<std::uint64_t>(g.pace_hold * 2, 40000000000ull);
-        }
-        else if (g.pace && now > g.pace_until) --g.pace;
-        else if (!g.pace && now > g.pace_until + 60000000000ull) g.pace_hold = 5000000000ull;
-        g.seen = g.behind = 0;
-    }
-    int pace = g.pace;
-    Beat b = beat(c, pace);
-    while (b.between > 0 && g.frame + step / b.between * g.each > 0.92 * step) b = beat(c, ++pace);
-    if (pace > g.used_pace) g.used_pace = pace, g.calm = 0;  // slower at once, faster only after a calm second
-    else if (pace < g.used_pace && (++g.calm > 60 || !settled)) g.used_pace = pace, g.calm = 0;
-    else if (pace == g.used_pace) g.calm = 0;
-    b = beat(c, g.used_pace);
-    if (!(b.between > 0)) {  // at 60 a second. These count too: up to 1.25 they did not, and whoever had once come down to 60 stayed there for the rest of the battle
-        static const bool as_before = os::env("PS2_BETWEEN_STUCK") == "1";  // for tests
-        if (!as_before) ++g.seen;
-        return;
-    }
+    // The moments there are in a frame: the refreshes of a screen that is waited for, else as fine as one likes. Each of them gets a picture or not, as evenly as it goes.
+    const int cap = ps2::between::g_most.load(std::memory_order_relaxed);
     const double from = static_cast<double>(k.started) + g.lag, to = from + step;
-    if (!b.n) {
+    if (c.known && !c.follows) {  // the screen's own beat, 144 or 75 a second
+        const double refresh = static_cast<double>(c.refresh), slots = step / refresh;
+        if (slots <= 1.15) return;
+        const double most = std::min(slots, static_cast<double>(cap)), many = how_many(most, step);
+        if (many <= 1.0) return;
+        // The game shows a picture when it has drawn the next one: what is drawn at one moment is seen from the next one on. So it stands for that one, less the longest there is between two;
+        // and it belongs to the frame in which the moment it stands for lies
+        const double each = many / slots, longest = k.copies_first ? std::ceil(1.0 / each - 1e-6) * refresh : 0.0;
         double next = static_cast<double>(g.next_refresh);
-        const double base = static_cast<double>(c.vblank) + static_cast<double>(c.refresh) * 0.5;
-        if (next <= from || next > from + b.between * 1.5) {  // begins, or lost its place: the first refresh after, half of one early
-            next = base + std::ceil((from - base) / static_cast<double>(c.refresh) + 1e-6) * static_cast<double>(c.refresh);
+        const double base = static_cast<double>(c.vblank) + refresh * 0.5;
+        if (next <= from || next > from + longest + refresh * 1.5) {  // begins, or lost its place: the first refresh after, half of one early
+            next = base + std::ceil((from - base) / refresh + 1e-6) * refresh;
         } else {  // drift between the two clocks
-            const double off = (next - base) / static_cast<double>(c.refresh);
-            next -= (off - std::round(off)) * static_cast<double>(c.refresh) * 0.1;
+            const double off = (next - base) / refresh;
+            next -= (off - std::round(off)) * refresh * 0.1;
         }
         int n = 0;
-        for (; next <= to && n < ps2::between::kMostPictures; next += b.between, ++n) g.part[n] = static_cast<float>((next - from) / step), g.moment[n] = static_cast<std::uint64_t>(next);
+        while (n < ps2::between::kMostPictures) {
+            const int gap = until_next(g.turn, each);
+            const double after = next + gap * refresh, stands_for = k.copies_first ? after - longest : next;
+            if (stands_for > to) break;
+            g.part[n] = static_cast<float>(std::clamp((stands_for - from) / step, 0.01, 1.0)), g.moment[n++] = static_cast<std::uint64_t>(next);
+            g.turn = std::clamp(g.turn + gap * each - 1.0, 0.0, 1.0), next = after;
+        }
         g.next_refresh = static_cast<std::uint64_t>(next);
         if (n) g.count = n;
         else g.moment[0] = static_cast<std::uint64_t>(to);
         return;
     }
+    const int refreshes = c.waits ? (c.hz > 0 ? std::clamp(static_cast<int>(std::lround(c.hz * step / 1e9)), 1, ps2::between::kMostPictures) : 1) : 0;
+    const double most = refreshes ? std::min(refreshes, cap) : cap;
+    if (most < 2) return;
+    const double many = how_many(most, step);
+    if (many <= 1.0) return;
     double lag = g.lag;
     if (c.follows) {  // the frames begin a sixteenth of a refresh after one: pictures go out in the middle
         static int steps = 0;  // whole refreshes in `lag`
@@ -1063,8 +1088,23 @@ void plan(Take &k) {
         if (least > steps || g.lag < first + (steps - 1) * r - 3e5) steps = least;
         lag = first + steps * r;
     }
-    g.count = b.n;
-    for (int i = 0; i < b.n; ++i) g.part[i] = static_cast<float>(i + 1) / static_cast<float>(b.n), g.moment[i] = k.started + static_cast<std::uint64_t>(lag + step * i / b.n);
+    const int slots = refreshes ? refreshes : 48;  // (2, 3, 4, 6 and 8 go into 48)
+    const bool all = many >= most;
+    // The picture that stands `part` of the way is shown part * step later than the frame begins, less what can be spared: one slot, and with all that were asked
+    // for the time of one picture. It moves from one to the other slowly, else the change itself would be seen
+    const double spare = step / (!refreshes && all ? most : slots);
+    if (refreshes || !(g.early > 0)) g.early = spare;
+    else g.early += std::clamp(spare - g.early, -2e5, 2e5);
+    if (all && slots % static_cast<int>(most) == 0) g.turn = 0.0;  // (all alike, the last one the game's own)
+    int n = 0;
+    for (int i = 0; i < slots && n < ps2::between::kMostPictures; ++i) {
+        g.turn += many / slots;
+        if (g.turn < 1.0 - 1e-6) continue;
+        g.turn = std::clamp(g.turn - 1.0, 0.0, 1.0);
+        const double part = (i + 1.0) / slots, less = refreshes && k.copies_first ? (until_next(g.turn, many / slots) - std::ceil(slots / many - 1e-6)) / slots : 0.0;  // (as above)
+        g.part[n] = static_cast<float>(std::clamp(part + less, 0.01, 1.0)), g.moment[n++] = k.started + static_cast<std::uint64_t>(std::max(lag, lag + step * part - g.early));
+    }
+    if (n) g.count = n;
 }
 
 void report() {
@@ -1078,10 +1118,10 @@ void report() {
         std::fprintf(stderr, "[between] %.0f pictures a second of %.0f; a frame:", g.shown / seconds, g.takes / seconds);
         for (int i = 1; i < 10; ++i)
             if (g.sums.how[i]) std::fprintf(stderr, " %s %.1f", kHows[i], static_cast<double>(g.sums.how[i]) / g.takes);
-        std::fprintf(stderr, "; to find them %.2f ms, a frame %.2f ms, a picture %.2f ms, lag %.1f ms, late %u, worst %.2f ms, pace %d, pictures over the one before %u\n", g.sums.ms / g.takes, g.frame / 1e6, g.each / 1e6, g.lag / 1e6, g.late, g.worst / 1e6, g.used_pace, g_looked_back);
+        std::fprintf(stderr, "; to find them %.2f ms, a frame %.2f ms, a picture %.2f ms, lag %.1f ms, late %u, worst %.2f ms, fits %.2f, at most %.2f, fell behind %u, uneven by %.2f ms, pictures over the one before %u\n", g.sums.ms / g.takes, g.frame / 1e6, g.each / 1e6, g.lag / 1e6, g.late, g.worst / 1e6, g.fits, g.limit, g.fell_behind, std::max(0.0, g.apart[1] - g.apart[0]) / 1e6, g_looked_back);
         g_looked_back = 0;
     }
-    g.sums = {}, g.takes = g.shown = g.late = 0, g.worst = 0, g.logged = now;
+    g.sums = {}, g.takes = g.shown = g.late = g.fell_behind = 0, g.apart[0] = 1e18, g.apart[1] = -1e18, g.worst = 0, g.logged = now;
 }
 
 void list(const Take &k) {
@@ -1185,13 +1225,15 @@ template <class Show> Rendered step(const Show &on_present, double budget_ms, bo
         }
         if (due) {
             const double off = static_cast<double>(now - std::min(now, due));
-            ++g.seen, g.behind += off > 2e6;
             g.worst = std::max(g.worst, off), g.late += off > 1e6;
+            const double drawn = static_cast<double>(k.started) + g.part[g.at] * ps2::between::kStep, seen = k.copies_first ? g.shows : drawn;
+            if (seen > 0) g.apart[0] = std::min(g.apart[0], static_cast<double>(due) - seen), g.apart[1] = std::max(g.apart[1], static_cast<double>(due) - seen);
+            g.shows = drawn;
         }
         const bool last = g.at + 1 == g.count;
         show(k, last, on_present);
         g.spent_playing += now_ns() - now;
-        g.each += (static_cast<double>(std::min<std::uint64_t>(g.spent_playing, 30000000)) - g.each) * 0.05;
+        measured(g.each, static_cast<double>(g.spent_playing));
         g.spent_playing = 0, ++g.shown;
         g.drawn = false;
         if (last) {

@@ -890,11 +890,12 @@ std::uint32_t archers_walk(Cpu &c) {
 std::uint32_t bar_asked(Cpu &c) {
     const std::uint32_t who = ld16(c.r[17].w[0] + 0x398);
     const bool asked = ld32(c.r[21].w[0] + 0x6B40) != 0;
-    const bool named = c.r[22].w[0] != 0;  // the game would write his name
+    bool named = c.r[22].w[0] != 0;  // the game would write his name
     if (is_mine(who)) set(c.r[22], 0), set(c.r[23], asked);
     bool bar = c.r[23].w[0] != 0;
     bars::decide(who, asked, named, c.r[21].w[0] != 0x4F0640, bar);
     set(c.r[23], bar);
+    if (!named) set(c.r[22], 0);
     return 0;
 }
 bool is_mine(std::uint32_t who) { return !g_mine.empty() && who < people() && mine_of(ld32(member_record(who))) >= 0; }

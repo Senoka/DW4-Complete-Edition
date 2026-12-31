@@ -2,6 +2,14 @@
 
 What is new in each version, the newest first. The download is on the [releases page](../../releases/latest).
 
+## New in 1.26.3: FPS UNLOCK stays up, no more lines on the ground, one name for a squad
+
+- **FPS UNLOCK no longer forces itself down to 60.** A few late pictures used to take a whole step away (240, 120, 80, 60) and hold it there for up to 40 seconds. Now the game shows as many pictures as your PC can make at every moment, in small steps, and goes up again within a second or two. The speed of the game itself comes first, as before.
+- **Bright lines along the ground beside you** with FPS UNLOCK on are gone. They showed on any stage, for a moment at a time, when you ran over certain places.
+- **HEALTH BARS on SQUAD with the original bodyguards:** a squad has one name now as it has one bar. Before, every guard beyond the first kept his own name over his head.
+
+In the largest battle we have, everything at its largest and 4x resolution, on a fast PC (GeForce RTX 5080): 60 pictures a second before, about 90 now. In the very largest crowds the number can still go down, as far as the PC cannot do more. Screens of 75, 144 and 240 pictures a second were only simulated, so reports from such screens are welcome.
+
 ## New in 1.26.2: DW2 MODE, soldiers know where the walls are
 
 - **Soldiers no longer run on the spot against a wall** to reach somebody behind it. They saw no wall at all in the eight stages of DW2 MODE: whole companies ran at the palisade with you behind it. Now they see it and go round, through a gate if there is one that stands open. Armies no longer choose enemies behind the closed walls of a fort either.

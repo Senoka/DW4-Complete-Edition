@@ -177,19 +177,23 @@ int height(int most) { return most < 2 ? kHigh : kHigh + kStrip; }
 }  // namespace
 
 // Does the person `who` get a bar? `asked`: the player has bars switched on (SELECT)
-void decide(std::uint32_t who, bool asked, bool named, std::uint32_t player, bool &bar) {
+void decide(std::uint32_t who, bool asked, bool &named, std::uint32_t player, bool &bar) {
     if (who >= people()) return;
     if (settings().ally_bars && asked) bar = true;
     // NAMED: the game itself never writes a name over privates, archers and the like (names 0x126 to 0x15F); they get their bar only when the player has switched bars on with L2
     if (settings().names == 2 && !named && !fixes::bars_chosen(player)) bar = false;
-    if (settings().bars == 1 && bar && !squad_shown_by(who)) bar = false;
+    if (settings().bars != 1 || squad_shown_by(who)) return;
+    bar = false;
+    // One name for a squad as well. Soldiers have none, but each of the original's bodyguards has his own, and they stood over all of them (up to 1.26.2; the owner, 2026-12-31)
+    if (is_squad(ld32(member_record(who)))) named = false;
 }
 
 // Empires 0x195AF8: s4 the person who is drawn, s1 the player's part of the bars (the word with the answer is behind them, 16 before the next part), fp the bar
 std::uint32_t asked_empires(Cpu &c) {
-    bool bar = c.r[30].w[0] != 0;
-    decide(ld16(c.r[20].w[0] + 0x398), ld32(c.r[17].w[0] + empires::bars_shown(1) - empires::bars_shown(0) - 16) != 0, c.r[23].w[0] != 0, c.r[17].w[0] + 0x7380 == empires::bars_shown(1), bar);
+    bool bar = c.r[30].w[0] != 0, named = c.r[23].w[0] != 0;
+    decide(ld16(c.r[20].w[0] + 0x398), ld32(c.r[17].w[0] + empires::bars_shown(1) - empires::bars_shown(0) - 16) != 0, named, c.r[17].w[0] + 0x7380 == empires::bars_shown(1), bar);
     c.r[30].sd[0] = bar;
+    if (!named) c.r[23].sd[0] = 0;
     return 0;
 }
 
