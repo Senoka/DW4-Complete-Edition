@@ -29,6 +29,7 @@
 // he is brought back to that place, and it is he whom SELECT FILE keeps from being changed, on every page. (Until 1.8.1 the pages showed whoever stood in the
 // places, and CONTINUE went on with somebody else.)
 
+#include "dw4ce_dw5.hpp"
 #include "dw4ce.hpp"
 #include "dw4ce_empires.hpp"
 #include "dw4ce_guest.hpp"
@@ -637,7 +638,7 @@ void middle_goes_on(Cpu &c, std::uint32_t player, std::uint32_t number) { bring_
 std::uint32_t officer_in_story(std::uint32_t story, std::uint32_t player) {
     const std::uint32_t at = kStories + (story & 7) * kStorySize + player * 8, note = ld8(at + kFileOf), record = (note & 0x3F) << 8 | ld8(at + kFileOf - 1);
     if (!complete_edition() || !officers::officer(ld8(at))) return kNobody;
-    return note >> 6 == 1 && record < ld32(kRecordCount) ? record : 0;
+    return note >> 6 == 1 && (record < ld32(kRecordCount) || dw5::is(record)) ? record : 0;
 }
 std::uint32_t story_goes_on(Cpu &c) {  // 0x149DE0: the settings of story a0 are taken
     const std::uint32_t story = c.r[4].w[0] & 7, at = kStories + story * kStorySize;

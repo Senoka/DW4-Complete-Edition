@@ -8,6 +8,7 @@ your PC and compiled there, from your own discs.
 **No part of the games is in here.** You need your own copy of Dynasty Warriors 4: Xtreme Legends (USA) as an `.iso` or `.chd` file. All of Dynasty
 Warriors 4 is on that disc too, so its own disc is not needed. Dynasty Warriors 4: Empires (USA) is optional: it adds Empire Mode, its
 officer editor, and the moves and voices of the officers. Dynasty Warriors 2 (USA, a `.cue` with its `.bin`, or an `.iso`) is optional too: it adds DW2 Mode.
+So is Samurai Warriors: Xtreme Legends (USA, `.iso` or `.chd`): it adds its 19 characters.
 
 ## Thank you
 
@@ -51,6 +52,8 @@ takes 4 GB more for each.
 At first the game plays as it did on the PlayStation 2; only the horse whistle and the battle fixes are on already. The rest is up to you, in the game's own option menus:
 
 - **One game:** all modes of the three games from one main menu, with one memory card. It starts right in the menu. No disc swapping, no "load original".
+- **Characters of Samurai Warriors (optional, needs your disc of Samurai Warriors: Xtreme Legends):** all 19, in a row of their own on the character select screen, with their own bodies,
+  weapons, moves, voices and two costumes each. They keep their own weapons, which grow with experience. The looks of their special effects are Dynasty Warriors 4's.
 - **DW2 Mode (optional, needs your disc of Dynasty Warriors 2):** its eight battlefields in Xtreme Legends' main menu, on a timeline from 184 to 234. Each battle opens
   when the one before it is won, and you can fight on either side. The land, castles, gates, water, sky, weather and armies are those of Dynasty Warriors 2, the people
   those of Dynasty Warriors 4. No scenes, just army against army.

@@ -9,6 +9,7 @@
 // a battle and give one to somebody hear a number of its own for each of the six figures (kinds::kFirstFigure on; body_asked and model_asked): until 1.5 the two
 // bodies were made into two figures, and a battle could not show a third kind.
 #include "dw4ce.hpp"
+#include "dw4ce_dw5.hpp"
 #include "dw4ce_addresses.hpp"
 #include "dw4ce_figures.hpp"
 #include "dw4ce_guest.hpp"
@@ -280,10 +281,11 @@ std::uint32_t face_place(std::uint32_t face) {
 
 std::uint32_t face_block(std::uint32_t face) {
     const std::uint32_t number = face - kOwnFaces;
-    if (face < kOwnFaces || number >= kFaces || faces().empty()) return 0;
+    const std::uint8_t *his = dw5::portrait(face);
+    if (!his && (face < kOwnFaces || number >= kFaces || faces().empty())) return 0;
     const std::uint32_t block = face_place(face), data = block + kFaceBlock, pixels = data + kFaceColours, is = pixels + kFacePixels, model = of().faces + 44 * kFaceBlock;
     if (ld32(is) != face) {
-        const std::uint8_t *face_there = &faces()[16 + number * std::size_t{kFaceColours + kFacePixels}];
+        const std::uint8_t *face_there = his ? his : &faces()[16 + number * std::size_t{kFaceColours + kFacePixels}];
         for (std::uint32_t k = 0; k < kFaceBlock; k += 4) st32(block + k, ld32(model + k));
         for (std::uint32_t i = 0; i < kFaceColours + kFacePixels; ++i) st8(data + i, face_there[i]);
         st32(block + 0x120, pixels), st32(block + 0x130, data), st32(is, face);
@@ -293,6 +295,10 @@ std::uint32_t face_block(std::uint32_t face) {
 
 // The painting of the results, 55 sectors as the game loads them, to `file`
 bool painted(std::uint32_t face, std::uint32_t file) {
+    if (const std::vector<std::uint8_t> *his = dw5::painting(face)) {
+        for (std::uint32_t i = 0; i < his->size(); ++i) st8(file + i, (*his)[i]);
+        return true;
+    }
     if (face < kOwnFaces || faces().empty()) return false;
     for (std::size_t at = 16 + kFaces * std::size_t{kFaceColours + kFacePixels}; at < faces().size(); at += 4 + kPainting) {
         std::uint32_t number;
@@ -331,6 +337,7 @@ std::uint32_t face_of_edited(std::uint32_t record) {
 
 // The number of this officer's own portrait, 0 if he has none
 std::uint32_t face_of(std::uint32_t record) {
+    if (dw5::is(record)) return dw5::face(ld8(record_at(record) + kBody));
     if (const std::uint32_t face = face_of_edited(record)) return face;
     const std::uint32_t look = look_of(record);
     if (!settings().unique || look == kNobody || faces().empty()) return 0;
@@ -371,6 +378,7 @@ std::uint32_t face_continued(const Cpu &c) {
 std::uint32_t face_of_character(Cpu &c) {
     constexpr std::uint32_t kAsks = 0x0C04F4AC;  // a call of it; the results are an overlay
     const std::uint32_t number = c.r[4].w[0], slot = number - kFirstBody, from = c.r[31].w[0];
+    if (number >= officers::kEach && dw5::is(number - officers::kEach)) return c.r[2].sd[0] = static_cast<std::int32_t>(ld8(record_at(number - officers::kEach) + kBody)), from | 1u;
     const bool page = from == 0x23D638 || from == 0x621ED0 || from == 0x6371F8, select = from == 0x621E30 || from == 0x623188 || from == 0x625BF0;
     if (slot > 6 || (!page && !(select && slot < 4)) || ld32(from - 8) != kAsks || chosen().original || faces().empty()) return 0;
     const std::uint32_t face = page ? face_of_number(number) : face_of_slot(kSlots + slot * kSlot);
@@ -411,6 +419,8 @@ std::uint32_t face_of_leader(std::uint32_t body) {
 
 // 0x153160 sends the portrait with the number a0
 std::uint32_t face_sent(Cpu &c) {
+    if (const std::uint32_t face = dw5::face(c.r[4].w[0])) c.r[4].sd[0] = static_cast<std::int32_t>(face);
+    if (!empires() && c.r[31].w[0] == 0x17E500) c.r[4].sd[0] = static_cast<std::int32_t>(dw5::bar_face(c.r[4].w[0]));  // the player's life bar
     if (!empires() && c.r[31].w[0] == 0x226F6C && c.r[4].w[0] - kFirstBody < 2)
         if (const std::uint32_t face = face_of_leader(c.r[4].w[0] - kFirstBody)) c.r[4].sd[0] = static_cast<std::int32_t>(face);
     // where only a number was kept, the outline of an edited officer stands for the player who is one

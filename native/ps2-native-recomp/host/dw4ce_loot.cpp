@@ -17,6 +17,7 @@
 
 #include "dw4ce.hpp"
 #include "dw4ce_addresses.hpp"
+#include "dw4ce_dw5.hpp"
 #include "dw4ce_files.hpp"
 #include "dw4ce_draw.hpp"
 #include "dw4ce_guest.hpp"
@@ -151,6 +152,8 @@ const Weapon *find(std::uint32_t id) {
 std::uint32_t player_at(std::uint32_t player) { return kPlayers + player * kPlayerSize; }
 std::uint32_t player_number(std::uint32_t player) { return ld8(player_at(player) + kPlayerNumber); }
 bool there(std::uint32_t player) { return ld32(kThere) >> player & 1; }
+constexpr std::uint32_t kGuest = 0x30000;  // the characters of other games (dw4ce_dw5.cpp): they keep their own weapons, which grow with experience, and leave what is found to the others
+bool guest(std::uint32_t player) { return person(player_number(player)) >= kGuest; }
 
 }  // namespace
 
@@ -160,6 +163,7 @@ std::uint32_t person(std::uint32_t number) {
     if (number < 46) return 0x10000 + edited::file_at(number - 42);
     if (number == 47 || number == 48 || number >= officers::kEach) {
         const std::uint32_t record = number >= officers::kEach ? number - officers::kEach : officers::chosen_by(number - 47);
+        if (dw5::is(record)) return kGuest + record;
         if (record < ld32(kRecordCount)) return 0x20000 + ld16(ld32(kRecords) + record * kRecordSize);
     }
     return 0;
@@ -171,7 +175,7 @@ namespace {
 std::uint32_t own_kind(std::uint32_t number) {
     if (number < 46) return ld8(kGained + number * kGainedSize + kGainedKind);
     const std::uint32_t who = person(number);
-    return who >= 0x20000 ? ld8(kOfficersGained + (who - 0x20000) * kGainedSize + kGainedKind) : kNoWeapon;
+    return who >= 0x20000 && who < kGuest ? ld8(kOfficersGained + (who - 0x20000) * kGainedSize + kGainedKind) : kNoWeapon;
 }
 
 // What he fights with. False: this is nobody we know, or he has no weapon at all
@@ -356,7 +360,7 @@ bool on() { return running() == Game::Xl && complete_edition() && settings().loo
 
 // 0x1BF610: a blow of a player's at an officer gives his weapon experience: it is counted (0x146820), shown (0x1F2EF0) and heard. There is none
 std::uint32_t learns(Cpu &c) {
-    if (!on()) return 0;
+    if (!on() || dw5::is(ld32(character(c.r[4].w[0]) + 0x19C))) return 0;
     static bool told = false;
     if (!told) told = true, std::fprintf(stderr, "[loot] no experience for weapons\n");
     return c.r[31].w[0] | kReturn;
@@ -1125,6 +1129,7 @@ std::uint32_t experience_page(Cpu &c) {
             take(c, n, "won:");
         }
     }
+    if ((g_found.empty() || g_results.done) && guest(p)) return 0;  // the game's own page
     if (g_found.empty() || g_results.done) return set(c.r[2], 0), c.r[31].w[0] | kReturn;
     // The loop of the page, turned round: every picture is made by 0x637090, which comes back to the beginning of this routine
     Results &r = g_results;
@@ -1152,6 +1157,7 @@ std::uint32_t experience_page(Cpu &c) {
     } else if (r.step == 2 && g.call(0x627960) == 3) r.step = 3;
     if (broken || r.step == 3) {
         r.open = false, r.done = true, g_found.clear();
+        if (!broken && guest(p)) return c.r[31].sd[0] = static_cast<std::int32_t>(r.back), 0;
         set(c.r[2], broken ? 1 : 0);
         return r.back | kReturn;
     }

@@ -108,14 +108,14 @@ constexpr std::uint32_t kDrawingSize = 0x40;  // of a record of what is drawn
 
 inline std::uint32_t character(std::uint32_t number) { return ps2::ld32(here().characters) + number * here().character_size; }
 // Xtreme Legends: which moves and bodies a battle has loaded, and their tables, where mods/limits.txt ([kinds]) has moved them: room for every kind there is
-// The last MB of the memory is ours. Who has which piece of it stands here and nowhere else, so that no two take the same (2026-12-29: the life bars of the squads were first put where the
+// The last 1.5 MB of the memory are ours. Who has which piece of it stands here and nowhere else, so that no two take the same (2026-12-29: the life bars of the squads were first put where the
 // bodies' tables lie, and everybody was gone from the picture)
 namespace own {
 struct Piece {
     std::uint32_t at, end;
 };
-constexpr Piece kKinds{0xFF00000, 0xFF40000}, kLoot{0xFF40000, 0xFF70000}, kStage{0xFF70000, 0xFF80000}, kForce{0xFF80000, 0xFF90000}, kDw2{0xFF90000, 0xFFA0000}, kBars{0xFFA0000, 0xFFFF000}, kFps{0xFFFF000, 0x10000000};
-constexpr Piece kAll[] = {kKinds, kLoot, kStage, kForce, kDw2, kBars, kFps};
+constexpr Piece kGuests{0xFE80000, 0xFF00000}, kKinds{0xFF00000, 0xFF40000}, kLoot{0xFF40000, 0xFF70000}, kStage{0xFF70000, 0xFF80000}, kForce{0xFF80000, 0xFF90000}, kDw2{0xFF90000, 0xFFA0000}, kBars{0xFFA0000, 0xFFFF000}, kFps{0xFFFF000, 0x10000000};
+constexpr Piece kAll[] = {kGuests, kKinds, kLoot, kStage, kForce, kDw2, kBars, kFps};
 constexpr bool apart() {
     for (std::size_t i = 1; i < std::size(kAll); ++i)
         if (kAll[i].at < kAll[i - 1].end) return false;

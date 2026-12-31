@@ -8,6 +8,7 @@
 //
 // The first byte behind the name in the 64 bytes of an edited officer says which figure he is (dw4ce_edited.cpp); without it he is the old man or woman.
 
+#include "dw4ce_dw5.hpp"
 #include "dw4ce.hpp"
 #include "dw4ce_addresses.hpp"
 #include "dw4ce_figures.hpp"
@@ -221,6 +222,7 @@ void battle() {
         std::fprintf(stderr, "[figures] player %u is figure %d of the editor, as body %u, with voice %u as %u\n", player + 1, figure, kFirstBody + body, v, kManVoice + voice);
     }
     for (std::uint32_t body = 0; body < 2; ++body) show(body, shown[body]);
+    dw5::voices(speaks[0], speaks[1]);
 }
 
 // Where the texture of an edited officer's part lies in the memory of the graphics chip (first: the record of the first part, step: from one to the next).
@@ -270,6 +272,10 @@ std::uint32_t tone_line(Cpu &c, std::uint32_t number) {
 std::uint32_t lines_listed(Cpu &) {
     for (std::uint32_t i = 0; i < 16 && ld8(kVoicesHere + i) != 0xFF; ++i) {
         const std::uint32_t voice = ld8(kVoicesHere + i);
+        if (dw5::speaks(voice)) {
+            dw5::listed(voice, {ld32(kLists[0] + i * 4), ld32(kLists[1] + i * 4), ld32(kLists[2] + i * 4)});
+            continue;
+        }
         static const char *all = std::getenv("DW4_TONE_ALL");  // for tests: everybody in the battle speaks with this voice (1 to 4)
         const std::uint32_t tone = all && tones().each ? std::clamp(std::atoi(all), 1, 4) : tone_of(voice);
         if (!tone) continue;

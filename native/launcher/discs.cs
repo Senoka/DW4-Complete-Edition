@@ -13,7 +13,7 @@ namespace Dw4
 {
     public class Answer
     {
-        public string Path, Key = "", Text;  // Key: XL, EMPIRES, DW2, or nothing when the image cannot be used
+        public string Path, Key = "", Text;  // Key: XL, EMPIRES, DW2, SW1, or nothing when the image cannot be used
         public bool Named;                   // the player chose this very file, so it gets an answer in any case
     }
 
@@ -23,7 +23,8 @@ namespace Dw4
         static readonly Game[] Games = {
             new Game { Key = "XL", Title = "Dynasty Warriors 4: Xtreme Legends", Program = "SLUS_208.12", Sha1 = "0369de24020b3eec441ac3e4d2e642a00ea886d7", Size = 3620831232 },
             new Game { Key = "EMPIRES", Title = "Dynasty Warriors 4: Empires", Program = "SLUS_209.38", Sha1 = "5ff7ba1071543719a64708776b044dd3d846dbbb", Size = 3740958720 },
-            new Game { Key = "DW2", Title = "Dynasty Warriors 2", Program = "SLUS_200.79", Sha1 = "f81c15fecd8a4bb7771640bc633734949b13dac7", Size = 566812672 } };  // a CD, as far as its last file with data
+            new Game { Key = "DW2", Title = "Dynasty Warriors 2", Program = "SLUS_200.79", Sha1 = "f81c15fecd8a4bb7771640bc633734949b13dac7", Size = 566812672 },  // a CD, as far as its last file with data
+            new Game { Key = "SW1", Title = "Samurai Warriors: Xtreme Legends", Program = "SLUS_210.80", Sha1 = "a654ecb4d3028eefc901541d44de94fc61c14b9f", Size = 4697882624 } };
         // A .chd is packed; native/discs.py can look into it (launcher.ps1 says where that is)
         public static string Python, Script;
         const string Packed = ".cso.zso.zip.7z.rar.gz.img.nrg.mdf.";
@@ -110,6 +111,7 @@ namespace Dw4
                     string name = boot.Groups[1].Value.ToUpperInvariant();
                     if (length < whole && name != "SLUS_200.79") { a.Text = Cut(length, whole); return a; }  // (the music of a CD is in files of its own)
                     if (name == "SLUS_206.53") { a.Text = "Dynasty Warriors 4 itself is not needed, all of it is on the disc of Xtreme Legends too"; return a; }
+                    if (name == "SLUS_208.78") { a.Text = "Samurai Warriors itself cannot be used, its Xtreme Legends has all of its characters: that disc is needed"; return a; }
                     foreach (Game g in Games)
                     {
                         if (g.Program != name) continue;
@@ -161,7 +163,7 @@ namespace Dw4
                 foreach (string file in Directory.GetFiles(folder))
                 {
                     string kind = Path.GetExtension(file).ToLowerInvariant();
-                    if (kind == ".iso" || (kind == ".chd" && Regex.IsMatch(Path.GetFileName(file), @"dynasty.*(4|iv\b)", RegexOptions.IgnoreCase)) || (kind != "" && Packed.Contains(kind + ".") && Regex.IsMatch(Path.GetFileName(file), @"dynasty.*(4|iv\b)", RegexOptions.IgnoreCase))
+                    if (kind == ".iso" || (kind == ".chd" && Regex.IsMatch(Path.GetFileName(file), @"dynasty.*(4|iv\b)|samurai.*(xtreme|xl\b)", RegexOptions.IgnoreCase)) || (kind != "" && Packed.Contains(kind + ".") && Regex.IsMatch(Path.GetFileName(file), @"dynasty.*(4|iv\b)", RegexOptions.IgnoreCase))
                         || (".cue.bin.chd.".Contains(kind + ".") && kind != "" && Regex.IsMatch(Path.GetFileName(file), @"dynasty.*(2|ii\b)", RegexOptions.IgnoreCase) && !Regex.IsMatch(Path.GetFileName(file), @"track 0*([2-9]|1\d)", RegexOptions.IgnoreCase))) found.Add(file);
                 }
                 if (depth < 2) foreach (string inner in Directory.GetDirectories(folder)) Walk(inner, depth + 1, found);

@@ -17,6 +17,7 @@
 // Everything the page knows is in the game's memory, so it is part of a saved state.
 
 #include "dw4ce.hpp"
+#include "dw4ce_dw5.hpp"
 #include "dw4ce_loot.hpp"
 #include "dw4ce_draw.hpp"
 #include "dw4ce_figures.hpp"
@@ -59,11 +60,13 @@ constexpr std::uint32_t kHere = kPage + 0x400;   // whether each of them fights 
 constexpr std::uint32_t kHelp = kPage + 0x800;   // our help lines, 128 bytes each
 constexpr std::uint32_t kTitle = kPage + 0xC00;  // what sends the title to video memory
 constexpr std::uint32_t kPackets = kPage + 0x1000, kPacketRoom = 0x4000;
+constexpr std::uint32_t kMainRows = kPage + 0xDF0, kMainAt = kPage + 0xDF4, kMainRow = kPage + 0xE00, kMainRowSize = 0x40;  // see main_rows()
 enum State : std::uint32_t { kClosed, kLoading, kOpen, kLeaving };
 
 // the game's
 constexpr std::uint32_t kWork = 0x363108, kPressed = 0x362D18, kRepeated = 0x362D1C, kRecords = 0x362678, kNamePointers = 0x3345B0;
 constexpr std::uint32_t kCharacters = 0x9220, kKind = 0x9230, kForces = 0x923C, kForceIds = 0x9240, kForce = 0x955C, kCostumes = 0x9540, kFigure = 0x9574, kDark = 0x9578;
+constexpr std::uint32_t kInRow = 0x9250, kRowOf = 0x9260, kRowSize = 184, kPlace = 0x9560, kModel = 0x9570;  // how many a force has, who they are, which one is chosen; which of his looks
 constexpr std::uint32_t kPictures = 0x7F60, kPictureSize = 0x140, kTitlePicture = 11;  // what sends its pictures; SELECT MODEL is number 11
 constexpr std::uint32_t kWidget = 0x7F20, kWidgetFrame = 0x59E0 + 0x2548;              // of the page: 0 opening, 1 open, 2 closing, 4 closed; and since when
 constexpr std::uint32_t kOfficerTitle = 0x05300080, kLetteringMark = 0x4D344544;       // build_menu.py's SELECT OFFICER
@@ -241,13 +244,129 @@ std::uint32_t character_shown(std::uint32_t stack) {  // the one of the 42 who i
     return ld32(work() + 0x9260 + force * 184 + place * 4);
 }
 
+// ---------------------------------------------------------------- the characters of Dynasty Warriors 5 (dw4ce_dw5.cpp) are main characters: they stand in the game's own rows
+
+constexpr std::uint32_t kWearsAnother = 2;  // in kAgain: one of them is loaded again with another look, the game's own page is open
+std::uint32_t main_record(std::uint32_t number) { return number >= kEach && dw5::is(number - kEach) ? number - kEach : 0; }
+
+// Behind the game's own in the row of their kingdom, as it is made for a player. There is room for the pictures of 17
+void add_main(std::uint32_t player) {
+    const std::uint32_t w = work(), other = 1 - player;
+    const bool story = ld32(w + kKind) == 4;
+    const auto chosen_is = [&](std::uint32_t who, std::uint32_t record) { return ld32(w + kCharacters + who * 4) == 47 + who && chosen_by(who) == record; };
+    for (std::uint32_t record = dw5::kRecord; record < dw5::kRecord + dw5::kOfDw5; ++record) {
+        if (!dw5::is(record) || chosen_is(other, record)) continue;
+        const auto his = [&](std::uint32_t id) { return belongs(record, id) || (story && id >= 3 && force(record) == kOthers); };  // who has no kingdom may play every story of the others
+        std::uint32_t rows = ld32(w + kForces), row = 0;
+        while (row < rows && !his(ld32(w + kForceIds + row * 4))) ++row;
+        if (row == rows && !story && rows < 4) st32(w + kForceIds + row * 4, force(record)), st32(w + kInRow + row * 4, 0), st32(w + kForces, ++rows);
+        const std::uint32_t place = row < rows ? ld32(w + kInRow + row * 4) : 17;
+        if (place >= 17) continue;
+        st32(w + kRowOf + row * kRowSize + place * 4, kEach + record), st32(w + kInRow + row * 4, place + 1);
+        if (chosen_is(player, record)) st32(w + kForce, row), st32(w + kPlace + row * 4, place);
+    }
+}
+
+// The characters of Samurai Warriors have a row of their own behind the others. The game's work area has room for four rows, with seventeen people in each, and all four are taken in
+// most modes; so all rows are kept here, and the game's four are those around the one that is shown: whenever the wheel with the kingdoms turns, the row it turns to is
+// written into the place it turns to. Of more than seventeen people the strip shows a part, which moves with whoever is chosen.
+// A row of ours: its id, how many, who is chosen, the first one of the strip; then the characters, two bytes each
+constexpr std::uint32_t kStrip = 17, kStripPortraits = 0x3414, kMostInRow = 28;
+std::uint32_t main_row(std::uint32_t row) { return kMainRow + row * kMainRowSize; }
+bool samurai_row(std::uint32_t row) { return ld32(kMainRows) && row + 1 == ld32(kMainRows); }
+void show_strip(std::uint32_t row, std::uint32_t place) {  // the people of a row, in one of the game's four
+    const std::uint32_t w = work(), at = main_row(row), n = std::min<std::uint32_t>(ld16(at + 2), kStrip);
+    for (std::uint32_t i = 0; i < n; ++i) st32(w + kRowOf + place * kRowSize + i * 4, ld16(at + 8 + (ld16(at + 6) + i) * 2));
+    st32(w + kInRow + place * 4, n), st32(w + kPlace + place * 4, ld16(at + 4) - ld16(at + 6));
+}
+// The kingdoms before and behind it: the wheel shows two of each, and with four places the second one is the same on both sides; it is only seen on the side it comes from
+void show_kingdoms(std::uint32_t row, std::uint32_t place, int way) {
+    const int rows = static_cast<int>(ld32(kMainRows)), places = static_cast<int>(ld32(work() + kForces));
+    for (const int d : {2 * way, 1, -1, 0}) st32(work() + kForceIds + static_cast<std::uint32_t>((static_cast<int>(place) + d + places * 2) % places) * 4, ld16(main_row(static_cast<std::uint32_t>((static_cast<int>(row) + d + rows * 2) % rows))));
+}
+void main_rows(std::uint32_t player) {
+    const std::uint32_t w = work(), other = 1 - player, rows = ld32(w + kForces);
+    st32(kMainRows, 0);
+    std::vector<std::uint32_t> people;
+    std::uint32_t chosen = ~0u;
+    for (std::uint32_t record = dw5::kRecord + dw5::kOfDw5; record < dw5::kRecord + dw5::kMen; ++record) {
+        if (!dw5::is(record) || (ld32(w + kCharacters + other * 4) == 47 + other && chosen_by(other) == record)) continue;
+        if (ld32(w + kCharacters + player * 4) == 47 + player && chosen_by(player) == record) chosen = static_cast<std::uint32_t>(people.size());
+        people.push_back(kEach + record);
+    }
+    if (people.empty() || rows > 4) return;
+    for (std::uint32_t row = 0; row < rows; ++row) {
+        const std::uint32_t at = main_row(row), n = std::min(ld32(w + kInRow + row * 4), kMostInRow);
+        st16(at, static_cast<std::uint16_t>(ld32(w + kForceIds + row * 4))), st16(at + 2, static_cast<std::uint16_t>(n)), st16(at + 4, static_cast<std::uint16_t>(ld32(w + kPlace + row * 4))), st16(at + 6, 0);
+        for (std::uint32_t i = 0; i < n; ++i) st16(at + 8 + i * 2, static_cast<std::uint16_t>(ld32(w + kRowOf + row * kRowSize + i * 4)));
+    }
+    const std::uint32_t at = main_row(rows), place = chosen == ~0u ? 0 : chosen, picture = ld16(main_row(0)) == 7 ? 6 : 7;  // of a kingdom that is in no row now: one of the stories
+    st16(at, static_cast<std::uint16_t>(picture)), st16(at + 2, static_cast<std::uint16_t>(people.size())), st16(at + 4, static_cast<std::uint16_t>(place)), st16(at + 6, static_cast<std::uint16_t>(place < kStrip ? 0 : place - kStrip + 1));
+    for (std::size_t i = 0; i < people.size(); ++i) st16(at + 8 + static_cast<std::uint32_t>(i) * 2, static_cast<std::uint16_t>(people[i]));
+    st32(kMainRows, rows + 1), st32(w + kForces, std::min(rows + 1, 4u));
+    if (const std::uint32_t art = dw5::row_picture()) {
+        const std::uint32_t sends = w + kPictures + (picture + 2) * kPictureSize;
+        st32(sends + 0x120, art), st32(sends + 0x130, art + 0x4800);
+    }
+    const std::uint32_t row = chosen != ~0u ? rows : std::min(ld32(w + kForce), rows - 1);
+    st32(kMainAt, row), st32(w + kForce, row % 4);
+    show_strip(row, row % 4), show_kingdoms(row, row % 4, 1);
+}
+// Left and right at an end of the strip: it moves on, and the game goes from the place beside the end to the end
+void move_strip(Cpu &c, std::uint32_t player) {
+    const std::uint32_t row = ld32(kMainAt), at = main_row(row), pads = ld32(kRepeated) >> player * 16, stack = c.r[29].w[0], place = ld32(stack + 0x118);
+    if (!ld32(kMainRows) || ld16(at + 2) <= kStrip || !(pads & (kLeft | kRight)) || ld32(kPressed) >> player * 16 & (kCross | kTriangle | kSquare | 0x2000)) return;
+    const std::uint32_t last = ld16(at + 2) - kStrip;
+    std::uint32_t first = ld16(at + 6);
+    if (pads & kLeft && place == 0) {
+        if (first) --first, st32(stack + 0x118, 1);
+        else first = last;
+    } else if (!(pads & kLeft) && place == kStrip - 1) {
+        if (first < last) ++first, st32(stack + 0x118, kStrip - 2);
+        else first = 0;
+    } else return;
+    st16(at + 6, static_cast<std::uint16_t>(first));
+    const std::uint32_t w = work(), was = ld32(w + kPlace + row % 4 * 4), in = ld32(stack + 0x11C);
+    show_strip(row, in), st32(w + kPlace + in * 4, was);
+    for (std::uint32_t i = 0; i < kStrip; ++i) {
+        Guest g(c);
+        g.arg(0, ld32(w + kRowOf + in * kRowSize + i * 4));
+        st32(w + kStripPortraits + i * 4, g.call(0x13D2B0));
+    }
+}
+
+// Left and right on SELECT MODEL: the game has all looks of its own characters loaded, theirs are loaded when they are wanted
+std::uint32_t main_input(Cpu &c, std::uint32_t player) {
+    const std::uint32_t number = character_shown(c.r[29].w[0]), pads = ld32(kRepeated) >> player * 16;
+    const std::uint32_t looks = main_record(number) ? dw5::looks(main_record(number)) : 0;
+    if (!looks) return 0;
+    if (ld32(kPressed) >> player * 16 & (kCross | kTriangle)) return st32(kAgain, 0), 0;
+    if (!(pads & (kLeft | kRight))) return 0;
+    const std::uint32_t look = (c.r[18].w[0] + (pads & kLeft ? looks - 1 : 1)) % looks;
+    sound(c, 0);
+    Guest g(c);
+    g.arg(0, look), g.call(0x6206E0);
+    st32(work() + kModel, look), st32(kAgain, kWearsAnother);
+    set(c.r[18], look), set(c.r[21], number), set(c.r[16], work());
+    return ENTER(0x623F18);
+}
+
 }  // namespace
 
 // ---------------------------------------------------------------- the loop of the select screen. s4: the player, s1: its work area
 
+std::uint32_t row_turns(Cpu &c) {  // 0x624B20: a0 where the row stands, a2 1 to the next one, else back
+    if (!here_now() || !ld32(kMainRows)) return 0;
+    const std::uint32_t rows = ld32(kMainRows), places = ld32(work() + kForces), row = ld32(kMainAt), place = ld32(c.r[4].w[0]), step = c.r[6].w[0] == 1 ? 1 : 0;
+    const std::uint32_t to = (row + (step ? 1 : rows - 1)) % rows, there = (place + (step ? 1 : places - 1)) % places, at = main_row(row);
+    st16(at + 4, static_cast<std::uint16_t>(ld32(work() + kPlace + place * 4) + ld16(at + 6)));
+    show_kingdoms(row, place, step ? 1 : -1), show_strip(to, there), st32(kMainAt, to);
+    return 0;
+}
+
 std::uint32_t select_begins(Cpu &c) {  // 0x623B50
     unique::now();
-    if (here_now()) st32(kState, kClosed), st32(kBattle, battle_of(c));
+    if (here_now()) st32(kState, kClosed), st32(kAgain, 0), st32(kBattle, battle_of(c));
     return 0;
 }
 
@@ -255,10 +374,13 @@ std::uint32_t select_begins(Cpu &c) {  // 0x623B50
 std::uint32_t lists_made(Cpu &c) {  // 0x623A18
     if (!here_now()) return 0;
     const std::uint32_t player = c.r[16].w[0] & 1, w = work();
-    if (ld32(w + kCharacters + player * 4) != 47 + player) return 0;
-    const std::uint32_t record = chosen_by(player);
-    for (std::uint32_t i = 0; i < ld32(w + kForces) && i < 4; ++i)
-        if (const std::uint32_t id = ld32(w + kForceIds + i * 4); id <= kOthers && belongs(record, id)) st32(w + kForce, i), st32(kLast + id * 4, record);
+    add_main(player);
+    if (ld32(w + kCharacters + player * 4) == 47 + player && !dw5::is(chosen_by(player))) {
+        const std::uint32_t record = chosen_by(player);
+        for (std::uint32_t i = 0; i < ld32(w + kForces) && i < 4; ++i)
+            if (const std::uint32_t id = ld32(w + kForceIds + i * 4); id <= kOthers && belongs(record, id)) st32(w + kForce, i), st32(kLast + id * 4, record);
+    }
+    main_rows(player);
     return 0;
 }
 
@@ -266,8 +388,10 @@ std::uint32_t select_input(Cpu &c) {  // 0x623C7C
     const std::uint32_t player = c.r[20].w[0] & 1;
     if (!here_now()) return 0;
     if (ld32(kState) != kClosed && ld32(work() + kWidget) == 4) st32(kState, kClosed);
+    if (ld32(kState) == kClosed) move_strip(c, player);
     if (!(ld32(kPressed) >> player * 16 & kSquare)) return 0;
-    fill(std::min(ld32(work() + kForceIds + ld32(c.r[29].w[0] + 0x11C) * 4), kOthers), player, character_shown(c.r[29].w[0]));
+    const std::uint32_t kingdom = !samurai_row(ld32(kMainAt)) ? ld32(work() + kForceIds + ld32(c.r[29].w[0] + 0x11C) * 4) : ld32(work() + kKind) == 4 ? ld16(main_row(0)) : kOthers;
+    fill(std::min(kingdom, kOthers), player, character_shown(c.r[29].w[0]));
     if (!ld32(kCount)) return 0;
     st32(kTop, ld32(kRow) > 4 ? ld32(kRow) - 4 : 0), keep_in_view();
     st32(kState, kLoading), st32(kStep, 0), st32(kAgain, 0), st32(kLeave, 0), st32(kStill, 0);
@@ -282,6 +406,7 @@ std::uint32_t figure_wanted(Cpu &c) {  // 0x623F38
     if (!here_now()) return 0;
     if (ld32(kState) != kLoading) {  // the game's own page
         if (c.r[21].w[0] - 42 < edited::kPlaces) figure_of_place(c.r[21].w[0] - 42);
+        if (const std::uint32_t record = main_record(c.r[21].w[0])) dw5::wear(record, dw5::look_value(record, c.r[18].w[0]));
         return 0;
     }
     if (ld32(kStep) == 0) {  // the painting behind it first: the one without anybody, and back here
@@ -299,7 +424,7 @@ std::uint32_t figure_wanted(Cpu &c) {  // 0x623F38
 
 // It is being loaded: the first time the screen turns into the page now, afterwards the page is there
 std::uint32_t figure_ordered(Cpu &) {  // 0x623F4C
-    if (!here_now() || ld32(kState) != kLoading || !ld32(kAgain)) return 0;
+    if (!here_now() || (ld32(kState) == kLoading ? !ld32(kAgain) : ld32(kState) != kClosed || ld32(kAgain) != kWearsAnother)) return 0;
     st32(work() + kFigure, 0);
     return ENTER(0x624014);
 }
@@ -313,7 +438,8 @@ std::uint32_t figure_waits(Cpu &c) {  // 0x624018
 }
 
 std::uint32_t page_input(Cpu &c) {  // 0x624314
-    if (!here_now() || ld32(kState) == kClosed) return 0;
+    if (!here_now()) return 0;
+    if (ld32(kState) == kClosed) return main_input(c, c.r[20].w[0] & 1);
     const std::uint32_t player = c.r[20].w[0] & 1, pressed = ld32(kPressed) >> player * 16;
     if (ld32(kState) == kLoading) st32(kState, kOpen), st32(kStep, 0);
     if (ld32(kState) == kLeaving || pressed & kTriangle || ld32(kLeave)) {
@@ -345,8 +471,15 @@ std::uint32_t page_input(Cpu &c) {  // 0x624314
 
 // The choice is written down: a0 the character
 std::uint32_t choice_made(Cpu &c) {  // 0x6246F4
-    if (!here_now() || ld32(kState) == kClosed) return 0;
+    if (!here_now()) return 0;
     const std::uint32_t player = c.r[20].w[0] & 1;
+    if (ld32(kState) == kClosed) {
+        if (const std::uint32_t record = main_record(c.r[4].w[0])) {
+            choose(player, record), st32(kAgain, 0), set(c.r[4], 47 + player);
+            for (std::uint32_t i = 0; i < dw5::looks(record); ++i) st32(work() + kCostumes + 4 + i * 4, dw5::look_value(record, i));  // the game takes one of these now
+        }
+        return 0;
+    }
     if (chosen() & kEdited) return set(c.r[4], number_of(c, chosen())), 0;
     put_back(c);
     choose(player, chosen());
@@ -356,7 +489,43 @@ std::uint32_t choice_made(Cpu &c) {  // 0x6246F4
 
 // The painting behind the figure stays dark while another figure is loaded. v0: how dark it is
 std::uint32_t stays_dark(Cpu &) {  // 0x624D8C
-    return here_now() && ld32(kAgain) && (ld32(kState) == kLoading || ld32(kState) == kOpen) ? ENTER(0x624DA8) : 0u;
+    return here_now() && ld32(kAgain) && (ld32(kState) == kLoading || ld32(kState) == kOpen || ld32(kAgain) == kWearsAnother) ? ENTER(0x624DA8) : 0u;
+}
+
+// How many looks a character may choose from, and how the panels show them: a little man for each, bright. On the select screen 0 is bright and 2 none, on EQUIPMENT and
+// PERSONAL (s0 the player, s3 the number) 1 is the one he wears, 0 another and 3 none
+bool one_of_them(std::uint32_t number) { return number - 47 < 2 && dw5::is(chosen_by(number - 47)); }
+std::uint32_t looks_of(std::uint32_t number) { return dw5::looks(number >= kEach ? number - kEach : chosen_by(number - 47)); }
+std::uint32_t looks_asked(Cpu &c) {  // 0x13D0C0
+    if (!main_record(c.r[4].w[0]) && !(c.r[31].w[0] == 0x6289E0 && one_of_them(c.r[4].w[0]))) return 0;
+    set(c.r[2], looks_of(c.r[4].w[0]));
+    return c.r[31].w[0] | kReturn;
+}
+std::uint32_t looks_before(Cpu &c) {  // 0x13D140: how many he had with fewer points, on the page of the points
+    if (ld32(0x629E4C) != 0x2AE2002A || !one_of_them(c.r[4].w[0])) return 0;
+    set(c.r[2], looks_of(c.r[4].w[0]));
+    return c.r[31].w[0] | kReturn;
+}
+std::uint32_t panel_filled(Cpu &c) {  // 0x621550, s5 the number
+    if (!here_now() || !main_record(c.r[21].w[0])) return 0;
+    for (std::uint32_t i = 0; i < 6; ++i) st32(work() + 0x59BC + i * 4, i < looks_of(c.r[21].w[0]) ? 0 : 2);
+    return 0;
+}
+// The row of little men above SELECT MODEL: whoever is not one of the 42 has only the first (a3 where they are drawn, t1 which, s2 how bright)
+std::uint32_t bar_filled(Cpu &c) {  // 0x6201B0
+    if (here_now() && main_record(ld32(work() + 0x7F24)) && c.r[9].w[0] < looks_of(ld32(work() + 0x7F24))) st8(c.r[7].w[0] + 0x8EB, static_cast<std::uint8_t>(c.r[18].w[0]));
+    return 0;
+}
+// The points after a battle (s7 the number, s0 which of the little men, s1 + 0x6B how bright)
+std::uint32_t points_filled(Cpu &c) {  // 0x629E70
+    if (ld32(0x629E4C) == 0x2AE2002A && one_of_them(c.r[23].w[0])) st8(c.r[17].w[0] + 0x6B, c.r[16].w[0] < looks_of(c.r[23].w[0]) ? 0x80 : 0);  // that place belongs to the other pages too
+    return 0;
+}
+std::uint32_t page_filled(Cpu &c) {  // 0x23E2C0
+    const std::uint32_t player = c.r[16].w[0];
+    if (player > 1 || c.r[19].w[0] != 47 + player || !dw5::is(chosen_by(player))) return 0;
+    for (std::uint32_t i = 0; i < 6; ++i) st32(0x5E9868 + i * 4, i >= looks_of(c.r[19].w[0]) ? 3 : i == dw5::look_place(chosen_by(player), ld8(0x46EEA9 + player * 8)));
+    return 0;
 }
 
 // ---------------------------------------------------------------- the 3D figure
@@ -364,8 +533,14 @@ std::uint32_t stays_dark(Cpu &) {  // 0x624D8C
 // An edited man or woman is put together from parts here; an officer's body is one piece
 // The famous ones wear a figure of the editor in battle (dw4ce_looks.cpp), and here they are put together like an edited officer
 bool officer_loads() { return ld32(kLoader) >= kEach && ld32(kLoader) < kEach + 0x400; }
+// a3: which of the bodies in the row
+std::uint32_t figure_costume(Cpu &c) {  // 0x2211A8
+    if (officer_loads() && dw5::is(ld32(kLoader) - kEach)) set(c.r[7], dw5::costume(ld32(kLoader) - kEach));
+    return 0;
+}
 std::uint32_t figure_made(Cpu &c) {  // 0x22110C: s3 is the record of the one who is shown, with his body and colour
     st32(kDressed, 0);
+    if (officer_loads() && dw5::is(ld32(kLoader) - kEach)) return dw5::figure(c, ld32(kLoader) - kEach), 0;
     looks::Shown s;
     if (!officer_loads() || !looks::shown_as(ld32(kLoader) - kEach, s)) return 0;
     figures::show(s.body - 42, static_cast<int>(s.figure));

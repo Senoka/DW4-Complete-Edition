@@ -20,6 +20,7 @@
 #include "dw4ce_addresses.hpp"
 #include "dw4ce_figures.hpp"
 #include "dw4ce_guest.hpp"
+#include "dw4ce_dw5.hpp"
 
 #include "ps2/generated.hpp"
 #include "ps2/memory.hpp"
@@ -72,6 +73,12 @@ std::uint32_t record_at(std::uint32_t record) { return ld32(kRecords) + record *
 std::uint32_t player_at(std::uint32_t player) { return kPlayers + player * kPlayerSize; }
 bool ours(std::uint32_t number) { return number == kFirst || number == kLast || number >= kEach; }
 
+// What somebody has gained, by his record; those of dw4ce_dw5.cpp have places of their own
+std::uint32_t gained_at(std::uint32_t record, bool xtreme = false) {
+    return dw5::is(record) ? dw5::gained(record, xtreme) : (xtreme ? kXtreme : kGained) + ld16(record_at(record)) * kGainedSize;
+}
+bool known(std::uint32_t record) { return record < ld32(kRecordCount) || dw5::is(record); }
+
 // The officer a number stands for
 std::uint32_t record_of(std::uint32_t number) { return number >= kEach ? number - kEach : ld32(kChosen + (number - kFirst) * 4); }
 
@@ -101,6 +108,8 @@ using RanksMade = std::array<std::uint8_t, kXtremePlaces * 2 + kAllPlaces * kRan
 
 void xtreme_begins() {
     for (std::uint32_t i = 0; i < kNames * kGainedSize; ++i) st8(kXtreme + i, ld8(kGained + i));
+    for (std::uint32_t man = dw5::kRecord; man < dw5::kRecord + dw5::kMen; ++man)
+        for (std::uint32_t i = 0; dw5::is(man) && i < kGainedSize; ++i) st8(gained_at(man, true) + i, ld8(gained_at(man) + i));
     st32(kXtremePlays, 0);
 }
 
@@ -112,6 +121,11 @@ void fresh() {
         if (name >= kNames) continue;
         beginning(record, one);
         for (std::uint32_t i = 0; i < kGainedSize; ++i) st8(kGained + name * kGainedSize + i, one[i]);
+    }
+    for (std::uint32_t man = dw5::kRecord; man < dw5::kRecord + dw5::kMen; ++man) {
+        if (!dw5::is(man)) continue;
+        beginning(man, one);
+        for (std::uint32_t i = 0; i < kGainedSize; ++i) st8(gained_at(man) + i, one[i]);
     }
     xtreme_begins();
     for (std::uint32_t i = 0; i < kAllPlaces; ++i) st16(kRanks + i * 2, 0);
@@ -139,6 +153,7 @@ void load() {
     // defence until the next start, and what he had gained was not taken from the file then.)
     if (!ld32(kRecordCount)) return;
     fresh();
+    dw5::load();
     std::FILE *f = file_path().empty() ? nullptr : os::open(file_path(), "rb");
     if (!f) return;
     Header h, want;
@@ -154,12 +169,12 @@ void load() {
             else if (i % kNames >= kPlayable) made_good(i % kNames, all.data() + i * kGainedSize);
         for (std::uint32_t i = 0; i < all.size(); ++i)
             if (all[i / kGainedSize * kGainedSize]) st8(i < all.size() / 2 ? kGained + i : kXtreme + i - static_cast<std::uint32_t>(all.size() / 2), all[i]);
-        if (h.xtreme < ld32(kRecordCount) || h.xtreme - kFileThere < edited::kShelf) st32(kXtremePlays, h.xtreme);
+        if (h.xtreme < ld32(kRecordCount) || dw5::is(h.xtreme) || h.xtreme - kFileThere < edited::kShelf) st32(kXtremePlays, h.xtreme);
         Ranks ranks{};
         if (h.version >= 3 && std::fread(ranks.data(), sizeof ranks, 1, f) == 1) {
             RanksMade made_ones{};
             const bool known = std::fread(made_ones.data(), sizeof made_ones, 1, f) == 1;
-            for (std::uint32_t i = 0; i < kRankPlaces; ++i) st16(kRanks + i * 2, ranks[i] < ld32(kRecordCount) || (known && ranks[i] == kMadeHere) ? ranks[i] : 0);
+            for (std::uint32_t i = 0; i < kRankPlaces; ++i) st16(kRanks + i * 2, ranks[i] < ld32(kRecordCount) || dw5::is(ranks[i]) || (known && ranks[i] == kMadeHere) ? ranks[i] : 0);
             for (std::uint32_t i = 0; known && i < kXtremePlaces * 2; ++i) st8(kRanks + kRankPlaces * 2 + i, made_ones[i]);
             for (std::uint32_t i = 0; known && i < kAllPlaces * kRankMadeSize; ++i) st8(kRankMade + i, made_ones[kXtremePlaces * 2 + i]);
         }
@@ -171,6 +186,7 @@ void load() {
 
 void save() {
     if (file_path().empty() || ld32(kMark) != kMarkValue) return;
+    dw5::save();
     std::vector<std::uint8_t> all(kNames * kGainedSize * 2);
     for (std::uint32_t i = 0; i < all.size() / 2; ++i) all[i] = ld8(kGained + i), all[all.size() / 2 + i] = ld8(kXtreme + i);
     Header h;
@@ -210,6 +226,7 @@ std::uint32_t kingdom(std::uint32_t record) {
     return of == kNoForce ? 4u : std::min(of, 3u);
 }
 std::uint32_t force(std::uint32_t record) {
+    if (dw5::is(record)) return dw5::force(record);
     if (record >= ld32(kRecordCount)) return kNoForce;
     const std::uint32_t name = ld16(record_at(record));
     return name < kPlayable || name >= kNames || kKingdoms[name - kPlayable] == '-' ? kNoForce : static_cast<std::uint32_t>(kKingdoms[name - kPlayable] - '0');
@@ -229,7 +246,7 @@ std::uint32_t record_wanted(Cpu &c) {  // 0x13DA70
 std::uint32_t gained_wanted(Cpu &c) {  // 0x13B7C0
     if (!ours(c.r[4].w[0])) return 0;
     if (ld32(kMark) != kMarkValue) load();
-    set(c.r[2], kGained + ld16(record_at(record_of(c.r[4].w[0]))) * kGainedSize);
+    set(c.r[2], gained_at(record_of(c.r[4].w[0])));
     return c.r[31].w[0] | kReturn;
 }
 
@@ -322,7 +339,7 @@ constexpr std::uint32_t kSavedPlayers = 0x466568;
 std::uint32_t continue_who(Cpu &c, std::uint32_t player) {
     if (c.r[2].w[0] != kFirst + player) return edited::middle_goes_on(c, player, c.r[2].w[0]), 0;
     const std::uint32_t record = ld16(kSavedPlayers + player * kPlayerSize + kPlayerRecord);
-    if (!ld32(kRecords) || record >= ld32(kRecordCount)) return 0;
+    if (!ld32(kRecords) || !known(record)) return 0;
     choose(player, record);
     set(c.r[1], 1);
     return 0;
@@ -340,7 +357,7 @@ std::uint32_t continue_shows(Cpu &c) {                                // 0x1F683
 // who plays at +0x4B0 and his number at +0x4C9. An officer's place in the table is in our own memory.
 std::uint32_t xtreme_place(std::uint32_t number) {
     if (ld32(kMark) != kMarkValue) load();
-    return kXtreme + ld16(record_at(record_of(number))) * kGainedSize;
+    return gained_at(record_of(number), true);
 }
 std::uint32_t xtreme_new(Cpu &) {  // 0x2D9340
     if (ld32(kMark) != kMarkValue) load();
@@ -452,6 +469,7 @@ void set_rank_made(std::uint32_t place, const RankMade &him) {
 //  - The answer to a challenge, see below.
 constexpr std::uint32_t kEditedMan = 42, kFirstVoice = 44, kVoices = 50, kOwnBanks = 0x3623B8, kBankOfAll = 10;
 std::uint32_t voice_head(Cpu &c) {  // 0x171B80: a0 the kind of file, a1 the voice; the description of its sounds
+    if (c.r[4].w[0] == 1 && dw5::speaks(c.r[5].w[0])) return dw5::cries(c, c.r[5].w[0], 0);
     if (c.r[4].w[0] == 1 && figures::tone_of(c.r[5].w[0])) return figures::tone_cries(c, c.r[5].w[0], 0);
     if (c.r[4].w[0] != 1 || c.r[5].w[0] < kFirstVoice) return 0;
     if (own_cries(c.r[5].w[0])) return cries_description(c, c.r[5].w[0]);
@@ -460,8 +478,9 @@ std::uint32_t voice_head(Cpu &c) {  // 0x171B80: a0 the kind of file, a1 the voi
 }
 std::uint32_t voice_sound(Cpu &c) {  // 0x1719A0: the sounds themselves, and (kind 6) what is said, by the number of the line
     constexpr std::uint32_t kLines = 6;
-    if (c.r[4].w[0] == kLines && c.r[5].w[0] >= 9200) return figures::tone_line(c, c.r[5].w[0]);
+    if (c.r[4].w[0] == kLines && c.r[5].w[0] >= 9200) return c.r[5].w[0] >= 9500 ? dw5::line(c, c.r[5].w[0]) : figures::tone_line(c, c.r[5].w[0]);
     if (c.r[4].w[0] == kLines) return line_said(c.r[5].w[0]), 0;
+    if (c.r[4].w[0] == 1 && dw5::speaks(c.r[5].w[0])) return dw5::cries(c, c.r[5].w[0], 1);
     if (c.r[4].w[0] == 1 && figures::tone_of(c.r[5].w[0])) return figures::tone_cries(c, c.r[5].w[0], 1);
     if (c.r[4].w[0] != 1 || c.r[5].w[0] < kFirstVoice) return 0;
     if (own_cries(c.r[5].w[0])) return cries_sound(c, c.r[5].w[0]);
@@ -496,6 +515,12 @@ std::uint32_t cry(Cpu &c) {  // 0x19A7D0: a0 the bank of the player, a1 the note
 constexpr std::uint32_t kLinesEach = 7, kAccepts = 3;
 std::uint32_t duel_line(Cpu &c) {  // 0x20D250: a0 the block of lines, a1 the number of the line
     static constexpr const char *kLines[] = {"I accept!@0406", "@0414", "I accept your challenge!@0422", "Are you quite finished?@0430", "Hah! All right!@0438", "Enough talk! Let's go!@0446"};
+    static const bool log = std::getenv("DW4_DW5_LOG") != nullptr;
+    if (log && c.r[4].w[0] == 1) std::fprintf(stderr, "[dw5] duel: line %u of voice %u\n", c.r[5].w[0] % kLinesEach, c.r[5].w[0] / kLinesEach);
+    if (c.r[4].w[0] == 1 && c.r[5].w[0] % kLinesEach == kAccepts && dw5::speaks(c.r[5].w[0] / kLinesEach)) {
+        set(c.r[2], dw5::duel_line(c.r[5].w[0] / kLinesEach));
+        return c.r[31].w[0] | kReturn;
+    }
     const std::uint32_t voice = c.r[5].w[0] / kLinesEach - kFirstVoice;
     if (c.r[4].w[0] != 1 || c.r[5].w[0] % kLinesEach != kAccepts || voice >= std::size(kLines)) return 0;
     const char *line = kLines[voice];

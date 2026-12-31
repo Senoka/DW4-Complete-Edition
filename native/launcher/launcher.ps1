@@ -25,7 +25,7 @@ $OwnFile = Join-Path $Saves 'launcher.txt'
 $LogFile = Join-Path $Native 'setup.log'
 $PlayFile = Join-Path $Root 'Play DW4 Complete Edition.cmd'
 [Dw4.Discs]::Python = Join-Path $Engine 'tools\portable\python\python.exe'; [Dw4.Discs]::Script = Join-Path $Native 'discs.py'  # they look into .chd files
-$Titles = @{ XL = 'Xtreme Legends'; EMPIRES = 'Empires'; DW2 = 'Dynasty Warriors 2' }
+$Titles = @{ XL = 'Xtreme Legends'; EMPIRES = 'Empires'; DW2 = 'Dynasty Warriors 2'; SW1 = 'Samurai Warriors: Xtreme Legends' }
 $Utf8 = New-Object Text.UTF8Encoding $false
 
 $reader = [Xml.XmlReader]::Create((Join-Path $PSScriptRoot 'window.xaml'))
@@ -115,6 +115,7 @@ function Test-Disc([string]$key) { $State.Discs[$key] -and (Test-Path -LiteralPa
 function Test-Discs { Test-Disc 'XL' }  # Dynasty Warriors 4 itself is not needed: all of it is on this disc too
 function Test-EmpiresBuilt { Test-Path -LiteralPath (Join-Path $Engine 'games\dw4ce\menu_emp.bin') }  # port.sh makes it only with the disc of Empires
 function Test-Dw2Built { Test-Path -LiteralPath (Join-Path $Engine 'games\dw4ce\dw2.bin') }  # DW2 MODE: made only with the disc of Dynasty Warriors 2
+function Test-Sw1Built { Test-Path -LiteralPath (Join-Path $Engine 'games\dw4ce\sw1.made') }  # the characters of Samurai Warriors likewise
 function Test-Ready { Test-Path -LiteralPath (Join-Path $Engine 'ready\made.txt') }  # the download, with everything in it; else the source code alone
 function Test-Update {  # a newer download was unpacked over the old one
     if (-not (Test-Ready) -or -not (Test-Built)) { return $false }
@@ -130,7 +131,7 @@ function Read-Discs {
 }
 
 function Save-Discs {
-    $lines = foreach ($k in 'XL', 'EMPIRES', 'DW2') { if ($State.Discs[$k]) { "$k=" + $State.Discs[$k].Replace('\', '/') } }
+    $lines = foreach ($k in 'XL', 'EMPIRES', 'DW2', 'SW1') { if ($State.Discs[$k]) { "$k=" + $State.Discs[$k].Replace('\', '/') } }
     [IO.File]::WriteAllText($DiscFile, (@($lines) -join "`n") + "`n", $Utf8)
 }
 
@@ -150,17 +151,17 @@ function Show-HomeNote([string]$text) {
 }
 
 function Update-Setup {
-    foreach ($k in 'XL', 'EMPIRES', 'DW2') {
+    foreach ($k in 'XL', 'EMPIRES', 'DW2', 'SW1') {
         $there = Test-Disc $k
         $Ui["Disc$k"].Text = if ($there) { $State.Discs[$k].Replace('/', '\') } elseif ($State.Search) { 'Looking...' } elseif ($State.Discs[$k]) { 'No longer at ' + $State.Discs[$k].Replace('/', '\') } `
-            elseif ($k -eq 'EMPIRES') { 'Optional. Without it there is no Empire Mode, and OFFICER EDIT is the old one' } elseif ($k -eq 'DW2') { 'Optional. Adds DW2 Mode, the eight battlefields of Dynasty Warriors 2' } else { 'Still needed (USA version)' }
+            elseif ($k -eq 'EMPIRES') { 'Optional. Without it there is no Empire Mode, and OFFICER EDIT is the old one' } elseif ($k -eq 'DW2') { 'Optional. Adds DW2 Mode, the eight battlefields of Dynasty Warriors 2' } elseif ($k -eq 'SW1') { 'Optional. Adds its 19 characters as playable officers' } else { 'Still needed (USA version)' }
         $Ui["Disc$k"].ToolTip = $Ui["Disc$k"].Text
         $Ui["Disc$k"].Foreground = Brush 'Quiet'
         $Ui["Mark$k"].Content = Get-Mark $(if ($there) { 'done' } else { 'waiting' })
     }
     $built = Test-Built
     $Ui.Install.IsEnabled = (Test-Discs) -and -not $State.Search
-    Set-Word 'Install' $(if (-not $built) { 'SET UP' } elseif (Test-Update) { 'UPDATE' } elseif ((Test-Disc 'EMPIRES') -and -not (Test-EmpiresBuilt)) { 'ADD EMPIRES' } elseif ((Test-Disc 'DW2') -and -not (Test-Dw2Built)) { 'ADD DISC' } else { 'SET UP AGAIN' }) 1.15
+    Set-Word 'Install' $(if (-not $built) { 'SET UP' } elseif (Test-Update) { 'UPDATE' } elseif ((Test-Disc 'EMPIRES') -and -not (Test-EmpiresBuilt)) { 'ADD EMPIRES' } elseif (((Test-Disc 'DW2') -and -not (Test-Dw2Built)) -or ((Test-Disc 'SW1') -and -not (Test-Sw1Built))) { 'ADD DISC' } else { 'SET UP AGAIN' }) 1.15
     $Ui.SetupBack.Visibility = if ($built -and (Test-Discs)) { 'Visible' } else { 'Collapsed' }
     $Ui.SetupCost.Text = if (Test-Update) { 'This is a newer version than the game that is built. Your saves stay as they are.' }
         elseif ($built) { 'The game is built. Building it again is only needed after an update, or to add a game. Your saves stay as they are.' }
@@ -183,7 +184,7 @@ function Complete-Search {
         if ($a.Key) { $good++; if (-not $taken[$a.Key]) { $taken[$a.Key] = 1; $State.Discs[$a.Key] = $a.Path } }
     }
     foreach ($a in $answers) {
-        if (-not $a.Key -and -not ($good -and -not $a.Named -and $a.Text -like '*is not needed*') -and ($a.Named -or $a.Text -like 'Dynasty Warriors 4*' -or $a.Text -like 'packed*' -or (Split-Path -Leaf $a.Path) -match 'dynasty.*(4|iv\b)')) { $wrong += (Split-Path -Leaf $a.Path) + ': ' + $a.Text + '.' }
+        if (-not $a.Key -and -not ($good -and -not $a.Named -and $a.Text -like '*is not needed*') -and ($a.Named -or $a.Text -like 'Dynasty Warriors 4*' -or $a.Text -like 'packed*' -or $a.Text -like 'Samurai Warriors*' -or (Split-Path -Leaf $a.Path) -match 'dynasty.*(4|iv\b)')) { $wrong += (Split-Path -Leaf $a.Path) + ': ' + $a.Text + '.' }
     }
     if ($good) { Save-Discs }
     $Ui.SetupNote.Text = if ($wrong.Count) { @($wrong | Select-Object -First 2) -join "`n" } elseif (-not $good) { 'None of the games is in there. They have to be .iso or .chd files; Dynasty Warriors 2 can be a .cue with its .bin.' } else { '' }

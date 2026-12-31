@@ -2,6 +2,14 @@
 
 What is new in each version, the newest first. The download is on the [releases page](../../releases/latest).
 
+## New in 1.27: the characters of Samurai Warriors
+
+- **(OPTIONAL) All 19 characters of Samurai Warriors: Xtreme Legends** can be played in Xtreme Legends. They come from your own disc: drop its image (USA, `.iso` or `.chd`) onto the launcher under DISCS and choose ADD DISC, or UPDATE. Without that disc nothing changes.
+- They have a row of their own, **Samurai**, on the character select screen: Yukimura, Keiji, Nobunaga, Mitsuhide, Goemon, Kenshin, Oichi, Okuni, Kunoichi, Magoichi, Shingen, Masamune, Noh, Hanzo, Ranmaru, Hideyoshi, Yoshimoto, Tadakatsu and Ina.
+- Each has their own body in two costumes, weapons, moves, Musou, voice, portrait and painting. The looks of what their attacks throw are Dynasty Warriors 4's.
+- They play in Musou Mode, Free Mode, Challenge Mode, Versus, Xtreme Mode and DW2 Mode, not in Empires. The bodyguard squads go with them. With WEAPON LOOT on they keep their own weapons, which grow with experience; what they find is for the others.
+- The disc of Samurai Warriors itself cannot be used, only the one of its Xtreme Legends.
+
 ## New in 1.26.5: 3x resolution at full speed
 
 - **The third step of RESOLUTION is no longer slower than the fourth.** Nearly every triangle was prepared the slow way there, in every version so far. In a very large battle it ran at 34 pictures a second where the second and the fourth step ran at about 60; now it runs at about 60 too. The other steps are as they were.

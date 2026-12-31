@@ -15,6 +15,7 @@
 #include "dw4ce_addresses.hpp"
 #include "dw4ce_bars.hpp"
 #include "dw4ce_figures.hpp"
+#include "dw4ce_dw5.hpp"
 #include "dw4ce_empires.hpp"
 
 #include "ps2/disc.hpp"
@@ -830,6 +831,38 @@ constexpr Hook kHooks[] = {
     HOOK(0x206100, crowd::circle_goes_on),
     HOOK(0x203C60, crowd::strike),
     HOOK(0x13DA70, officers::record_wanted),
+    HOOK(0x13D950, dw5::records_read),
+    HOOK(0x1C8D14, dw5::items_read),
+    HOOK(0x1C8F10, dw5::weapons_wanted),
+    HOOK(0x1C8EB0, dw5::weapons_came),
+    HOOK(0x1C8E30, dw5::weapons_go),
+    HOOK(0x1CF0BC, dw5::weapon_given),
+    HOOK(0x1DE1C0, dw5::weapon_of_whom),
+    HOOK(0x1DE410, dw5::weapon_drawn),
+    HOOK(0x1DE728, dw5::weapon_was_drawn),
+    HOOK(0x145CF0, dw5::weapon_named),
+    HOOK(0x130B70, dw5::weapon_picture),
+    HOOK(0x224490, dw5::duel_stance),
+    HOOK(0x224550, dw5::duel_stance),
+    HOOK(0x20DAC0, dw5::duel_camera),
+    HOOK(0x19A650, dw5::swing),
+    HOOK(0x20827C, dw5::duel_camera),
+    HOOK(0x2082DC, dw5::duel_camera),
+    HOOK(0x13B740, dw5::weapon_value),
+    HOOK(0x1377A8, dw5::names_loaded),
+    HOOK(0x138C60, dw5::names_painted),
+    HOOK(0x1386B0, [](Cpu &c) { return dw5::name_drawn(c, 0x1386B0); }),
+    HOOK(0x138830, [](Cpu &c) { return dw5::name_drawn(c, 0x138830); }),
+    HOOK(0x1389A0, [](Cpu &c) { return dw5::name_drawn(c, 0x1389A0); }),
+    HOOK(0x624B20, officers::row_turns),
+    HOOK(0x154E00, dw5::large_wanted),
+    HOOK(0x1550D8, dw5::large_done),
+    HOOK(0x1D79B0, dw5::fingers_rest),
+    HOOK(0x1BD570, dw5::element),
+    HOOK(0x1D7A90, dw5::common_motion),
+    HOOK(0x1E26F4, dw5::thrown_read),
+    HOOK(0x1BA770, dw5::thrown_from),
+    HOOK(0x1E39F0, dw5::thrown_drawn),
     HOOK(0x13B7C0, officers::gained_wanted),
     HOOK(0x13B780, officers::edited_wanted),
     HOOK(0x13D240, officers::force_wanted),
@@ -967,8 +1000,15 @@ constexpr Hook kHooks[] = {
     HOOK(0x624018, officers::figure_waits),
     HOOK(0x624314, officers::page_input),
     HOOK(0x6246F4, officers::choice_made),
+    HOOK(0x13D0C0, officers::looks_asked),
+    HOOK(0x13D140, officers::looks_before),
+    HOOK(0x621550, officers::panel_filled),
+    HOOK(0x6201B0, officers::bar_filled),
+    HOOK(0x629E70, officers::points_filled),
+    HOOK(0x23E2C0, officers::page_filled),
     HOOK(0x624D8C, officers::stays_dark),
     HOOK(0x22110C, officers::figure_made),
+    HOOK(0x2211A8, officers::figure_costume),
     HOOK(0x2211B0, officers::figure_parts),
     HOOK(0x2206A4, officers::figure_parts_gone),
     HOOK(0x1B068C, officers::help_line),
@@ -1043,7 +1083,7 @@ constexpr Hook kHooks[] = {
     HOOK(0x1F55E0, main_menu::exit_chosen),
     HOOK(0x1F6C30, main_menu::labels_drawn),
     HOOK(0x25CA30, dw2::choose),
-    HOOK(0x145D80, dw2::name_text),
+    HOOK(0x145D80, [](Cpu &c) { const std::uint32_t to = dw2::name_text(c); return to ? to : dw5::name_asked(c); }),
     HOOK(0x12E228, dw2::free_mode),
     HOOK(0x25C460, dw2::results),
     HOOK(0x12E2C0, dw2::mode_over),
@@ -1151,6 +1191,7 @@ const Settings &settings() {
         o.unique = false;
         o.whistle = 0;
         o.fixes = false;
+        o.samurai = false;
         return o;
     }();
     const Settings &s = chosen();
@@ -1425,6 +1466,7 @@ void every_frame() {
     icons::every_frame();
     trace_turn();
     if (g_modded) menu::every_frame();
+    dw5::every_frame();
     if (g_running != Game::Other) layout::every_frame();
     if (g_running == Game::Empires) empires::every_frame();
     if (g_running != Game::Other) crowd::every_frame(), fixes::every_frame(), loot::every_frame();

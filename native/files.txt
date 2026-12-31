@@ -40,6 +40,8 @@ native/mods/build_mods.py
 native/mods/build_moves.py
 native/mods/build_names.py
 native/mods/build_portraits.py
+native/mods/build_sw1.py
+native/mods/build_sw1_tools.py
 native/mods/build_tones.py
 native/mods/build_unique.py
 native/mods/build_voices.py
@@ -83,6 +85,8 @@ native/ps2-native-recomp/host/dw4ce_draw.hpp
 native/ps2-native-recomp/host/dw4ce_dw2.cpp
 native/ps2-native-recomp/host/dw4ce_dw2.hpp
 native/ps2-native-recomp/host/dw4ce_dw2_page.cpp
+native/ps2-native-recomp/host/dw4ce_dw5.cpp
+native/ps2-native-recomp/host/dw4ce_dw5.hpp
 native/ps2-native-recomp/host/dw4ce_edited.cpp
 native/ps2-native-recomp/host/dw4ce_editor.cpp
 native/ps2-native-recomp/host/dw4ce_empires.cpp

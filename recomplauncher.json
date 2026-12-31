@@ -31,11 +31,20 @@
       "help": "Adds DW2 Mode: the eight battlefields of Dynasty Warriors 2.",
       "formats": [{"type": "file", "extensions": ["cue", "bin", "iso"]}],
       "check": {"ids": ["SLUS-20079"]}
+    },
+    {
+      "id": "samurai",
+      "role": "dlc",
+      "optional": true,
+      "label": "Your disc of Samurai Warriors: Xtreme Legends (.iso or .chd), USA, SLUS-21080",
+      "help": "Adds its 19 characters as playable officers of Xtreme Legends.",
+      "formats": [{"type": "file", "extensions": ["iso", "chd"]}],
+      "check": {"ids": ["SLUS-21080"]}
     }
   ],
   "prepare": {
     "program": ["Play DW4 Complete Edition.cmd"],
-    "args": ["--prepare", "--game={input:game}", "--empires={input:empires}", "--dw2={input:dw2}"],
+    "args": ["--prepare", "--game={input:game}", "--empires={input:empires}", "--dw2={input:dw2}", "--samurai={input:samurai}"],
     "label": "Making the game from your discs",
     "done": ["{install}/native/ps2-native-recomp/build/native-dw4ce/DW4CompleteEdition.exe", "{install}/native/ps2-native-recomp/build/native-dw4ce/made.txt"]
   },
@@ -47,6 +56,12 @@
     "{data}/saves/dw4ce.ps2",
     "{data}/saves/dw4ce.ps2.officers",
     "{data}/saves/dw4ce.ps2.edited",
+    "{data}/saves/dw4ce.ps2.weapons",
+    "{data}/saves/dw4ce.ps2.force",
+    "{data}/saves/dw4ce.ps2.gear",
+    "{data}/saves/dw4ce.ps2.xtreme",
+    "{data}/saves/dw4ce.ps2.dw2",
+    "{data}/saves/dw4ce.ps2.sw1",
     "{data}/saves/graphics.ini",
     "{data}/saves/keys.ini"
   ],

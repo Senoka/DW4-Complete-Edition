@@ -12,6 +12,7 @@
 // anew or deleted, the rankings keep the name and the portrait of the moment.
 
 #include "dw4ce.hpp"
+#include "dw4ce_dw5.hpp"
 #include "dw4ce_draw.hpp"
 
 #include "ps2/memory.hpp"
@@ -46,6 +47,7 @@ void set(Reg128 &r, std::uint32_t v) { r.sd[0] = static_cast<std::int32_t>(v); }
 
 // The pictures of a name: the large one, and behind it the small one. Null without the file
 const std::uint8_t *name_pictures(std::uint32_t name) {
+    if (const std::uint8_t *own = dw5::narrow_name(name)) return own;
     static const std::vector<std::uint8_t> file = [] {
         std::vector<std::uint8_t> data;
         const std::string path = g_options.game_dir + "/names.bin";
@@ -186,6 +188,7 @@ std::uint32_t rank_asked(Cpu &c) {  // 0x2213B0: a0 the table, a1 the place, who
 // A picture of these pages has been loaded, to v0. The two sheets are known by their size
 std::uint32_t rankings_sheet(Cpu &c) {  // 0x632D04 in the select overlay, 0x62CFF0 in that of the results
     const std::uint32_t file = c.r[2].w[0];
+    dw5::test_rankings();
     if (file < 0x100000 || file > 0x1F00000 || file & 3 || ld32(file) != 0x324D4954) return 0;
     const std::uint32_t wide = ld16(file + 0x24), high = ld16(file + 0x26), pixels = file + 0x40;
     if (wide == 184 && high == 672) {  // two columns of 92 x 32, two pixels a byte
@@ -241,7 +244,7 @@ void name_drawn(draw::Packet &p, const std::string &s, int x, int y, int wide, i
 
 std::string name_text(std::uint32_t record) {
     std::string s;
-    for (std::uint32_t at = ld32(kNamePointers + name_of(record) * 4); at && ld8(at) && s.size() < 32; ++at) s += static_cast<char>(ld8(at));
+    for (std::uint32_t at = dw5::is(record) ? dw5::name_text(name_of(record)) : ld32(kNamePointers + name_of(record) * 4); at && ld8(at) && s.size() < 32; ++at) s += static_cast<char>(ld8(at));
     return s;
 }
 }  // namespace
@@ -286,6 +289,7 @@ std::uint32_t xtreme_ranked(Cpu &c) {  // 0x2DD958: somebody new is at place s5,
     return 0;
 }
 std::uint32_t name_written(Cpu &c) {  // 0x138B20: a name is put into a packet, a2 and a3 where, t0 how far in front, t1 how wide; s3 the place on both pages
+    if (const std::uint32_t to = dw5::name_drawn(c, 0x138B20)) return to;
     const std::uint32_t from = c.r[31].w[0], place = c.r[19].w[0];
     if ((from != 0x61FD58 && from != 0x62C734) || ld32(from - 8) != kWritesName || !ours_ranked(place)) return 0;
     const std::uint32_t record = rank_record(kRankPlaces + place);

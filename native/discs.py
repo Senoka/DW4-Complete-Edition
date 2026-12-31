@@ -4,9 +4,9 @@
   python discs.py find <folder of native/> <image or folder> ...     looks at the images, says what each one is and writes discs.txt
   python discs.py unpack <folder of native/> <extracted folder>      the programs and the table of contents of every disc found
   python discs.py plain <folder of native/> <folder for .iso files>  makes an .iso of every disc that is a .chd
-  python discs.py look <image>                                       one line: XL|, EMPIRES|, DW2| or | and what the image is (discs.cs asks for .chd files)
+  python discs.py look <image>                                       one line: XL|, EMPIRES|, DW2|, SW1| or | and what the image is (discs.cs asks for .chd files)
 
-A disc is known by its program, never by the name of the file. discs.txt holds one line for each: XL=, EMPIRES= and DW2=; env.sh and
+A disc is known by its program, never by the name of the file. discs.txt holds one line for each: XL=, EMPIRES=, DW2= and SW1=; env.sh and
 the launcher read it. Exit code of "find": 0 when Xtreme Legends is there (the others are optional), else 1. Dynasty Warriors 2 is a CD: a .cue with its .bin, or an .iso. An image may be an .iso or a .chd; the
 game itself reads .iso files, so the setup turns a .chd into one (plain)."""
 import fnmatch
@@ -27,7 +27,9 @@ GAMES = [
     ('XL', 'xl', 'Dynasty Warriors 4: Xtreme Legends', 'SLUS_208.12', '0369de24020b3eec441ac3e4d2e642a00ea886d7', 3620831232),
     ('EMPIRES', 'emp', 'Dynasty Warriors 4: Empires', 'SLUS_209.38', '5ff7ba1071543719a64708776b044dd3d846dbbb', 3740958720),
     ('DW2', '', 'Dynasty Warriors 2', 'SLUS_200.79', 'f81c15fecd8a4bb7771640bc633734949b13dac7', 566812672),  # (as far as its last file with data; music follows)
+    ('SW1', '', 'Samurai Warriors: Xtreme Legends', 'SLUS_210.80', 'a654ecb4d3028eefc901541d44de94fc61c14b9f', 4697882624),
 ]
+SAMURAI_ALONE = 'SLUS_208.78'  # Samurai Warriors itself
 NOT_NEEDED = 'SLUS_206.53'  # Dynasty Warriors 4 itself: all of it, down to every film, is on the disc of Xtreme Legends too
 REGIONS = {'SLUS': 'USA', 'SCUS': 'USA', 'SLES': 'European', 'SCES': 'European', 'SLPM': 'Japanese', 'SLPS': 'Japanese', 'SCPS': 'Japanese', 'SLKA': 'Korean',
            'SCKA': 'Korean', 'SLAJ': 'Asian', 'SCAJ': 'Asian'}
@@ -110,6 +112,23 @@ def read(image, entry):
     return disc.read_at(image, sector, 0, size)
 
 
+def opened(path):
+    """An image for whoever only reads: seek and read as in an .iso."""
+    path = track(path)
+    if is_chd(path) or is_raw(path):
+        return Unpacked(path) if is_chd(path) else Raw(path)
+    file = open(path, 'rb')
+    file.size = os.path.getsize(path)
+    return file
+
+
+def program_of(file, name):
+    """The program `name` in the first folder of an opened image, or None."""
+    image = disc.Image('', file)
+    entry = image.find(name)
+    return read(image, entry) if entry is not None else None
+
+
 def look(path):
     """(key, text): the key of a game that can be used or None, and what to tell the player."""
     if os.path.splitext(path)[1].lower() in PACKED:
@@ -130,6 +149,8 @@ def look(path):
         return None, 'not a PlayStation 2 game disc'
     if name == NOT_NEEDED:
         return None, 'Dynasty Warriors 4 is not needed: all of it is on the disc of Xtreme Legends too'
+    if name == SAMURAI_ALONE:
+        return None, 'Samurai Warriors itself cannot be used, its Xtreme Legends has all of its characters: that disc is needed'
     for key, _, title, wanted, sha1, whole in GAMES:
         if name == wanted:
             if key == 'DW2' and is_chd(path):
@@ -152,7 +173,7 @@ def images(places):
                 if folder.count(os.sep) - place.rstrip('/\\').count(os.sep) >= 2:
                     folders.clear()
                 for name in sorted(files):
-                    if os.path.splitext(name)[1].lower() == '.iso' or (os.path.splitext(name)[1].lower() in PACKED | {'.chd'} and re.search(r'dynasty.*(4|iv\b)', name, re.I)) \
+                    if os.path.splitext(name)[1].lower() == '.iso' or (os.path.splitext(name)[1].lower() in PACKED | {'.chd'} and re.search(r'dynasty.*(4|iv\b)|samurai.*(xtreme|xl\b)', name, re.I)) \
                             or (os.path.splitext(name)[1].lower() in CD | {'.chd'} and re.search(r'dynasty.*(2|ii\b)', name, re.I) and not re.search(r'track 0*([2-9]|1\d)', name, re.I)):
                         yield os.path.join(folder, name), False
         else:
@@ -173,7 +194,7 @@ def find(native, places):
     write(native, found)
     print()
     for key, _, title, _, _, _ in GAMES:
-        print('%-36s %s' % (title, 'found' if key in found else 'not found' + {'EMPIRES': ' (optional: without it there is no EMPIRE MODE)', 'DW2': ' (optional: without it there is no DW2 MODE)'}.get(key, ' (needed)')))
+        print('%-36s %s' % (title, 'found' if key in found else 'not found' + {'EMPIRES': ' (optional: without it there is no EMPIRE MODE)', 'DW2': ' (optional: without it there is no DW2 MODE)', 'SW1': ' (optional: without it the characters of Samurai Warriors are not there)'}.get(key, ' (needed)')))
     return 0 if 'XL' in found else 1
 
 
@@ -189,7 +210,7 @@ def plain(native, folder, tool, part):
     told how far it is. Answers with what went wrong, or nothing. An image that is there already is not unpacked again."""
     found = known(native)
     for key, _, title, _, _, whole in GAMES:
-        if key not in found or not is_chd(found[key]):
+        if key not in found or not is_chd(found[key]) or key == 'SW1':  # (that one is only read while the game is made, mods/build_sw1.py can do it as it is)
             continue
         iso = os.path.join(folder, title.replace(':', '') + ' (USA).iso')
         if not (os.path.exists(iso) and os.path.getsize(iso) == whole and look(iso)[0] == key):
@@ -220,7 +241,7 @@ def known(native):
 def unpack(native, target):
     discs = known(native)
     for key, folder, title, program, sha1, _ in GAMES:
-        if key not in discs or not folder:  # (Dynasty Warriors 2: mods/build_dw2.py reads its disc)
+        if key not in discs or not folder:  # (mods/build_dw2.py and build_sw1.py read theirs)
             continue
         there = os.path.join(target, folder)
         done = os.path.join(there, program)

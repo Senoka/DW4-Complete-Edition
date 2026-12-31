@@ -7,6 +7,7 @@
 // So whatever the game's memory has no room for gets a place in a reserve behind it. As long as everything fits nothing is different. The list of what is in
 // use is in the game's memory too, so that saved states have it.
 #include "dw4ce.hpp"
+#include "dw4ce_addresses.hpp"
 #include "dw4ce_figures.hpp"
 
 #include "ps2/memory.hpp"
@@ -22,7 +23,7 @@ using namespace ps2;
 
 namespace {
 
-constexpr std::uint32_t kBegin = kWidePagesMore + kWidePagesMoreSize, kEnd = kRamSize - 0x100000;  // the second 128 MB, but for the last one (kinds in dw4ce_addresses.hpp)
+constexpr std::uint32_t kBegin = kWidePagesMore + kWidePagesMoreSize, kEnd = dw4ce::own::kGuests.at;  // the second 128 MB, but for the last 1.5 (kinds in dw4ce_addresses.hpp)
 constexpr std::uint32_t kMark = 0x45565352, kCount = kBegin + 4, kBlocks = kBegin + 16, kMostBlocks = 60000;  // each block: where, how large; by address
 constexpr std::uint32_t kFiles = kBegin + 0x80000, kMostFiles = 4096, kFilesCount = kBegin + 8, kFilesLinked = kBegin + 12, kFirst = kFiles + kMostFiles * 16;
 static_assert(kBlocks + kMostBlocks * 8 <= kFiles);

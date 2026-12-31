@@ -18,6 +18,7 @@
 #include "dw4ce_addresses.hpp"
 #include "dw4ce_figures.hpp"
 #include "dw4ce_guest.hpp"
+#include "dw4ce_dw5.hpp"
 
 #include "ps2/disc.hpp"
 #include "ps2/generated.hpp"
@@ -122,6 +123,7 @@ bool for_others_only(std::uint32_t style) { return style == 46 || style == 50 ||
 
 std::uint32_t moves_wanted(Cpu &c) {  // 0x1CBC80: the styles this battle needs are about to be put together
     figures::battle();
+    dw5::battle();
     unique::battle(c);
     const bool wanted = officer_plays(0) || officer_plays(1);
     for (const Row &row : moves().rows)
@@ -150,7 +152,7 @@ std::uint32_t moves_wanted(Cpu &c) {  // 0x1CBC80: the styles this battle needs 
 // player can do; those for the others lack the jump charge, for example.
 std::uint32_t rank_of(Cpu &c) {  // 0x1C8B00: a0 the person; the rank, or 7 for one who leads nobody
     constexpr std::uint32_t kAttacks = 14;  // where a row has the number of the file with the attacks
-    if (c.r[4].w[0] > 1 || !officer_plays(c.r[4].w[0]) || moves().rows.empty() || ld16(kStyles + moves().rows[0].style * kStyleSize + kAttacks) < kFirstFile) return 0;
+    if (c.r[4].w[0] > 1 || !officer_plays(c.r[4].w[0]) || dw5::is(ld16(player_at(c.r[4].w[0]) + kPlayerInBattle)) || moves().rows.empty() || ld16(kStyles + moves().rows[0].style * kStyleSize + kAttacks) < kFirstFile) return 0;
     set(c.r[2], 0);
     return c.r[31].w[0] | kReturn;
 }
@@ -161,7 +163,7 @@ std::uint32_t file_wanted(Cpu &c) {  // 0x130140 and 0x130800
     static const bool log = std::getenv("DW4_FILES") != nullptr;  // DW4_FILES=1: which files (one less than in the .IDX) are asked for, and by whom
     if (log) std::fprintf(stderr, "[file] f%llu %u from %X (s0-s5 %X %X %X %X %X %X)\n", static_cast<unsigned long long>(frame_count()), number, c.r[31].w[0], c.r[16].w[0], c.r[17].w[0], c.r[18].w[0], c.r[19].w[0], c.r[20].w[0], c.r[21].w[0]);
     if (std::uint32_t ours = number; dw2::file(c, ours, c.r[31].w[0])) return set(c.r[4], ours), 0;
-    if (std::uint32_t figure = number; figures::file(figure)) return set(c.r[4], figure), editor::reads_now(c) ? c.r[31].w[0] | kReturn : 0;
+    if (std::uint32_t figure = number; figures::file(figure) || dw5::file(figure)) return set(c.r[4], figure), editor::reads_now(c) ? c.r[31].w[0] | kReturn : 0;
     if (number < kFirstFile || number - kFirstFile >= moves().places.size()) return editor::reads_now(c) ? c.r[31].w[0] | kReturn : 0;
     const Place &p = moves().places[number - kFirstFile];
     for (std::uint32_t i = 0; i < p.size; ++i) st8(p.address + i, moves().file[p.at + i]);

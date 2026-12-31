@@ -34,6 +34,7 @@ struct Settings {
     int shadows = 0, shadow_reach = 2, shade = 0, light = 0, surfaces = 0, glow = 0, colors = 0, sunbeams = 0, lens = 0, edges = 0;
     bool turn_lock = true; // an attack turns to the one it hits, whatever the stick says. Off: as in Empires, where the stick comes first (Xtreme Legends only)
     int upscaling = 0;     // how a picture smaller than the screen is enlarged: 0 plainly, 1 with AMD's FSR 1 (ps2/video.hpp)
+    bool samurai = true;   // the characters of Samurai Warriors, when their files are there (dw4ce_dw5.cpp)
     int whistle = 1;       // HORSE WHISTLE: the player's horse comes (dw4ce_whistle.cpp). 0 off, 1 with L3, 2 with up on the D-pad
     // from the lists of players (dw4ce_fixes.cpp)
     int names = 0;         // NAMES AND LIFE: 0 they come and go, 1 always, 2 always over those with a name (officers, captains, messengers), over the others when the player has them on (L2)
@@ -446,8 +447,8 @@ inline bool made(std::uint32_t number) { return number - 42 < 4; }  // the offic
 void draw_versus_name(std::uint32_t number, std::uint32_t pixels);
 void draw_eyes(std::uint32_t portrait, std::uint32_t strip, std::uint32_t palette);
 // the list of them on the character select screen (dw4ce_officer_list.cpp)
-std::uint32_t select_begins(ps2::Cpu &), lists_made(ps2::Cpu &), select_input(ps2::Cpu &), figure_wanted(ps2::Cpu &), figure_ordered(ps2::Cpu &), figure_waits(ps2::Cpu &),
-    page_input(ps2::Cpu &), choice_made(ps2::Cpu &), stays_dark(ps2::Cpu &), figure_made(ps2::Cpu &), figure_parts(ps2::Cpu &), figure_parts_gone(ps2::Cpu &), help_line(ps2::Cpu &), figures_drawn(ps2::Cpu &);
+std::uint32_t row_turns(ps2::Cpu &), select_begins(ps2::Cpu &), lists_made(ps2::Cpu &), select_input(ps2::Cpu &), figure_wanted(ps2::Cpu &), figure_ordered(ps2::Cpu &), figure_waits(ps2::Cpu &),
+    page_input(ps2::Cpu &), looks_asked(ps2::Cpu &), panel_filled(ps2::Cpu &), bar_filled(ps2::Cpu &), looks_before(ps2::Cpu &), points_filled(ps2::Cpu &), page_filled(ps2::Cpu &), choice_made(ps2::Cpu &), stays_dark(ps2::Cpu &), figure_made(ps2::Cpu &), figure_costume(ps2::Cpu &), figure_parts(ps2::Cpu &), figure_parts_gone(ps2::Cpu &), help_line(ps2::Cpu &), figures_drawn(ps2::Cpu &);
 }
 
 // Large squads (dw4ce_crowd.cpp)

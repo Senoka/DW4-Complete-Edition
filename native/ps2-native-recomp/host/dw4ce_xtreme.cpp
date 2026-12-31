@@ -9,6 +9,7 @@
 #include "dw4ce.hpp"
 #include "dw4ce_addresses.hpp"
 #include "dw4ce_draw.hpp"
+#include "dw4ce_dw5.hpp"
 #include "dw4ce_files.hpp"
 #include "dw4ce_guest.hpp"
 #include "ps2/memory.hpp"
@@ -42,6 +43,7 @@ struct Head {
     std::uint32_t version = 1, slots = kSlots, size = sizeof(Slot);
 };
 std::array<Slot, kSlots> g_slots;
+std::array<std::array<std::uint8_t, dw5::kXtremeKept>, kSlots> g_guests{};  // and the characters of Samurai Warriors: at the end of the file, which older versions do not read
 std::string g_file;
 bool g_there = false;   // there is a file: somebody has used it
 bool g_again = false;   // the page closes only to open again
@@ -49,7 +51,7 @@ bool g_again = false;   // the page closes only to open again
 std::string path() { return g_options.memcard_path.empty() ? std::string{} : g_options.memcard_path + ".xtreme"; }
 void load() {
     if (g_file == path()) return;
-    g_file = path(), g_slots = {}, g_there = false;
+    g_file = path(), g_slots = {}, g_guests = {}, g_there = false;
     std::FILE *f = g_file.empty() ? nullptr : (files::settle(), os::open(g_file, "rb"));
     if (!f) return;
     Head h;
@@ -57,6 +59,7 @@ void load() {
     std::vector<Slot> all(kSlots);
     if (std::fread(&h, sizeof h, 1, f) == 1 && !std::memcmp(&h, &want, sizeof h) && std::fread(all.data(), sizeof(Slot), kSlots, f) == kSlots) {
         std::copy(all.begin(), all.end(), g_slots.begin()), g_there = true;
+        if (std::fread(g_guests.data(), sizeof g_guests, 1, f) != 1) g_guests = {};
         std::fprintf(stderr, "[xtreme] the saves of Xtreme Mode were read\n");
     } else {
         std::fprintf(stderr, "[xtreme] %s is not a file of this version, it is left alone\n", g_file.c_str());
@@ -66,8 +69,8 @@ void load() {
 void save() {
     if (path().empty()) return;
     const Head h;
-    std::vector<std::uint8_t> file(sizeof h + sizeof g_slots);
-    std::memcpy(file.data(), &h, sizeof h), std::memcpy(file.data() + sizeof h, g_slots.data(), sizeof g_slots);
+    std::vector<std::uint8_t> file(sizeof h + sizeof g_slots + sizeof g_guests);
+    std::memcpy(file.data(), &h, sizeof h), std::memcpy(file.data() + sizeof h, g_slots.data(), sizeof g_slots), std::memcpy(file.data() + sizeof h + sizeof g_slots, g_guests.data(), sizeof g_guests);
     files::keep(path(), std::move(file));
     g_there = true;
 }
@@ -81,12 +84,13 @@ void put_away() {
     s.used = 1;
     for (std::uint32_t i = 0; i < kSize; ++i) s.block[i] = static_cast<std::uint8_t>(ld8(kBlock + i));
     officers::xtreme_kept(s.gained.data());
+    if (dw5::on()) dw5::xtreme_kept(g_guests[slot()].data());
 }
 void change(Cpu &c, std::uint32_t to) {
     put_away();
     if (const Slot &s = g_slots[to]; s.used) {
         for (std::uint32_t i = 0; i < kSize; ++i) st8(kBlock + i, s.block[i]);
-        officers::xtreme_keep(s.gained.data());
+        officers::xtreme_keep(s.gained.data()), dw5::xtreme_keep(g_guests[to].data());
     } else {
         Guest(c).call(0x2D9340);  // as on a new card
     }

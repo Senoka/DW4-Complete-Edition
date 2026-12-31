@@ -79,15 +79,18 @@
       <StackPanel VerticalAlignment="Top">
         <ContentControl x:Name="SetupHead" FontSize="30" HorizontalAlignment="Left" Focusable="False"/>
         <TextBlock Style="{StaticResource Text}" Margin="0,8,0,14" Text="Drop your disc images (.iso or .chd, Dynasty Warriors 2 also .cue and .bin), or the folder they are in, onto this window. They are only read, never changed."/>
-        <Grid Margin="0,0,0,12"><Grid.ColumnDefinitions><ColumnDefinition Width="42"/><ColumnDefinition/></Grid.ColumnDefinitions>
+        <Grid Margin="0,0,0,8"><Grid.ColumnDefinitions><ColumnDefinition Width="42"/><ColumnDefinition/></Grid.ColumnDefinitions>
           <ContentControl x:Name="MarkXL" VerticalAlignment="Center" HorizontalAlignment="Left" Focusable="False"/>
           <StackPanel Grid.Column="1"><TextBlock Text="Dynasty Warriors 4: Xtreme Legends" FontSize="20"/><TextBlock x:Name="DiscXL" FontSize="15" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/></StackPanel></Grid>
-        <Grid Margin="0,0,0,12"><Grid.ColumnDefinitions><ColumnDefinition Width="42"/><ColumnDefinition/></Grid.ColumnDefinitions>
+        <Grid Margin="0,0,0,8"><Grid.ColumnDefinitions><ColumnDefinition Width="42"/><ColumnDefinition/></Grid.ColumnDefinitions>
           <ContentControl x:Name="MarkEMPIRES" VerticalAlignment="Center" HorizontalAlignment="Left" Focusable="False"/>
           <StackPanel Grid.Column="1"><TextBlock Text="Dynasty Warriors 4: Empires" FontSize="20"/><TextBlock x:Name="DiscEMPIRES" FontSize="15" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/></StackPanel></Grid>
-        <Grid Margin="0,0,0,12"><Grid.ColumnDefinitions><ColumnDefinition Width="42"/><ColumnDefinition/></Grid.ColumnDefinitions>
+        <Grid Margin="0,0,0,8"><Grid.ColumnDefinitions><ColumnDefinition Width="42"/><ColumnDefinition/></Grid.ColumnDefinitions>
           <ContentControl x:Name="MarkDW2" VerticalAlignment="Center" HorizontalAlignment="Left" Focusable="False"/>
           <StackPanel Grid.Column="1"><TextBlock Text="Dynasty Warriors 2" FontSize="20"/><TextBlock x:Name="DiscDW2" FontSize="15" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/></StackPanel></Grid>
+        <Grid Margin="0,0,0,8"><Grid.ColumnDefinitions><ColumnDefinition Width="42"/><ColumnDefinition/></Grid.ColumnDefinitions>
+          <ContentControl x:Name="MarkSW1" VerticalAlignment="Center" HorizontalAlignment="Left" Focusable="False"/>
+          <StackPanel Grid.Column="1"><TextBlock Text="Samurai Warriors: Xtreme Legends" FontSize="20"/><TextBlock x:Name="DiscSW1" FontSize="15" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/></StackPanel></Grid>
         <StackPanel Orientation="Horizontal" Margin="32,0,0,0">
           <Button x:Name="PickFolder" Style="{StaticResource Word}" Margin="0,0,26,0"/>
           <Button x:Name="PickFiles" Style="{StaticResource Word}"/>

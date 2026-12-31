@@ -21,7 +21,7 @@ UNPACKED = os.path.join(ROOT, 'extracted')
 GAMES = {'ce': ('XL', 'dw4ce', 'SLUS_208.12', 'xl'), 'xl': ('XL', 'dw4xl', 'SLUS_208.12', 'xl'), 'dw4': ('DW4', 'dw4', 'SLUS_206.53', 'dw4'),
          'emp': ('EMPIRES', 'dw4emp', 'SLUS_209.38', 'emp'), 'emp0': ('EMPIRES', 'dw4emp0', 'SLUS_209.38', 'emp')}
 BESIDE = {'XL': 'Dynasty Warriors 4 - Xtreme Legends (USA).iso', 'DW4': 'Dynasty Warriors 4 (USA).iso', 'EMPIRES': 'Dynasty Warriors 4 - Empires (USA).iso',
-          'DW2': 'Dynasty Warriors 2 (USA) (Track 1).bin'}
+          'DW2': 'Dynasty Warriors 2 (USA) (Track 1).bin', 'SW1': 'Samurai Warriors - Xtreme Legends (USA).iso'}
 
 
 def discs():
@@ -48,14 +48,30 @@ def numbers(word, files):
     return [a for f in files for a in re.findall(word + r'\(0x([0-9A-Fa-f]+)', open(f, encoding='utf-8').read())]
 
 
+def said_by(makers):
+    """What the scripts say that make something. By that, not by their dates: those in a zip are the packer's clock, and an update looked older than what a player further east had made"""
+    return hashlib.sha256(b''.join(open(os.path.join(HERE, 'mods', name), 'rb').read() for name in makers)).hexdigest()
+
+
+def samurai(image, there, folder):
+    """The 19 characters of Samurai Warriors, from the player's disc of its Xtreme Legends (host/dw4ce_dw5.cpp). As with DW2 MODE: without the disc what was made before stays."""
+    if not os.path.exists(image['SW1']):
+        return
+    said, note = said_by(('build_sw1.py', 'build_sw1_tools.py', 'build_names.py')), os.path.join(folder, 'sw1.made')
+    files = [os.path.join(folder, 'sw1_%02d.bin' % k) for k in range(19)] + [os.path.join(folder, 'sw1_row.bin')]
+    if all(os.path.exists(f) for f in files) and os.path.exists(note) and open(note).read() == said:
+        return
+    run('mods/build_sw1.py', image['SW1'], image['XL'], os.path.join(there, 'LINKDATA.IDX'), os.path.join(there, 'SLUS_208.12'), folder)
+    with open(note, 'w') as f:
+        f.write(said)
+
+
 def stages(image, target):
     """DW2 MODE: the eight stages of Dynasty Warriors 2, from the player's disc of it (host/dw4ce_dw2.cpp). Without that disc what was made before stays; it is
     made anew only when what makes it has changed."""
     if not os.path.exists(image['DW2']):
         return
-    makers = [os.path.join(HERE, 'mods', name) for name in ('build_dw2.py', 'build_dw2_armies.py', 'build_dw2_brief.py')]
-    # By what they say, not by their dates: those in a zip are the packer's clock, and an update looked older than what a player further east had made
-    said = hashlib.sha256(b''.join(open(m, 'rb').read() for m in makers)).hexdigest()
+    said = said_by(('build_dw2.py', 'build_dw2_armies.py', 'build_dw2_brief.py'))
     note = target + '.made'
     if os.path.exists(target) and os.path.exists(note) and open(note).read() == said:
         return
@@ -93,6 +109,7 @@ def prepare(game):
     if game == 'ce':
         run('mods/build_mods.py', elf, out)
         stages(image, made('dw2.bin'))
+        samurai(image, there, out)
     if game == 'emp':
         run('mods/build_emp.py', elf, out, os.path.join(ENGINE, 'host', 'dw4ce_empires_limits.cpp'))
     # the programs of the vector processors, which the translator cannot find in the game

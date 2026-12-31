@@ -7,12 +7,14 @@
 #include "dw4ce.hpp"
 
 #include "dw4ce_addresses.hpp"
+#include "dw4ce_dw5.hpp"
 #include "dw4ce_guest.hpp"
 #include "ps2/disc.hpp"
 #include "ps2/os.hpp"
 #include "ps2/memory.hpp"
 #include "ps2/system.hpp"
 
+#include <array>
 #include <bit>
 #include <cstdio>
 #include <cstdlib>
@@ -106,50 +108,34 @@ int side() {  // DW2's side the player fights on
 }
 
 // Eight officers of Dynasty Warriors 2 are not in this game. Others stand in for them (PEOPLE in mods/build_dw2_armies.py), and bear their names in that stage.
-// The game paints the names of created officers into a sheet of its own in the card's memory, four beside one another, from number 0x160 on; the places from
-// 0x184 on are free there. Its own routine (0x138C60) takes eight letters at most, so the letters are set here
+// They are painted into the sheet with the names of created officers, behind those of Samurai Warriors (paint_names in dw4ce_dw5.cpp)
 namespace {
-constexpr std::uint32_t kNewNames = 0x184, kNameTexts = own::kDw2.at + 0x1E00;
+constexpr std::uint32_t kNewNames = dw5::kLentName, kNameTexts = own::kDw2.at + 0x1E00;
 constexpr struct {
     std::uint8_t stage;
     std::uint16_t record;
     const char *name;
 } kOthers[] = {{6, 234, "Huang Quan"}, {0, 57, "Lu Zhi"}, {0, 163, "Zhang Chao"}, {0, 247, "Liu Yan"}, {0, 162, "Zou Jing"}, {2, 148, "Liu Yan"}, {2, 99, "Han Xun"}, {3, 104, "Chen Dao"}};
 
-void name_painted(const Cpu &c, std::uint32_t which, const char *name) {
-    constexpr std::uint32_t kLetters = 0x300980, kWidths = 0x300600, kPaint = own::kDw2.at + 0x1800;  // 128 x 20, two dots a byte
-    std::uint8_t ink[20][144]{};
-    std::uint32_t along = 0;
-    for (const char *s = name; *s && along < 120; ++s) {
-        const std::uint32_t letter = static_cast<std::uint8_t>(*s) - 32u;
-        for (std::uint32_t y = 0; y < 20; ++y)
-            for (std::uint32_t x = 0; x < 16; ++x) ink[y][along + x] |= ld8(kLetters + letter * 160 + y * 8 + x / 2) >> (x & 1) * 4 & 15;
-        const std::uint32_t wide = ld32(kWidths + letter * 4);
-        along += wide + (wide < 16);
-    }
-    for (std::uint32_t y = 0; y < 20; ++y)
-        for (std::uint32_t x = 0; x < 128; x += 2) st8(kPaint + y * 64 + x / 2, static_cast<std::uint8_t>(ink[y][x] | ink[y][x + 1] << 4));
-    const std::uint32_t cell = kNewNames - 0x160 + which;
-    Guest g(c);
-    // where to, how wide that is, how its dots are kept (4 bits), then the place and the size
-    const std::uint32_t args[] = {kPaint, 0x38C0, 8, 0x14, (cell & 3) * 128, (cell >> 2) * 20, 128, 20};
-    for (int i = 0; i < 8; ++i) g.arg(i, args[i]);
-    g.call(0x132F70);
-}
 void lend_names(const Cpu &c, int s) {
-    for (std::uint32_t i = 0; i < std::size(kOthers); ++i) {
-        if (kOthers[i].stage != s) continue;
-        name_painted(c, i, kOthers[i].name);
-        for (std::uint32_t k = 0; k <= std::strlen(kOthers[i].name); ++k) st8(kNameTexts + i * 16 + k, static_cast<std::uint8_t>(kOthers[i].name[k]));
-        const std::uint32_t at = ld32(0x362678) + kOthers[i].record * 24, number = kNewNames + i;
+    std::array<const char *, dw5::kLentNames + 1> names{};  // those of this stage; the first one shares its place with the last of Samurai Warriors
+    std::uint32_t n = 0;
+    for (const auto &o : kOthers) {
+        if (o.stage != s || n == dw5::kLentNames) continue;
+        for (std::uint32_t k = 0; k <= std::strlen(o.name); ++k) st8(kNameTexts + n * 16 + k, static_cast<std::uint8_t>(o.name[k]));
+        const std::uint32_t at = ld32(0x362678) + o.record * 24, number = kNewNames + n;
         lend(at, static_cast<std::uint8_t>(number)), lend(at + 1, static_cast<std::uint8_t>(number >> 8));
+        names[n++] = o.name;
     }
+    static_assert(dw5::kOfSw1 % 2 == 1);
+    if (n) dw5::paint_names(c, dw5::kOfSw1 - 1, dw5::last_name(), names[0]);
+    for (std::uint32_t i = 1; i < n; i += 2) dw5::paint_names(c, dw5::kOfSw1 + i, names[i], names[i + 1]);
 }
 }  // namespace
 // 0x145D80: the letters of the name a0
 std::uint32_t name_text(Cpu &c) {
     const std::uint32_t i = c.r[4].w[0] - kNewNames;
-    if (i >= std::size(kOthers)) return 0;
+    if (i >= dw5::kLentNames || stage() < 0) return 0;
     c.r[2].sd[0] = static_cast<std::int32_t>(kNameTexts + i * 16);
     return c.r[31].w[0] | kReturn;
 }
