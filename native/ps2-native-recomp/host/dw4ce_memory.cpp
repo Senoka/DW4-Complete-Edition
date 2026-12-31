@@ -58,6 +58,8 @@ std::uint32_t take(std::uint32_t size, std::uint32_t align) { return place(size,
 // The game makes its list of free memory (s0 bytes): at the start of either program. DW4_LESS_MEMORY=<bytes>, for tests: so much less of it
 std::uint32_t made(Cpu &c) {
     if (const char *less = std::getenv("DW4_LESS_MEMORY")) c.r[16].sd[0] -= std::atoi(less) & ~15;
+    // DW4_LESS_ROOM=<bytes>, for tests: so small is the room of the raised limits (18 MB): its first block is made here instead of at the first request (0x5E00048)
+    if (const char *room = std::getenv("DW4_LESS_ROOM"); room && running() == Game::Xl) st32(0x5EFF000, 0x2000000), st32(0x2000000, static_cast<std::uint32_t>(std::atoi(room)) & ~15u), st32(0x2000004, 0), st32(0x2000008, 0), st32(0x200000C, 0x52414D31);
     if (running() == Game::Xl) figures::rows_here();
     return st32(kBegin, kMark), st32(kCount, 0), 0;
 }
@@ -97,8 +99,8 @@ std::uint32_t given(Cpu &c) {
 std::uint32_t patch_full(Cpu &c) {
     const std::uint32_t at = c.r[5].w[0] ? place(c.r[5].w[0], 16) : 0;
     if (!at) return 0;
-    static bool told = false;
-    if (!told) told = true, std::fprintf(stderr, "[memory] the room of the raised limits is full: from the reserve (frame %llu)\n", static_cast<unsigned long long>(frame_count()));
+    static std::uint32_t times = 0;
+    if (++times % 200 == 1) std::fprintf(stderr, "[memory] the room of the raised limits is full: %u bytes from the reserve, %u times so far (frame %llu)\n", c.r[5].w[0], times, static_cast<unsigned long long>(frame_count()));
     c.r[2].sd[0] = static_cast<std::int32_t>(at);
     return c.r[31].w[0] | 1u;
 }

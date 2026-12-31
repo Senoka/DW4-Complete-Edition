@@ -1051,6 +1051,9 @@ constexpr Hook kHooks[] = {
 constexpr std::uint32_t kFirst = 0x100000, kLast = 0x700000;
 std::uint16_t g_index[(kLast - kFirst) / 4];
 const Hook *g_hooks = kHooks;  // the ones of the program that runs
+// Hooks in code of our own, which lies outside that table (0x5E000F4). Up to 1.26 their numbers were written behind its end, two bytes somewhere in this program's memory, at another place in
+// every build, and that hook never ran: with the memory of the raised limits full the game got address 0. (Found by the test of playing over a network, 2026-12-30)
+std::vector<const Hook *> g_beyond;
 
 // DW4_SPY=<address>: between which of our hooks a word of the game's memory changes, for the log
 void spy(const Cpu &c, std::uint32_t pc) {
@@ -1066,7 +1069,13 @@ void spy(const Cpu &c, std::uint32_t pc) {
 
 std::uint32_t on_probe(Cpu &c, std::uint32_t pc) {
     spy(c, pc);
-    const std::uint32_t i = pc - kFirst < kLast - kFirst ? g_index[(pc - kFirst) / 4] : 0u;
+    if (pc - kFirst >= kLast - kFirst) {
+        static const bool as_before = std::getenv("DW4_NO_BEYOND") != nullptr;  // for tests
+        for (const Hook *h : g_beyond)
+            if (h->pc == pc && !as_before) return h->run(c);
+        return 0;
+    }
+    const std::uint32_t i = g_index[(pc - kFirst) / 4];
     return i ? g_hooks[i - 1].run(c) : 0u;
 }
 
@@ -1085,7 +1094,10 @@ void use_hooks(Game game) {
     std::size_t count = 0;
     if (game == Game::Xl) g_hooks = kHooks, count = std::size(kHooks);
     if (game == Game::Empires) g_hooks = empires::hooks(count);
-    for (std::size_t i = 0; i < count; ++i) g_index[(g_hooks[i].pc - kFirst) / 4] = static_cast<std::uint16_t>(i + 1);
+    g_beyond.clear();
+    for (std::size_t i = 0; i < count; ++i)
+        if (const std::uint32_t at = g_hooks[i].pc - kFirst; at < kLast - kFirst) g_index[at / 4] = static_cast<std::uint16_t>(i + 1);
+        else g_beyond.push_back(&g_hooks[i]);
 }
 
 void on_program(const std::string &name) {

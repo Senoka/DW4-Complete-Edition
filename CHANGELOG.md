@@ -2,6 +2,12 @@
 
 What is new in each version, the newest first. The download is on the [releases page](../../releases/latest).
 
+## New in 1.26.1: safer with the largest armies
+
+- The game has extra memory for large armies, and a reserve for when that runs full. The reserve was never asked: with the memory full the game could have crashed. It works now. This concerns whoever plays with many soldiers, large squads, bodyguards and unique officers together.
+
+It was tried with that memory made very small on purpose: 39 memory errors in one battle before, none now. We do not know of a crash that came from it.
+
 ## New in 1.26: a tidier GRAPHICS menu, DW2 Mode repairs, and a frame rate that comes back
 
 - **GRAPHICS is sorted.** It opens with four names, CAMERA, DETAIL, EFFECTS and SYSTEM. Cross opens one, Triangle goes back, L1/R1 go on to the next one. DEFAULT sets only the page you are on. In both games.
