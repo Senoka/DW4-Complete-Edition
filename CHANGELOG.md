@@ -2,6 +2,10 @@
 
 What is new in each version, the newest first. The download is on the [releases page](../../releases/latest).
 
+## New in 1.26.4: EXIT GAME
+
+- **EXIT GAME** is the last entry of the main menu now, one step down from MUSOU MODE. It writes the memory card and closes the program, as closing the window does.
+
 ## New in 1.26.3: FPS UNLOCK stays up, no more lines on the ground, one name for a squad
 
 - **FPS UNLOCK no longer forces itself down to 60.** A few late pictures used to take a whole step away (240, 120, 80, 60) and hold it there for up to 40 seconds. Now the game shows as many pictures as your PC can make at every moment, in small steps, and goes up again within a second or two. The speed of the game itself comes first, as before.

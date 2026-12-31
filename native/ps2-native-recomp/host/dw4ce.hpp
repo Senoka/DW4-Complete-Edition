@@ -313,7 +313,7 @@ std::uint32_t opens(ps2::Cpu &), opened(ps2::Cpu &), down(ps2::Cpu &), up(ps2::C
 void battle_is_over();  // the main menu begins: nothing of a battle is remembered any more (dw4ce.cpp)
 
 namespace main_menu {
-std::uint32_t logos(ps2::Cpu &), original_loaded(ps2::Cpu &), entries_made(ps2::Cpu &), labels_drawn(ps2::Cpu &), unknown_mode(ps2::Cpu &);
+std::uint32_t logos(ps2::Cpu &), original_loaded(ps2::Cpu &), entries_made(ps2::Cpu &), labels_drawn(ps2::Cpu &), unknown_mode(ps2::Cpu &), work_area(ps2::Cpu &), exit_chosen(ps2::Cpu &);
 }
 
 // The tables of people of the battle that runs (dw4ce.cpp)
