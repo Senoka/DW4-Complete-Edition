@@ -264,7 +264,7 @@ static std::string about(int row) {
     case bodyguard_force: return s.force ? "You lead a force of squads\nthat grows with your rank." : "One squad of bodyguards,\nas in the original.";
     case sound_distance: return "From how far away you hear.\n" + times(s.reach);
     case turn_lock: return s.turn_lock ? "Attacks turn to the enemy,\nas in the original." : "Attacks go where you steer,\nas in Empires.";
-    case resolution: return "Sharpness of the picture.\n" + (scale() <= 1 ? std::string("As in the original.") : std::to_string(scale()) + " times the original.");
+    case resolution: return "Sharpness of the picture.\n" + picture_size(scale()) + (scale() <= 1 ? ", the original." : ".");
     case texture_filter: return "Clear ground in the distance.\n" + (s.filter <= 0 ? std::string("As in the original.") : s.filter == 1 ? "Trilinear: smooth." : "Anisotropic, " + std::to_string(filter_places(s.filter)) + "x.");
     case detail_distance:
         return "How far soldiers keep full detail.\n" + (s.troops <= 24 && s.troop_view <= 1 ? std::string("All of them, as in the original.") : s.detail >= 5 ? "All of them, however far." : s.detail <= 1 ? "Farther away they are simpler." : std::to_string(s.detail) + " times the usual distance.");

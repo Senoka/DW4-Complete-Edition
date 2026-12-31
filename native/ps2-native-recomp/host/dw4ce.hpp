@@ -247,6 +247,7 @@ constexpr int kTurnSpeeds[] = {50, 75, 100, 150, 200, 300}, kTurnSteps = 6;     
 int turn_step();
 constexpr int kFilters = 5;       // steps of the texture filter above the original's: blended levels, then 2, 4, 8 and 16 places along a slant
 inline std::uint32_t filter_places(int step) { return step <= 0 ? 0u : 1u << (step - 1); }
+inline std::string picture_size(int times) { return std::to_string(640 * times) + " x " + std::to_string(448 * times); }  // the console's picture has 640 x 448 dots; battles draw every second row of it in turn
 constexpr int kLevels = 3;        // of an effect, besides off
 constexpr int kFps[] = {60, 120, 180, 240, 480}, kFpsSteps = 4;  // pictures a second, at most; more than 480 it cannot do (between::kMostPictures)
 int fx_level(int row);            // where an effect stands

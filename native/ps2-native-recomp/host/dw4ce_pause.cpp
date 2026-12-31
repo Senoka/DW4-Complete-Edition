@@ -67,7 +67,7 @@ std::string value(int row) {
     const auto times = [](int n, int first = 1) { return n <= first ? std::string("Original") : std::to_string(n) + "x"; };
     const auto on = [](bool is) { return std::string(is ? "On" : "Off"); };
     switch (row) {
-    case resolution: return scale() <= 1 ? "Original" : std::to_string(scale()) + "x";
+    case resolution: return picture_size(scale());
     case upscaling: return s.upscaling ? "FSR" : "Off";
     case vsync: return on(s.vsync);
     case fps_unlock: return s.fps <= 0 ? "Off" : s.fps >= kFpsSteps ? "No limit" : std::to_string(kFps[s.fps]);
@@ -211,7 +211,7 @@ bool drawn(const Cpu &c) {
         const bool dead = off(r.is);
         const std::string v = value(r.is);
         text(t, r.name, kX + 14, y, 200, 0x80, kZ, dead ? kGrey : g_top + i == g_row ? 0xE0E0E0u : kPlain);
-        text(t, v, kX + kWide - 24 - width_of(v), y, 120, 0x80, kZ, dead ? kGrey : kGold);
+        text(t, v, kX + kWide - 24 - width_of(v), y, 1000, 0x80, kZ, dead ? kGrey : kGold);
     }
     text(t, description(row(g_row).is), kX + 14, kBelow + 7, kWide - 16, 0x80, kZ);
     if (t.at > mine + kPacketRoom) std::fprintf(stderr, "[pause] no room: %u\n", t.at - mine);

@@ -319,12 +319,12 @@
       "label": "Resolution",
       "group": "Picture",
       "in": "keys",
-      "help": "Sharpness of the picture, in steps of the PlayStation 2's own.",
+      "help": "Sharpness of the picture. 640 x 448 is the PlayStation 2's own.",
       "choices": [
-        {"label": "Original", "set": {"scale": "1"}},
-        {"label": "2x", "set": {"scale": "2"}},
-        {"label": "3x", "set": {"scale": "3"}},
-        {"label": "4x", "set": {"scale": "4"}}
+        {"label": "640 x 448 (original)", "set": {"scale": "1"}},
+        {"label": "1280 x 896", "set": {"scale": "2"}},
+        {"label": "1920 x 1344", "set": {"scale": "3"}},
+        {"label": "2560 x 1792", "set": {"scale": "4"}}
       ],
       "defaults": {"scale": "1"}
     },

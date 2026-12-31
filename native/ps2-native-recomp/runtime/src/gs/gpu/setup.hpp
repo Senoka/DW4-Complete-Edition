@@ -167,9 +167,11 @@ inline void corner_attrs3(std::uint32_t *rec, const Vertex *v, bool fst, bool ii
 #endif
 }
 
-// The first pixel of a box, floor(ceil(x * samples) / samples) of a corner at x sixteenths of a pixel, in whole numbers for 1, 2, 4, 8 and 16 samples:
-// (x + 16 / samples - 1) >> 4. This is the bias, or -1 for another number of samples (worked out in floats then).
-constexpr int first_bias(std::uint32_t samples) { return samples && samples <= 16 && !(samples & (samples - 1)) ? static_cast<int>(16 / samples) - 1 : -1; }
+// The first pixel of a box, floor(ceil(x * samples) / samples) of a corner at x sixteenths of a pixel, in whole numbers: (x + bias) >> 4. The corner belongs to the
+// next pixel from the first sixteenth r on with samples * r > 16 * (samples - 1). Holds for every number of samples from 1 to 16 (up to 1.26.4 only for 1, 2, 4, 8
+// and 16: at 3x every triangle went the slow way, run() refused them all). -1: more than 16, worked out in floats then.
+constexpr int first_bias(std::uint32_t samples) { return samples && samples <= 16 ? 15 - static_cast<int>(16 * (samples - 1) / samples) : -1; }
+static_assert(first_bias(1) == 15 && first_bias(2) == 7 && first_bias(3) == 5 && first_bias(4) == 3 && first_bias(8) == 1 && first_bias(16) == 0);
 
 // Always inlined into draw(): the call passed ten arguments, some on the stack, for every triangle.
 [[gnu::always_inline]] inline bool triangle(std::uint32_t *rec, int box[4], const Vertex *v, int ofx, int ofy, float samples, std::uint32_t scissor_x, std::uint32_t scissor_y,

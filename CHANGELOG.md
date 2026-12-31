@@ -2,6 +2,11 @@
 
 What is new in each version, the newest first. The download is on the [releases page](../../releases/latest).
 
+## New in 1.26.5: 3x resolution at full speed
+
+- **The third step of RESOLUTION is no longer slower than the fourth.** Nearly every triangle was prepared the slow way there, in every version so far. In a very large battle it ran at 34 pictures a second where the second and the fourth step ran at about 60; now it runs at about 60 too. The other steps are as they were.
+- **RESOLUTION shows real sizes** instead of 1x to 4x: 640 x 448 (the original), 1280 x 896, 1920 x 1344 and 2560 x 1792, in the options and on the settings page of the pause.
+
 ## New in 1.26.4: EXIT GAME
 
 - **EXIT GAME** is the last entry of the main menu now, one step down from MUSOU MODE. It writes the memory card and closes the program, as closing the window does.
