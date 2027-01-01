@@ -64,6 +64,9 @@ HITS = {16: 16, 17: 16, 18: 16, 19: 17, 20: 19, 21: 18, 22: 20, 23: 22, 24: 21, 
 
 SOUND = {0x00: 0, 0x1E: 0x01, 0x20: 0x01, 0x21: 0x03, 0x22: 0x01, 0x23: 0x03, 0x24: 0x01, 0x25: 0x03, 0x49: 0x1A, 0x4A: 0x10, 0x4C: 0x1A, 0x4D: 0x1A, 0x4E: 0x13, 0x5F: 0x16, 0x61: 0x01}
 EFFECT = {**{0x3D + i: 4 + i for i in range(8)}, 0x4F: 0x2E, 0x4C: 0x11, 0xFF: 0x00}  # +18: from light to heavy, eight in both games
+# The disc has both voices, and its option for them is at 0x50131A: with English the cries are the banks from 76 on (0x1CD7A8), with Japanese those from 20 on. Up to 1.28 everybody
+# cried out in Japanese here; what they say in a battle has always been English
+JAPANESE, ENGLISH = 20, 76
 # The cries: a bank for each of the 19 at the beginning of the disc's .ANS (the program's table 0x315748, 36 bytes a row), 15 in each: 0 to 3 short blows, 4 to 6 longer ones, 7 and 8 the
 # Musou's, 9 to 11 hit, 12 falling, 13 and 14 for own moves. The number in an attack is the place in the bank. XL's own numbers come first (0 to 2 blows, 3 Musou, 4 true Musou, 5 to 7 hit,
 # 8 falling, 9 and 10 the last rows), behind them what SW1 has more
@@ -86,9 +89,9 @@ COMMON = ((0x20, 1, 0), (0x50, 2, 0x20), (0x63, 3, 0x50), (0x6A, 13, 0x63))
 def voice(who, wanted):
     """`wanted`: the sounds of his moves, the most frequent first. Gives his bank and which number each sound has got."""
     table = lambda k: struct.unpack('<9I', mem(0x315458 + 36 * k, 36))
-    r = table(20 + who)
+    r = table(ENGLISH + who)
     d, sounds = archive((0x16 + r[5]) * SECTOR, r[6] * SECTOR), archive((1061 + r[7]) * SECTOR, r[8])
-    own, numbers_, used, banks = [], {}, len(sounds), {}
+    own, numbers_, used, banks = [], {}, table(JAPANESE + who)[8], {}  # the sounds of his weapon are the same ones with either voice; the English cries are up to 62 KB larger
     for n in wanted:
         _, k, first = next(c for c in COMMON if n < c[0])
         r = table(k)

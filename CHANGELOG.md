@@ -2,6 +2,12 @@
 
 What is new in each version, the newest first. The download is on the [releases page](../../releases/latest).
 
+## New in 1.28.1: the characters of Samurai Warriors shout in English
+
+- **Their shouts in attacks, in a Musou and when they are hit are the English ones now.** The disc has both languages, and up to 1.28 we took the Japanese shouts for all 19. What they say in a battle was English already.
+
+If you play with the disc of Samurai Warriors, the setup makes its characters anew with this update; the disc image has to be where it was.
+
 ## New in 1.28: Samurai Warriors with their own effects, no more crash when they call out, 16 bodyguard units
 
 - **Calling out (R3) with a character of Samurai Warriors ended the game.** With each of the 19, every time. Fixed.
