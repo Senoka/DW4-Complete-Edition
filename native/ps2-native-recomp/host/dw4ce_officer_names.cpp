@@ -221,24 +221,31 @@ std::uint32_t versus_name(Cpu &c) {  // 0x224880: the number is in v1
 }
 
 // LOAD FILE of Musou Mode: eight stories, each with the name of who plays it. The game has four pictures of names for the officers of the editor, by the place they
-// stand in, and who stood there may be back on the shelf; the game's own officers were the fourth of them. Their names are written over it then. s2 is the packet of a story, s7 which one, s5 how far to the right
+// stand in, and who stood there may be back on the shelf; the game's own officers were the fourth of them. Their names are written over it then. s2 is the packet of a story, s7 which one. How far to the
+// right its panel is stands on the stack only, with 0x184 added: s5 has the height of its picture by then. (Up to 1.28.1 s5 was taken for it: each row further down had its name 112 further to the right, beside
+// the panel from the third on.)
 namespace {
+constexpr std::uint32_t kPanelRight = 0x190, kPanelMore = 0x184, kNameHigh = 0x140, kNameAt = 0x134;  // on the stack of 0x21B7E0; and where the game's own name begins in the panel
 constexpr std::uint32_t kStoryName = 0x13F0, kStoryPackets = 0x7E0C000, kStoryPacket = 0x800, kNamePointers = 0x3345B0;
 std::string g_story;
 
-// A name in black as 0x138C60 paints it, letter beside letter in a picture of 128 x 20, and as wide as the page shows that picture
+// A name in black as 0x138C60 paints it, letter beside letter (one more between them where a letter is narrower than 16) in a picture of 128 x 20, and as wide as the page shows that picture. A name that
+// is longer gets narrower letters, as Sun Shang Xiang has them
 void name_drawn(draw::Packet &p, const std::string &s, int x, int y, int wide, int z) {
+    const auto step = [](char c) { const std::uint32_t n = static_cast<std::uint8_t>(c) - 0x20u, w = n > 95 ? 0 : ld32(draw::kFontWidths + n * 4); return n > 95 ? 0 : w + (w < 16); };
     const std::uint64_t font = ld64(draw::kFontTex0);
-    std::uint32_t along = 0;
+    std::uint32_t along = 0, length = 0;
+    for (const char c : s) length += step(c);
+    const std::uint32_t w = static_cast<std::uint32_t>(wide) * 128 / std::max(length, 128u);
     for (const char c : s) {
-        const std::uint32_t n = static_cast<std::uint8_t>(c) - 0x20u, w = static_cast<std::uint32_t>(wide);
+        const std::uint32_t n = static_cast<std::uint8_t>(c) - 0x20u;
         if (n > 95) continue;
         if (n) {
             draw::sprite(p, font, {static_cast<int>(n % 16 * 16), static_cast<int>(n / 16 * 20), 16, 20}, {x, y, 16, 20}, 128, z, true, 0);
             st16(p.at - 24, static_cast<std::uint16_t>(draw::screen_x(x) + along * w / 8));  // its two corners, in sixteenths
             st16(p.at - 8, static_cast<std::uint16_t>(draw::screen_x(x) + (along + 16) * w / 8));
         }
-        along += ld32(draw::kFontWidths + n * 4);
+        along += step(c);
     }
 }
 
@@ -258,7 +265,7 @@ std::uint32_t story_shown(Cpu &c) {  // 0x21C594: the packet is ready
 std::uint32_t story_named(Cpu &c) {  // 0x21C5A0: and in the list
     if (g_story.empty()) return 0;
     draw::Packet p(kStoryPackets + (ld32(draw::kBuffer) & 1) * 0x4000 + (c.r[23].w[0] & 7) * kStoryPacket);
-    name_drawn(p, g_story, static_cast<int>(c.r[21].w[0]) + 0x134, static_cast<int>(ld32(c.r[29].w[0] + 0x140)), 128, 10);
+    name_drawn(p, g_story, static_cast<int>(ld32(c.r[29].w[0] + kPanelRight) - kPanelMore + kNameAt), static_cast<int>(ld32(c.r[29].w[0] + kNameHigh)), 128, 10);
     const std::uint32_t start = p.start;
     draw::link(start, p.close());
     g_story.clear();

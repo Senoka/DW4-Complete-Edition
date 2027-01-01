@@ -3,8 +3,10 @@
 // Empires was compiled anew by its makers, so none of the addresses of dw4ce.cpp fit here; what is found in both programs has the same name in
 // both files. native/port.sh takes the HOOK and ENTER lines of this file for port.sh emp, as it takes those of the other files for Xtreme Legends.
 
+#include "dw4ce_painted.hpp"
 #include "dw4ce_empires.hpp"
 #include "dw4ce_bars.hpp"
+#include "dw4ce_clash.hpp"
 #include "dw4ce_guest.hpp"
 
 #include "ps2/generated.hpp"
@@ -79,7 +81,9 @@ std::uint32_t unknown_mode(Cpu &c) {
 #define HOOK(address, function) {address, function}
 constexpr Hook kHooks[] = {
     HOOK(0x12E128, logos),
-    HOOK(0x12EA60, fps::drawn),
+    HOOK(0x12EA60, clash::list_closes),
+    HOOK(0x1DF440, clash::camera_moves),
+    HOOK(0x1AD680, camera::scene_lines),
     HOOK(0x21AA40, pause::asked_empires),
     HOOK(0x2194B4, pause::page_empires),
     HOOK(0x1ABAB0, pause::drawn_empires),
@@ -179,6 +183,7 @@ constexpr Hook kHooks[] = {
     HOOK(0x1C8C70, fixes::parry_loaded),
     HOOK(0x1DA190, fixes::musou_begun),
     HOOK(0x1BDFC0, fixes::gauge_moves),
+    HOOK(0x1849B0, painted::new_ground),
     HOOK(0x1BAFD8, fixes::bolt_thrown),
     HOOK(0x1BAFFC, fixes::bolt_made),
     HOOK(0x1B9DE0, fixes::somebody_finished),

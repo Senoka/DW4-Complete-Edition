@@ -206,6 +206,38 @@
       "defaults": {"defeat_scenes": "1"}
     },
     {
+      "id": "clash_bar",
+      "label": "Clash Bar",
+      "group": "Game",
+      "help": "When two officers clash and their weapons lock, a bar shows who is winning.",
+      "choices": [{"label": "Off", "set": {"clash_bar": "0"}}, {"label": "On", "set": {"clash_bar": "1"}}],
+      "defaults": {"clash_bar": "0"}
+    },
+    {
+      "id": "clash_camera",
+      "label": "Clash Camera",
+      "group": "Game",
+      "help": "The camera circles two officers in a clash, as in Dynasty Warriors 3.",
+      "choices": [{"label": "Off", "set": {"clash_camera": "0"}}, {"label": "On", "set": {"clash_camera": "1"}}],
+      "defaults": {"clash_camera": "0"}
+    },
+    {
+      "id": "clash_shockwave",
+      "label": "Clash Shockwave",
+      "group": "Game",
+      "help": "The winner of a clash throws back the enemies around.",
+      "choices": [{"label": "Off", "set": {"clash_shockwave": "0"}}, {"label": "On", "set": {"clash_shockwave": "1"}}],
+      "defaults": {"clash_shockwave": "0"}
+    },
+    {
+      "id": "scene_bars",
+      "label": "Scene Bars",
+      "group": "Game",
+      "help": "Black bars above and below the story scenes. Off: the scenes fill the whole picture.",
+      "choices": [{"label": "On", "set": {"scene_bars": "1"}}, {"label": "Off", "set": {"scene_bars": "0"}}],
+      "defaults": {"scene_bars": "1"}
+    },
+    {
       "id": "weapon_loot",
       "label": "Weapon Loot",
       "group": "Game",

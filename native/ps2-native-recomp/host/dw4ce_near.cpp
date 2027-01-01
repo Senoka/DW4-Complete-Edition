@@ -6,11 +6,13 @@
 // stands for 205, with five times for 296: whole soldiers beside the player lost their bodies and only a face was left.
 //
 // So behind the start of the program its number is replaced by the one that means the original distance. With the original view nothing is added.
+// And while the camera is close to a character of Samurai Warriors (dw4ce_swmoves.cpp) everybody is drawn from where depth begins.
 //
 // Tests: DW4_NEAR=0 leaves the program's own numbers.
 
 #include "dw4ce.hpp"
 #include "dw4ce_addresses.hpp"
+#include "dw4ce_swmoves.hpp"
 
 #include "ps2/generated.hpp"
 #include "ps2/memory.hpp"
@@ -59,7 +61,8 @@ float number_for(double number, std::uint32_t view, int times) {
 // The program has been put into the drawing list (s1) for the view s2: its start and two more words, and the list is about to be filled up
 std::uint32_t program_started(Cpu &c) {
     const int times = settings().level_view;
-    if (times <= 1 || !on()) return 0;
+    const bool close = running() == Game::Xl && swmoves::close_up();
+    if ((times <= 1 && !close) || !on()) return 0;
     const std::uint32_t list = c.r[17].w[0], view = c.r[18].w[0], at = ld32(list);
     if (view > 2 || (at & 3)) return 0;
     double number = 0;
@@ -69,6 +72,7 @@ std::uint32_t program_started(Cpu &c) {
     case 0x15000010u: number = 4166400.0; break;
     default: return 0;
     }
+    if (close) number = 4194304.0;
     const float mine = number_for(number, view, times);
     if (!(mine > 0)) return 0;
     const std::uint32_t words[] = {0x10000000u,               // wait until the program has put its own number there

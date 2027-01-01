@@ -60,7 +60,7 @@ constexpr std::uint32_t kFirstSprite = 50, kSpriteRoom = 50;  // those of the bu
 constexpr std::uint32_t kPictures = 26, kLabels = 10, kWords = 14, kIcons = 15, kRowNames = 8, kChoices = 22, kChoicesLit = 23, kBar = 17, kBarLit = 18;
 
 // ---------------------------------------------------------------- ours: the file, then what has to stay with a saved state
-constexpr std::uint32_t kFile = 0x3E00000, kFileRoom = 0x20000, kMagic = 0x45344544, kVersion = 26;
+constexpr std::uint32_t kFile = 0x3E00000, kFileRoom = 0x20000, kMagic = 0x45344544, kVersion = 27;
 constexpr std::uint32_t kReady = kFile + kFileRoom, kPhase = kReady + 4, kStep = kReady + 8, kRow = kReady + 12, kTex0 = kReady + 16;
 constexpr std::uint32_t kGuests = kReady + 0x40, kGuestsPhase = kGuests + 4, kGuestsStep = kGuests + 8, kGuestsRow = kGuests + 12, kGuestsSay = kGuests + 16, kGuestsSet = kGuests + 20;  // our rows on another page: which page
 constexpr std::uint32_t kPageTexture = 0x3100;  // in video memory, between the background (its last page ends at 0x30CC) and the font (0x34C0): on the sheet of the weapons (weapon_sheet)
@@ -110,16 +110,17 @@ struct Box {
 constexpr int kNames = 50, kNameW = 160, kValues = 222, kValueW = 368, kBoxH = 20, kTop = 107, kLast = 335;
 constexpr Box kFrame{53, 115, 534, 266}, kSaid{kValues, 335, kValueW, 50}, kSaidBelow{232, 341, 358, 50};
 constexpr int kOwnH = 22;  // of a row in the page's picture: the card reads no further down than 1,024 (ROW_KEPT in build_menu_emp.py)
-// The names in the page's picture, line by line (PAGE in build_menu_emp.py): from which column on, and how wide where two share a line (HALVES there)
+// The names in the page's picture, line by line (PAGE in build_menu_emp.py): from which column on, and how wide where two share a line (HALVES there). The picture is 192 wide, as the card
+// keeps it anyway; what stands alone in its line is 160
 constexpr struct Name { int row, line, at, w; } kNamesThere[] = {
     {graphics::level_view, 0, 0, 160}, {graphics::troop_view, 1, 0, 160}, {graphics::soldiers, 2, 0, 80}, {graphics::ally_bars, 2, 80, 80}, {graphics::field_of_view, 3, 0, 160}, {graphics::camera_height, 4, 0, 160},
-    {graphics::turn_camera, 5, 0, 160}, {graphics::center_camera, 6, 0, 160}, {graphics::attack_centering, 7, 0, 160}, {graphics::cpu_power, 8, 0, 72}, {graphics::health_bars, 8, 72, 88}, {graphics::fps_unlock, 9, 0, 160},
+    {graphics::turn_camera, 5, 0, 100}, {graphics::scene_bars, 5, 100, 92}, {graphics::center_camera, 6, 0, 160}, {graphics::attack_centering, 7, 0, 160}, {graphics::cpu_power, 8, 0, 72}, {graphics::health_bars, 8, 72, 88}, {graphics::fps_unlock, 9, 0, 90}, {graphics::full_view, 9, 90, 102},
     {graphics::effects, 10, 0, 80}, {graphics::to_effects, 10, 0, 80}, {graphics::fx_shadows, 11, 0, 80}, {graphics::fx_shade, 12, 0, 160}, {graphics::fx_light, 13, 0, 62}, {graphics::battle_fixes, 13, 62, 98},
     {graphics::fx_surfaces, 14, 0, 80}, {graphics::enemy_morale, 14, 80, 80}, {graphics::fx_glow, 15, 0, 42}, {graphics::fx_reach, 15, 42, 118}, {graphics::fx_sunbeams, 16, 0, 88}, {graphics::to_detail, 16, 88, 72},
-    {graphics::fx_lens, 17, 0, 160}, {graphics::fx_colors, 18, 0, 58}, {graphics::full_view, 18, 58, 102}, {graphics::fx_edges, 19, 0, 160}, {graphics::resolution, 20, 0, 90}, {graphics::to_system, 20, 90, 70},
+    {graphics::fx_lens, 17, 0, 160}, {graphics::fx_colors, 18, 0, 58}, {graphics::clash_shockwave, 18, 58, 134}, {graphics::fx_edges, 19, 0, 160}, {graphics::resolution, 20, 0, 90}, {graphics::to_system, 20, 90, 70},
     {graphics::upscaling, 21, 0, 88}, {graphics::to_camera, 21, 88, 72}, {graphics::texture_filter, 22, 0, 160}, {graphics::detail_distance, 23, 0, 160}, {graphics::scenery_detail, 24, 0, 160}, {graphics::aspect, 25, 0, 160},
-    {graphics::sound_distance, 26, 0, 160}, {graphics::frame_skip, 27, 0, 160}, {graphics::renderer, 28, 0, 76}, {graphics::turn_speed, 28, 76, 84}, {graphics::buttons, 29, 0, 80}, {graphics::vsync, 29, 80, 80},
-    {graphics::squad_size, 30, 0, 160}, {graphics::mass_battles, 31, 0, 160}, {graphics::unique_officers, 32, 0, 160}, {graphics::horse_whistle, 33, 0, 160}, {graphics::names_and_life, 34, 0, 160},
+    {graphics::sound_distance, 26, 0, 160}, {graphics::frame_skip, 27, 0, 84}, {graphics::clash_camera, 27, 84, 108}, {graphics::renderer, 28, 0, 76}, {graphics::turn_speed, 28, 76, 84}, {graphics::buttons, 29, 0, 80}, {graphics::vsync, 29, 80, 80},
+    {graphics::squad_size, 30, 0, 96}, {graphics::clash_bar, 30, 96, 96}, {graphics::mass_battles, 31, 0, 160}, {graphics::unique_officers, 32, 0, 160}, {graphics::horse_whistle, 33, 0, 160}, {graphics::names_and_life, 34, 0, 160},
     {graphics::musou_pause, 35, 0, 160}, {graphics::charge_reward, 36, 0, 160}, {graphics::smarter_cpu, 37, 0, 160}, {graphics::sounds_at_once, 38, 0, 160}};
 constexpr int kWordRow = 39;     // the line of that picture with LARGE and HUGE; six more pairs of words below
 constexpr int row_y(int row) {  // the last one stands apart
@@ -276,7 +277,7 @@ void show(const Cpu &c) {
         bar_of(field_of_view, fov_step() + 1, fov_steps()), bar_of(camera_height, s.height + 1, kHeights + 1), bar_of(turn_speed, turn_step() + 1, kTurnSteps);
         p.grey = off(turn_camera);
         word(p, 244, row_y(turn_camera), false, 0, 48, s.turn == 1), word(p, 328, row_y(turn_camera), true, 0, kOwnH * (kWordRow + 3), s.turn == 2), word(p, 412, row_y(turn_camera), false, 0, 72, !s.turn);
-        on_or_off(p, 244, row_y(center_camera), s.center), on_or_off(p, 244, row_y(attack_centering), s.center_attack);
+        on_or_off(p, 244, row_y(center_camera), s.center), on_or_off(p, 244, row_y(attack_centering), s.center_attack), on_or_off(p, 244, row_y(scene_bars), s.scene_bars);
     }
     for (std::uint32_t i = p.next; i < kSpriteRoom; ++i) st8(kSprites + (kFirstSprite + i) * kSpriteSize + 3, 0);
     if (list) {  // three rows above the chosen one and three below it, each three one text; there are no more texts, so nothing is said meanwhile
@@ -367,14 +368,14 @@ void buttons(const Cpu &c) {
 struct Guests {
     std::uint32_t state, row_at;    // of the page, and where its chosen row is
     int above, last;                // the game's row ours stand below, and its last one, which sets everything back
-    int rows[4][3], y[3], count, sets;  // L1 and R1 go from one set of rows to the next
+    int rows[5][3], y[3], count, sets;  // L1 and R1 go from one set of rows to the next
     Box name, value;                // y is the row's
     std::uint32_t first_box, glow;  // entries the page does not use
     std::uint32_t first_glow;       // that of the game's first row
     bool says;
 };
 constexpr Guests kGuestRows[] = {
-    {0, 0x6AE064, 1, 2, {{graphics::squad_size, graphics::mass_battles, graphics::unique_officers}, {graphics::names_and_life, graphics::health_bars, graphics::ally_bars}, {graphics::horse_whistle, graphics::musou_pause, graphics::charge_reward}, {graphics::smarter_cpu, graphics::battle_fixes, graphics::enemy_morale}}, {214, 253, 292}, 3, 4, {60, 0, 160, 28}, {232, 0, 358, 28}, 5, 5, 0, true},
+    {0, 0x6AE064, 1, 2, {{graphics::squad_size, graphics::mass_battles, graphics::unique_officers}, {graphics::names_and_life, graphics::health_bars, graphics::ally_bars}, {graphics::horse_whistle, graphics::musou_pause, graphics::charge_reward}, {graphics::smarter_cpu, graphics::battle_fixes, graphics::enemy_morale}, {graphics::clash_bar, graphics::clash_camera, graphics::clash_shockwave}}, {214, 253, 292}, 3, 5, {60, 0, 160, 28}, {232, 0, 358, 28}, 5, 5, 0, true},
     {2, 0x6AE07C, 2, 4, {{graphics::sounds_at_once, graphics::sound_distance}}, {233, 267}, 2, 1, {50, 0, 160, 28}, {222, 0, 368, 28}, 0, 0, 9, false},
 };
 int row_of(const Guests &g, int i) { return g.rows[ld32(kGuestsSet) % static_cast<std::uint32_t>(g.sets)][i]; }

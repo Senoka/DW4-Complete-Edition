@@ -26,7 +26,7 @@ const Addresses kAddresses{
     .effects = 0x5E3DD0, .hit_before = ENTER(0x1E0930), .hit_first = ENTER(0x1E0598), .hit_noted = 0x1E0930,
     .horses = 0x3C7E68, .last_horse = 0x5E2A74, .horse_made = 0x1D0670, .horse_gone = 0x1D0380, .horse_cries = 0x1956A0, .motion_begins = 0x1C2730, .pads = 0x6069D8,
     .parry_wanted = ENTER(0x1C8C8C),
-    .stage = 0, .names = 0x397A10,
+    .stage = 0, .names = 0x397A10, .ground_head = 0x3C833C, .ground_points = 0x3C8338, .things = 0x3C832C, .things_wide = 0x562318,
 };
 
 }  // namespace dw4ce::empires

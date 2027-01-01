@@ -15,16 +15,18 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from build_menu import Picture, cross, from_art, k_of, linkdata_start, narrower, save, y_of
 
-MAGIC, VERSION = 0x45344544, 26  # "DE4E"
+MAGIC, VERSION = 0x45344544, 27  # "DE4E"
 ARCHIVE, SECTOR = 38, 2048
 LABELS, WORDS, ICONS, ROWS, CHOICES = 10, 14, 15, 8, 22  # pictures of the archive: the list, the words behind it, its icons, the rows of the pages, their choices
 ROW_W, ROW_H, CELL_W = 160, 24, 80
+PICTURE_W = 192  # of the page's picture: the card keeps 160 as 192 anyway
 ROW_KEPT = range(1, 23)  # of the 24 lines of a row of the page: the first and the last are empty
-PAGE = ['VIEW DISTANCE', 'TROOP DISTANCE', ('SOLDIERS', 'ALLY BARS'), 'FIELD OF VIEW', 'CAMERA HEIGHT', 'TURN CAMERA', 'CENTER CAMERA', 'ATTACK CAMERA', ('CPU POWER', 'HEALTH BARS'), 'FPS UNLOCK',  # kNames in dw4ce_empires_menu.cpp has the same order
-        ('EFFECTS', 'EXCLUSIVE'), ('SHADOWS', 'NAMED'), 'AMBIENT OCCLUSION', ('LIGHTING', 'BATTLE FIXES'), ('SURFACES', 'MORALE'), ('GLOW', 'SHADOW DISTANCE'), ('SUNBEAMS', 'DETAIL'), 'DEPTH OF FIELD', ('COLORS', 'FULL SCREEN'), 'ANTI-ALIASING',
-        ('RESOLUTION', 'SYSTEM'), ('UPSCALING', 'CAMERA'), 'TEXTURE FILTER', 'SOLDIER DETAIL', 'SCENERY DETAIL', 'ASPECT RATIO', 'SOUND DISTANCE', 'FRAME SKIP', ('RENDERER', 'TURN SPEED'), ('BUTTONS', 'VSYNC'),
-        'SQUAD SIZE', 'MASS BATTLES', 'UNIQUE OFFICERS', 'HORSE WHISTLE', 'NAMES AND LIFE', 'MUSOU PAUSE', 'CHARGE REWARD', 'SMARTER CPU', 'SOUNDS AT ONCE']
-HALVES = {'RESOLUTION': 90, 'SYSTEM': 70, 'UPSCALING': 88, 'CAMERA': 72, 'SUNBEAMS': 88, 'DETAIL': 72, 'RENDERER': 76, 'TURN SPEED': 84, 'GLOW': 42, 'SHADOW DISTANCE': 118, 'COLORS': 58, 'FULL SCREEN': 102, 'CPU POWER': 72, 'HEALTH BARS': 88, 'LIGHTING': 62, 'BATTLE FIXES': 98}  # how wide those are that do not share their row evenly
+PAGE = ['VIEW DISTANCE', 'TROOP DISTANCE', ('SOLDIERS', 'ALLY BARS'), 'FIELD OF VIEW', 'CAMERA HEIGHT', ('TURN CAMERA', 'SCENE BARS'), 'CENTER CAMERA', 'ATTACK CAMERA', ('CPU POWER', 'HEALTH BARS'), ('FPS UNLOCK', 'FULL SCREEN'),  # kNames in dw4ce_empires_menu.cpp has the same order
+        ('EFFECTS', 'EXCLUSIVE'), ('SHADOWS', 'NAMED'), 'AMBIENT OCCLUSION', ('LIGHTING', 'BATTLE FIXES'), ('SURFACES', 'MORALE'), ('GLOW', 'SHADOW DISTANCE'), ('SUNBEAMS', 'DETAIL'), 'DEPTH OF FIELD', ('COLORS', 'CLASH SHOCKWAVE'), 'ANTI-ALIASING',
+        ('RESOLUTION', 'SYSTEM'), ('UPSCALING', 'CAMERA'), 'TEXTURE FILTER', 'SOLDIER DETAIL', 'SCENERY DETAIL', 'ASPECT RATIO', 'SOUND DISTANCE', ('FRAME SKIP', 'CLASH CAMERA'), ('RENDERER', 'TURN SPEED'), ('BUTTONS', 'VSYNC'),
+        ('SQUAD SIZE', 'CLASH BAR'), 'MASS BATTLES', 'UNIQUE OFFICERS', 'HORSE WHISTLE', 'NAMES AND LIFE', 'MUSOU PAUSE', 'CHARGE REWARD', 'SMARTER CPU', 'SOUNDS AT ONCE']
+HALVES = {'RESOLUTION': 90, 'SYSTEM': 70, 'UPSCALING': 88, 'CAMERA': 72, 'SUNBEAMS': 88, 'DETAIL': 72, 'RENDERER': 76, 'TURN SPEED': 84, 'GLOW': 42, 'SHADOW DISTANCE': 118, 'COLORS': 58, 'FULL SCREEN': 102, 'CPU POWER': 72, 'HEALTH BARS': 88, 'LIGHTING': 62, 'BATTLE FIXES': 98, 'TURN CAMERA': 100, 'SCENE BARS': 92, 'FPS UNLOCK': 90, 'CLASH SHOCKWAVE': 134,
+          'FRAME SKIP': 84, 'CLASH CAMERA': 108, 'SQUAD SIZE': 96, 'CLASH BAR': 96}  # how wide those are that do not share their row evenly
 CELLS = [['LARGE', 'HUGE'], ['4:3', '16:9'], ['DIRECTX', 'VULKAN'], ['INVERT', 'FSR'], ['PS2', 'XBOX'], ['L3', 'D-PAD'], ['SQUAD', 'DW2']]  # NORMAL, ON, OFF and RESET TO DEFAULT are in the game's pictures
 
 
@@ -443,7 +445,7 @@ def main():
     word = back_word(p[WORDS])
     landscape = icon(p[ICONS])
     alphabet = serif(p[ROWS])
-    page = []
+    page, empty = [], painted([[0.0] for _ in range(ROW_H)], p[ROWS].palette, 204)[0]
     for text in PAGE:
         if isinstance(text, tuple):  # two short names share a row: the picture is as high as it can be (host/dw4ce_empires_menu.cpp, name)
             wide = [HALVES.get(t, CELL_W) for t in text]
@@ -452,18 +454,22 @@ def main():
             for y in ROW_KEPT:
                 for cell, w in zip(cells, wide):
                     page += cell[y * w:(y + 1) * w]
+                page += [empty] * (PICTURE_W - sum(wide))
             continue
-        page += painted(line_of(alphabet, text, ROW_W), p[ROWS].palette, 204)[ROW_W * ROW_KEPT.start:ROW_W * ROW_KEPT.stop]
+        name = painted(line_of(alphabet, text, ROW_W), p[ROWS].palette, 204)
+        for y in ROW_KEPT:
+            page += name[y * ROW_W:(y + 1) * ROW_W] + [empty] * (PICTURE_W - ROW_W)
     grey_palette = p[CHOICES].palette[:16]
     for pair in CELLS:
         cells = [painted(line_of(alphabet, text, CELL_W), grey_palette, max(c[0] for c in grey_palette)) for text in pair]
         for y in ROW_KEPT:
             for cell in cells:
                 page += cell[y * CELL_W:(y + 1) * CELL_W]
-    page_h = len(page) // ROW_W
+            page += [empty] * (PICTURE_W - 2 * CELL_W)
+    page_h = len(page) // PICTURE_W
     assert page_h <= 1024  # further down the card does not read
 
-    parts = [packed(label), packed(word), packed(landscape), tim2(ROW_W, page_h, page, p[ROWS].palette)]
+    parts = [packed(label), packed(word), packed(landscape), tim2(PICTURE_W, page_h, page, p[ROWS].palette)]
     header, at = [MAGIC, VERSION], 0x40
     blob = b''
     for part in parts:  # where each is in this file, and how long
@@ -476,7 +482,7 @@ def main():
         save(preview, 'emp_label', 320, 32, label, p[LABELS].palette)
         save(preview, 'emp_word', 256, 40, word, p[WORDS].palette)
         save(preview, 'emp_icon', 56, 48, landscape, p[ICONS].palette)
-        save(preview, 'emp_page', ROW_W, page_h, page, p[ROWS].palette)
+        save(preview, 'emp_page', PICTURE_W, page_h, page, p[ROWS].palette)
 
 
 if __name__ == '__main__':

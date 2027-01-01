@@ -9,11 +9,15 @@
 // Edition starts from the main menu, has hooks of its own (dw4ce_empires.cpp).
 
 #include "dw4ce.hpp"
+#include "dw4ce_painted.hpp"
+#include "dw4ce_swmoves.hpp"
+#include "dw4ce_swslow.hpp"
 #include "dw4ce_loot.hpp"
 #include "dw4ce_gear.hpp"
 #include "dw4ce_force.hpp"
 #include "dw4ce_addresses.hpp"
 #include "dw4ce_bars.hpp"
+#include "dw4ce_clash.hpp"
 #include "dw4ce_figures.hpp"
 #include "dw4ce_dw5.hpp"
 #include "dw4ce_swfx.hpp"
@@ -172,7 +176,7 @@ void check_sizes() {
 }  // namespace
 
 // The main menu: whatever was remembered of a battle goes. Also when it was left with Select + Start in the middle of it, where no end of a battle is ever seen.
-void battle_is_over() { far_people::forget(), hidden::forget(), far_models::forget(), objects::forget(), squads::forget(), whistle::forget(), fixes::forget(), loot::forget(), stage::forget(), force::forget(), pause::forget(); }
+void battle_is_over() { far_people::forget(), hidden::forget(), far_models::forget(), objects::forget(), squads::forget(), whistle::forget(), fixes::forget(), loot::forget(), stage::forget(), force::forget(), pause::forget(), painted::forget(); }
 
 namespace {
 
@@ -777,7 +781,28 @@ constexpr Hook kHooks[] = {
     HOOK(0x1CA078, fixes::styles_joined),
     HOOK(0x1CA1B0, fixes::parry_loaded),
     HOOK(0x1DBDB8, fixes::musou_begun),
-    HOOK(0x1C0930, fixes::gauge_moves),
+    HOOK(0x1C0930, [](Cpu &c) { swmoves::each_frame(c); return fixes::gauge_moves(c); }),
+    HOOK(0x1C44A0, swmoves::buttons),
+    HOOK(0x1C1A70, swmoves::stick),
+    HOOK(0x1A4120, swmoves::flash),
+    HOOK(0x1EE110, swmoves::still),
+    HOOK(0x1E1810, [](Cpu &c) { const std::uint32_t to = swmoves::follows(c); return to ? to : clash::camera_moves(c); }),
+    HOOK(0x189C30, painted::new_ground),
+    HOOK(0x1C0EF0, swmoves::way),
+    HOOK(0x1BC990, [](Cpu &c) { const std::uint32_t t = swmoves::struck(c); return t ? t : swslow::struck(c); }),
+    HOOK(0x12CBA0, swslow::begins),
+    HOOK(0x12D1F0, swslow::begins),
+    HOOK(0x1C0190, swslow::goes_on),
+    HOOK(0x1C54B0, swslow::sounds),
+    HOOK(0x1DBEF0, swslow::steps),
+    HOOK(0x1D8AA0, swslow::walks),
+    HOOK(0x1D90D0, swslow::rides),
+    HOOK(0x1D7E90, swslow::before_ground),
+    HOOK(0x1D73E0, swslow::after_ground),
+    HOOK(0x1D7650, swslow::stands),
+    HOOK(0x1E2D20, swslow::flies),
+    HOOK(0x1C6790, swmoves::hurt),
+    HOOK(0x1C66A0, swmoves::gains),
     HOOK(0x1BD53C, fixes::bolt_thrown),
     HOOK(0x1BD560, fixes::bolt_made),
     HOOK(0x1BC36C, fixes::somebody_finished),
@@ -869,10 +894,12 @@ constexpr Hook kHooks[] = {
     HOOK(0x1BD570, dw5::element),
     HOOK(0x1D7A90, dw5::common_motion),
     HOOK(0x1E26F4, dw5::thrown_read),
-    HOOK(0x1BA770, dw5::thrown_from),
+    HOOK(0x1BA770, [](Cpu &c) { const std::uint32_t to = swslow::throws(c); return to ? to : dw5::thrown_from(c); }),
+    HOOK(0x1C39E0, swslow::shoots),
+    HOOK(0x1BAF70, swslow::meets),
     HOOK(0x1E39F0, dw5::thrown_drawn),
     HOOK(0x155CB0, swfx::moves),
-    HOOK(0x1DCE60, dw5::charge_drawn),
+    HOOK(0x1DCE60, [](Cpu &c) { const std::uint32_t t = swslow::steps(c); return t ? t : dw5::charge_drawn(c); }),
     HOOK(0x1A3E30, dw5::charge_flash),
     HOOK(0x25F2E0, dw5::called_out),
     HOOK(0x1D62F0, dw5::ribbon_drawn),
@@ -931,7 +958,8 @@ constexpr Hook kHooks[] = {
     HOOK(0x147FA0, force::middle_saved),
     HOOK(0x14D650, force::briefing_over),
     HOOK(0x1ADF30, xtreme::page),
-    HOOK(0x12E830, fps::drawn),
+    HOOK(0x12E830, clash::list_closes),
+    HOOK(0x1AF560, camera::scene_lines),
     HOOK(0x21DF90, pause::asked),
     HOOK(0x21D750, pause::page),
     HOOK(0x14BEF0, xtreme::left),
@@ -1161,7 +1189,7 @@ void on_program(const std::string &name) {
     use_hooks(name.empty() ? g_boot_game : name == kEmpiresProgram ? Game::Empires : Game::Other);
     g_applied = {};
     g_speed = {};
-    far_people::forget(), hidden::forget(), far_models::forget(), objects::forget(), squads::forget(), whistle::forget(), fixes::forget();
+    far_people::forget(), hidden::forget(), far_models::forget(), objects::forget(), squads::forget(), whistle::forget(), fixes::forget(), painted::forget();
     if (g_running == Game::Empires) empires::starts();
     if (g_running != Game::Other) edited::starts(g_running == Game::Empires);
     playlog::program(g_running == Game::Empires ? "Empires" : g_running == Game::Xl ? "Xtreme Legends" : "another");
@@ -1207,6 +1235,8 @@ const Settings &settings() {
         o.whistle = 0;
         o.fixes = false;
         o.samurai = false;
+        o.clash_bar = o.clash_camera = o.clash_wave = false;
+        o.scene_bars = true;
         return o;
     }();
     const Settings &s = chosen();
@@ -1229,7 +1259,7 @@ void start_xl() { request_program("", 0, true); }
 
 void install(const std::string &program) {
     g_options.on_input = every_frame;
-    g_options.on_loaded = [] { check_sizes(), bring_kinds(), far_people::forget(), hidden::forget(), far_models::forget(), objects::forget(), playlog::forget(), fixes::loaded(), squads::forget(), edited::forget(), whistle::forget(); };
+    g_options.on_loaded = [] { check_sizes(), bring_kinds(), far_people::forget(), hidden::forget(), far_models::forget(), objects::forget(), playlog::forget(), fixes::loaded(), painted::loaded(), squads::forget(), edited::forget(), whistle::forget(); };
     g_options.on_report = playlog::marked;
     g_options.on_program = on_program;
     playlog::start("");
@@ -1478,6 +1508,7 @@ void every_frame() {
     clock_frames();
     if (g_xl) apply_settings();
     enhanced::every_frame();
+    if (g_running != Game::Other) painted::every_frame();
     icons::every_frame();
     trace_turn();
     if (g_modded) menu::every_frame();

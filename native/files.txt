@@ -81,6 +81,8 @@ native/ps2-native-recomp/host/dw4ce_bars.hpp
 native/ps2-native-recomp/host/dw4ce_begins.inc
 native/ps2-native-recomp/host/dw4ce_camera.cpp
 native/ps2-native-recomp/host/dw4ce_card.cpp
+native/ps2-native-recomp/host/dw4ce_clash.cpp
+native/ps2-native-recomp/host/dw4ce_clash.hpp
 native/ps2-native-recomp/host/dw4ce_crew.cpp
 native/ps2-native-recomp/host/dw4ce_crew.hpp
 native/ps2-native-recomp/host/dw4ce_crowd.cpp
@@ -132,6 +134,8 @@ native/ps2-native-recomp/host/dw4ce_officer_moves.cpp
 native/ps2-native-recomp/host/dw4ce_officer_names.cpp
 native/ps2-native-recomp/host/dw4ce_officer_painting.cpp
 native/ps2-native-recomp/host/dw4ce_officers.cpp
+native/ps2-native-recomp/host/dw4ce_painted.cpp
+native/ps2-native-recomp/host/dw4ce_painted.hpp
 native/ps2-native-recomp/host/dw4ce_pause.cpp
 native/ps2-native-recomp/host/dw4ce_playlog.cpp
 native/ps2-native-recomp/host/dw4ce_screens.hpp
@@ -139,6 +143,10 @@ native/ps2-native-recomp/host/dw4ce_squads.cpp
 native/ps2-native-recomp/host/dw4ce_stage.cpp
 native/ps2-native-recomp/host/dw4ce_swfx.cpp
 native/ps2-native-recomp/host/dw4ce_swfx.hpp
+native/ps2-native-recomp/host/dw4ce_swmoves.cpp
+native/ps2-native-recomp/host/dw4ce_swmoves.hpp
+native/ps2-native-recomp/host/dw4ce_swslow.cpp
+native/ps2-native-recomp/host/dw4ce_swslow.hpp
 native/ps2-native-recomp/host/dw4ce_thin.cpp
 native/ps2-native-recomp/host/dw4ce_thin.hpp
 native/ps2-native-recomp/host/dw4ce_unique.cpp

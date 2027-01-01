@@ -54,6 +54,7 @@ At first the game plays as it did on the PlayStation 2; only the horse whistle a
 - **One game:** all modes of the three games from one main menu, with one memory card. It starts right in the menu. No disc swapping, no "load original".
 - **Characters of Samurai Warriors (optional, needs your disc of Samurai Warriors: Xtreme Legends):** all 19, in a row of their own on the character select screen, with their own bodies,
   weapons, moves, voices and two costumes each. They keep their own weapons, which grow with experience, and have the effects of their own game.
+  Their Musou attacks work as they do there: everybody but the officers slows down, and you can go on with your normal attacks until the gauge is empty.
 - **DW2 Mode (optional, needs your disc of Dynasty Warriors 2):** its eight battlefields in Xtreme Legends' main menu, on a timeline from 184 to 234. Each battle opens
   when the one before it is won, and you can fight on either side. The land, castles, gates, water, sky, weather and armies are those of Dynasty Warriors 2, the people
   those of Dynasty Warriors 4. No scenes, just army against army.
@@ -70,6 +71,8 @@ At first the game plays as it did on the PlayStation 2; only the horse whistle a
 - **Additional Officers:** the generic officers of every kingdom are playable, with the moves Empires has for them.
 - **Sound:** many more sounds at once, so big fights do not cut each other off.
 - **Horse whistle:** L3, or up on the D-pad if you prefer it, calls your horse: the one of your harness, else the one you rode last, else a plain one. Hold the button and you get on as soon as it is there.
+- **Weapon locks:** a bar that shows who is winning, a camera that circles the two as in Dynasty Warriors 3, and a shockwave from the winner that throws back those around. Three settings, each on its own.
+- **Story scenes without black bars,** if you like: they then fill the whole picture.
 - **Battle fixes:** mistakes of the original in some attacks are corrected. Kills by the bolt of the lightning orb count for you, the last blow of Xiahou Dun's Musou and Zhang Fei's sixth hit more often,
   Zhou Yu's fourth charge always goes on to its end, the third charge of Sun Quan, Yuan Shao, Yue Ying and Zhu Rong has its element, Lu Bu's Musou ends with a smash on the ground, his and Zhang Fei's shout break a guard, and more.
 - **Weapon loot** (Extreme Legends): defeated officers drop weapons with random bonuses, and weapons no longer level up. Each officer leaves one thing, a weapon or what the game drops otherwise. All of them go into one inventory, and everybody can use all of them.

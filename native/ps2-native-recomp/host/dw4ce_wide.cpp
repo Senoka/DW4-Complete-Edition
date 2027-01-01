@@ -4,6 +4,7 @@
 
 #include "dw4ce.hpp"
 #include "dw4ce_bars.hpp"
+#include "dw4ce_clash.hpp"
 #include "dw4ce_guest.hpp"
 #include "dw4ce_wide_rests.hpp"
 
@@ -895,6 +896,10 @@ struct Screen {
                 continue;
             }
             if (s.frame != kPicture || nothing(s) || wide[i] >= 0 || s.y0 >= 224 || glare(i)) continue;
+            if (s.z == clash::kDepth && s.texture == kFrames) {    // the bar of a clash, in the middle whatever it touches
+                places[i] = squeezed(kMiddle);
+                continue;
+            }
             if (duelling && s.z == 0xFFC0 && s.y1 <= 60) {
                 places[i] = duel(s);
                 continue;

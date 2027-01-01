@@ -13,6 +13,7 @@
 // is still 640 x 448 and is shown a third wider, so everything keeps its shape and there is more to see at the sides.
 
 #include "dw4ce_addresses.hpp"
+#include "dw4ce_draw.hpp"
 #include "dw4ce_guest.hpp"
 
 #include "ps2/between.hpp"
@@ -138,6 +139,24 @@ Higher higher(const std::array<float, 6> &at, float ahead, float below, float by
     return {at[0] + dx * back, at[1] + below - far * std::sin(to), at[2] + dz * back, to - e};
 }
 
+// CLASH CAMERA. Dynasty Warriors 3 (Xtreme Legends, 0x1D5C50 and 0x18C4D0) has its camera go around the player when his weapon is locked with somebody's (the same motion 0x6D there): 500 away
+// from the middle of his body and as high as that, looking at it, 2 degrees on in every step for 180 steps, which is once around him. Where something stands between, it turns back at
+// half the pace (0x18D0A0). Afterwards its usual camera goes on from wherever that was. Here the game's own camera goes on all the while, by its own rules and the right stick, and is only not
+// shown: the picture glides from it into the circle and back to it, so it ends exactly where it would have been without.
+// One thing is ours: while soldiers stand between it and him it goes up to 200 higher and looks over them. There are far more of them here than in Dynasty Warriors 3.
+struct Circle {
+    bool on = false, put = false;
+    std::uint64_t seen = 0;
+    float share = 0;                       // of the circle in what is shown, 0 to 1
+    float off = 0;                         // how far around he is from the game's own camera
+    float step = 0, near = 1, before = 0;  // the pace; closer before a wall; where the game's own was
+    float lift = 0;                        // 0 to 1: over the heads of those in the way
+    std::array<std::uint32_t, 32> own{}, shown{};  // the first 0x80 bytes of the view
+};
+std::array<Circle, 3> g_circle;
+constexpr float kCircle = 500, kRound = 2 * kDegree, kInto = 1.0f / 12, kBack = 1.0f / 24, kOverGround = 60, kBesideIt = 90, kLift = 200, kLiftUp = 1.0f / 24, kLiftDown = 1.0f / 60;
+float eased(float w) { return w * w * (3 - 2 * w); }
+
 // DW4_TRACE_CAMERA: each change of a view's angle, for the log
 void trace(std::uint32_t view) {
     static const bool on = std::getenv("DW4_TRACE_CAMERA") != nullptr;
@@ -186,13 +205,164 @@ void input(const Cpu &c, std::uint32_t man, bool begins, bool holds, std::uint32
     if (held) t.up = static_cast<float>(std::atof(held));
 }
 
+bool clash_before(std::uint32_t view, bool going) {
+    if (view >= g_circle.size()) return false;
+    Circle &k = g_circle[view];
+    const std::uint32_t at = record(view);
+    if (k.on && (k.seen + 8 < frame_count() || k.seen > frame_count())) k = {};  // a state was loaded, or another battle
+    if (k.put) {  // what was shown is still there: the game's own place back. Else somebody else has moved the camera, and that counts
+        bool same = true;
+        for (std::uint32_t i = kPitch / 4; i < kPlace / 4 + 3; ++i) same &= ld32(at + i * 4) == k.shown[i];
+        for (std::uint32_t i = 0; same && i < k.own.size(); ++i) st32(at + i * 4, k.own[i]);
+        if (!same) std::fprintf(stderr, "[clash] frame %llu: the camera of view %u was moved by something else\n", static_cast<unsigned long long>(frame_count()), view);
+        k.put = false;
+    }
+    return going || k.on;
+}
+
+// SCENE BARS. The scenes of the story have a view of their own, the fifth: 160 of the 224 lines from the 24th on, its middle 8 lines above that of the picture, and the games lay a black bar
+// over the rest (XL 0x1AF560, Empires 0x1AD680) as long as a word says so. Nothing is drawn there. Without the bars the view gets the whole picture, its middle in the middle: the camera of the
+// scene stays as it is, what it shows keeps its size, and the games themselves find out what there is to see above and below.
+constexpr std::uint32_t kSceneView = 4, kTopLine = 0xD4, kMiddleLine = 0xEC, kLinesAll = 224, kMiddleAll = 2048, kSceneTop = 24, kSceneLines = 160, kSceneMiddle = 2040;
+std::uint64_t g_scene = 0;  // when a scene was shown last
+void scene_view() {
+    g_scene = frame_count();
+    const std::uint32_t at = record(kSceneView), bars = running() == Game::Empires ? 0x5A0F50 : 0x519190;
+    const bool full = !settings().scene_bars, was = ld32(at + kLines) == kLinesAll;
+    if (full == was && !(full && ld32(bars))) return;
+    st32(at + kTopLine, full ? 0 : kSceneTop), st32(at + kLines, full ? kLinesAll : kSceneLines), st32(at + kMiddleLine, full ? kMiddleAll : kSceneMiddle);
+    if (full) st32(bars, 0);
+    // the veil of colour the games lay over what is far away and over whoever looks into the sun: ten stripes side by side, a packet for each view, made once (XL 0x159330, Empires 0x155FB0)
+    const std::uint32_t veil = (running() == Game::Empires ? 0x508460u : 0x490160u) + kSceneView * 0xE0;
+    for (const std::uint32_t half : {0x30u, 0x90u})
+        for (std::uint32_t k = 0; k < 10; ++k) st16(veil + half + k * 8 + 2, static_cast<std::uint16_t>(0x7900 + 16 * (k & 1 ? (full ? kLinesAll : kSceneTop + kSceneLines) : full ? 0 : kSceneTop)));
+    std::fprintf(stderr, "[scene] frame %llu: the scene has %s\n", static_cast<unsigned long long>(frame_count()), full ? "the whole picture, without bars" : "its bars again");
+}
+
+// Does somebody stand between a place and him (and whom he fights, who is no more than 150 from him)?
+bool in_the_way(const float (&eye)[4], const float (&man)[3]) {
+    const float dx = man[0] - eye[0], dz = man[2] - eye[2], far = std::hypot(dx, dz);
+    if (far < 200) return false;
+    for (std::uint32_t i = 1; i < people(); ++i) {
+        const std::uint32_t e = character(i);
+        if (ld8_wide(e + 0x1AE) != i || !ld8(e + 0x193)) continue;  // not on the field, or not drawn
+        const float x = ldf(e) - eye[0], z = ldf(e + 8) - eye[2], along = (x * dx + z * dz) / far, aside = std::fabs(x * dz - z * dx) / far;
+        if (along > 0 && along < far - 150 && aside < 30 + 60 * (1 - along / far)) return true;
+    }
+    return false;
+}
+
+void clash_after(const Cpu &c, std::uint32_t view, std::uint32_t man, bool going) {
+    Circle &k = g_circle[view];
+    const std::uint32_t at = record(view);
+    const float pi = std::numbers::pi_v<float>, t[3] = {ldf(man), ldf(man + 4), ldf(man + 8)}, e[3] = {ldf(at + kPlace) - t[0], ldf(at + kPlace + 4) - t[1], ldf(at + kPlace + 8) - t[2]};
+    const float round = std::atan2(e[0], e[2]), far = std::hypot(e[0], e[2]);
+    if (!k.on) {
+        k = {}, k.on = true, k.step = kRound, k.before = round;
+        std::fprintf(stderr, "[clash] frame %llu: the camera of view %u goes around them, from %.0f away\n", static_cast<unsigned long long>(frame_count()), view, far);
+    }
+    k.seen = frame_count();
+    k.off -= std::remainder(round - k.before, 2 * pi), k.before = round;  // the circle stands where it is, whatever the game's own camera does
+    const auto place = [&](float off, float near, float (&to)[4]) {
+        const float s = eased(k.share), a = round + s * off, r = std::lerp(far, kCircle, s) * near;
+        to[0] = t[0] + r * std::sin(a), to[1] = t[1] + e[1] * (1 - s) * near - kLift * eased(k.lift) * s * near, to[2] = t[2] + r * std::cos(a), to[3] = 1;
+        // never into the ground, nor so close to a slope beside it that one would look under it
+        float ground = 1e9f;
+        for (const auto [x, z] : {std::pair{0.0f, 0.0f}, {kBesideIt, 0.0f}, {-kBesideIt, 0.0f}, {0.0f, kBesideIt}, {0.0f, -kBesideIt}}) {
+            Guest g(c);
+            stf(g.scratch, to[0] + x), stf(g.scratch + 4, std::min(to[1], t[1]) - 200), stf(g.scratch + 8, to[2] + z), stf(g.scratch + 12, 1);
+            g.arg(0, g.scratch), g.call(here().ground_at);
+            ground = std::min(ground, g.result());
+        }
+        to[1] = std::min(to[1], ground - kOverGround * s);
+    };
+    const float from[4] = {t[0], t[1], t[2], 1};
+    float to[4];
+    place(k.off, 1, to);
+    if (going) {
+        k.share = std::min(k.share + kInto, 1.0f);
+        place(k.off + k.step, 1, to);
+        if (hidden(c, at, from, to)) k.step *= -0.5f;
+        else k.off += k.step;
+    } else {
+        if (k.share == 1) k.off = std::remainder(k.off, 2 * pi);  // the short way back
+        if ((k.share -= kBack) <= 0) {
+            k = {};
+            std::fprintf(stderr, "[clash] frame %llu: the camera of view %u is the player's again\n", static_cast<unsigned long long>(frame_count()), view);
+            return;
+        }
+    }
+    k.lift = std::clamp(k.lift + (going && in_the_way(to, t) ? kLiftUp : -kLiftDown), 0.0f, 1.0f);
+    float near = 1;
+    for (place(k.off, near, to); near > 0.4f && hidden(c, at, from, to); place(k.off, near, to)) near -= 0.15f;
+    k.near += (near - k.near) * (near < k.near ? 0.5f : 0.1f);
+    place(k.off, std::min(k.near, 1.0f), to);
+    // it looks at him; what the game's own looks past him goes with its share
+    const auto across = [&](const float *p) { return std::atan2(t[0] - p[0], t[2] - p[2]); };
+    const auto down = [&](const float *p) { return -std::atan2(t[1] - p[1], std::hypot(t[0] - p[0], t[2] - p[2])); };
+    const float own[3] = {ldf(at + kPlace), ldf(at + kPlace + 4), ldf(at + kPlace + 8)}, rest = 1 - eased(k.share);
+    const float turn = across(to) + rest * std::remainder(ldf(at + kTurn) - across(own), 2 * pi), pitch = down(to) + rest * (ldf(at + kPitch) - down(own));
+    for (std::uint32_t i = 0; i < k.own.size(); ++i) k.own[i] = ld32(at + i * 4);
+    for (std::uint32_t i = 0; i < 3; ++i) stf(at + kPlace + i * 4, to[i]), stf(at + kLooksAt + i * 4, std::lerp(t[i], ldf(at + kLooksAt + i * 4), rest));
+    stf(at + kPitch, pitch), stf(at + kTurn, std::remainder(turn, 2 * pi));
+    Guest g(c);
+    g.arg(0, at), g.call(here().view_turned);
+    for (std::uint32_t i = 0; i < k.shown.size(); ++i) k.shown[i] = ld32(at + i * 4);
+    k.put = true;
+    static const bool tell = std::getenv("DW4_CLASH_LOG") != nullptr;
+    if (tell)
+        std::fprintf(stderr, "[circle] %llu view %u: share %.2f, %.1f degrees around, pace %.2f, near %.2f, lift %.2f, at %.0f %.0f %.0f turn %.1f pitch %.1f (own %.0f %.0f %.0f turn %.1f pitch %.1f), he at %.0f %.0f %.0f\n", static_cast<unsigned long long>(frame_count()), view, k.share,
+                     k.off / kDegree, k.step / kDegree, k.near, k.lift, to[0], to[1], to[2], turn / kDegree, pitch / kDegree, own[0], own[1], own[2], std::bit_cast<float>(k.own[kTurn / 4]) / kDegree, std::bit_cast<float>(k.own[kPitch / 4]) / kDegree, t[0], t[1], t[2]);
+}
+
+// The lines of a scene are white and made for the black bar. Without it they get a thin dark edge: the same letters, black, a dot further on each side, right before the game draws its own.
+// XL 0x1AF560, Empires 0x1AD680: the bars and then the two kinds of lines (where this is, and what is said, letter by letter) are about to be drawn
+std::uint32_t scene_lines(Cpu &) {
+    if (settings().scene_bars || g_scene + 2 < frame_count() || g_scene > frame_count()) return 0;
+    struct Lines { std::uint32_t state, letters, most; };  // state: 0 none, 1 they come, 2 there, 3 they go; +4 how many letters, +0xC for how long
+    static constexpr Lines kXl[] = {{0x512420, 0x511620, 56}, {0x5184F0, 0x5164F0, 128}}, kEmpires[] = {{0x59A5A0, 0x5997A0, 56}, {0x5A0670, 0x59E670, 128}};
+    constexpr std::uint32_t kRoom = (own::kSceneLines.end - own::kSceneLines.at) / 2, kLetter = 0x40, kColour = 0x18, kCorners[] = {0x28, 0x38};
+    draw::Packet p(own::kSceneLines.at + (ld32(draw::kBuffer) & 1) * kRoom);
+    static_assert(kRoom >= (56 + 128) * 4 * kLetter + 0x100);
+    const std::uint32_t empty = p.at;
+    if (static bool looked = false; !looked) {  // once: is it as empty as we think?
+        looked = true;
+        std::uint32_t used = 0;
+        for (std::uint32_t a = own::kSceneLines.at; a < own::kSceneLines.end; a += 4) used += ld32(a) != 0;
+        std::fprintf(stderr, used ? "[memory] the place of the scenes' lines was NOT empty: %u words\n" : "[scene] the lines' place in memory was empty\n", used);
+    }
+    for (int kind = 0; kind < 2; ++kind) {
+        const Lines &l = (running() == Game::Empires ? kEmpires : kXl)[kind];
+        const std::uint32_t state = ld32(l.state), many = std::min(ld32(l.state + 4), l.most);
+        const int time = static_cast<std::int32_t>(ld32(l.state + 0xC));
+        if (!state || !many) continue;
+        p.two(0x1000000000008003ull, 0xE), p.two(0x8000000044ull, 0x42), p.two(0x5000D, 0x47), p.two(0x60, 0x14);
+        p.two(0x8400000000008000ull | many * 4, 0x53531860);
+        for (const auto [dx, dy] : {std::pair{-16, -8}, {16, -8}, {-16, 8}, {16, 8}})
+            for (std::uint32_t i = 0; i < many; ++i, p.at += kLetter) {
+                for (std::uint32_t k = 0; k < kLetter; k += 8) st64(p.at + k, ld64(l.letters + i * kLetter + k));
+                // as clear as the letter itself is going to be
+                const int clear = state == 3 ? 0x80 - time * 16 : state != 1 ? 0x80 : kind ? std::clamp(time - static_cast<int>(i), 0, 8) * 16 : time * 0x80 / 12;
+                st32(p.at + kColour, static_cast<std::uint32_t>(std::clamp(clear, 0, 0x80)) << 24);
+                for (const std::uint32_t at : kCorners) st16(p.at + at, static_cast<std::uint16_t>(ld16(p.at + at) + dx)), st16(p.at + at + 2, static_cast<std::uint16_t>(ld16(p.at + at + 2) + dy));
+            }
+    }
+    if (p.at == empty) return 0;
+    static bool told = false;
+    if (const std::uint32_t start = p.start; !std::exchange(told, true)) std::fprintf(stderr, "[scene] frame %llu: the lines get a dark edge, %u bytes at %X\n", static_cast<unsigned long long>(frame_count()), p.at - start, start);
+    const std::uint32_t start = p.start;
+    draw::link(start, p.close());
+    return 0;
+}
+
 void raise(const Cpu &c, std::uint32_t view) {
     if (view == 0 && frame_count() % 200 == 0 && running() == Game::Xl) dw2::ground_said(c);
+    if (view == kSceneView) scene_view();
     if (view >= g_raised.size()) return;
     Raised &r = g_raised[view];
     const std::uint32_t at = record(view);
     const Turning &turned = g_turn[view == 2 ? 1 : 0];
-    const float most = std::clamp(highest(at) + turned.up, kUpLeast, kUpMost);
+    const float most = std::clamp(highest(at) + turned.up, kUpLeast, kUpMost) * (1 - eased(g_circle[view].share));  // (the circle of a clash has its own height)
     r.changed = false;
     if (most == 0 && r.home_by == 0 && r.by == 0) return;
     const std::array<float, 6> now{ldf(at + kPlace), ldf(at + kPlace + 4), ldf(at + kPlace + 8), ldf(at + kPitch), ldf(at + kTurn), ldf(at + 0x28)};

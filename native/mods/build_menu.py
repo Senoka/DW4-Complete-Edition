@@ -14,11 +14,12 @@ import sys
 BASE = 0x05300000
 WORD_DROP = 0  # how much lower the choices' words stand in their cells
 MAGIC = 0x4D344544  # "DE4M"
-VERSION = 32         # dw4ce_menu.cpp knows it too
+VERSION = 33         # dw4ce_menu.cpp knows it too
 ARCHIVE = 178       # the pictures of the Option menu in LINKDATA
 SELECT_ARCHIVE, SELECT_MODEL = 21, 13  # those of the character select screen; SELECT MODEL among them
 OFFICERS = 0x80     # where in the header the address of SELECT OFFICER is; behind it that of the second page's letters, and their height
 SECTOR = 2048
+HEADER = 0x300      # the addresses, and from 0x100 on where each label ends
 
 LABEL_ROW, CELL_W, CELL_H = 30, 96, 32
 PAGE_W = 256
@@ -33,6 +34,7 @@ SETTINGS = ['SQUAD SIZE', 'MASS BATTLES', 'TURN LOCK', 'UNIQUE OFFICERS', 'HORSE
 SIZES = ['NORMAL', 'LARGE', 'HUGE', 'OFF', 'ON', 'L3', 'D-PAD']
 EFFECTS = ['EFFECTS', 'SHADOWS', 'SHADOW DISTANCE', 'AMBIENT OCCLUSION', 'LIGHTING', 'SURFACES', 'GLOW', 'SUNBEAMS', 'DEPTH OF FIELD', 'COLORS', 'ANTI-ALIASING', 'DEFAULT', 'DEFEAT SCENES']  # the second page, and one row of SETTINGS
 SWITCH = ['OFF', 'ON']
+CLASH = ['CLASH BAR', 'CLASH CAMERA', 'CLASH SHOCKWAVE', 'SCENE BARS']  # three rows of SETTINGS and one of the camera; their words come from the other pictures
 SCREEN = ['RESOLUTION', 'UPSCALING', 'ASPECT RATIO', 'FULL SCREEN', 'VSYNC', 'FPS UNLOCK', 'FRAME SKIP', 'RENDERER', 'CPU POWER', 'BUTTONS', 'DEFAULT']
 BESIDE = {'MORALE': ('DEFAULT', 132), 'SHADOW DISTANCE': ('GLOW', 84)}  # that picture is as high as it can be: this label stands in the row of a short one, from this column on
 SCREEN_WORDS = ['OFF', 'ON', '4:3', '16:9', 'FSR', 'PS2', 'XBOX', 'DIRECTX', 'VULKAN']
@@ -570,7 +572,8 @@ def main():
     settings, settings_h, rest = lettering(p, alphabet, styles, palette, SETTINGS, SIZES)
     screen, screen_h, last = lettering(p, alphabet, styles, palette, SCREEN, SCREEN_WORDS)
     detail, detail_h, fifth = lettering(p, alphabet, styles, palette, DETAIL, [])
-    ends += more + last + rest + fifth
+    clash, clash_h, sixth = lettering(p, alphabet, styles, palette, CLASH, [])
+    ends += more + last + rest + fifth + sixth
 
     # 4. the title of the officers' list on the character select screen
     model = select_model(iso, idx)
@@ -578,20 +581,20 @@ def main():
 
     # the block: header, then the pictures, each at a multiple of 16
     parts = [bytes(listing[i] | listing[i + 1] << 4 for i in range(0, len(listing), 2)), bytes(title), bytes(page),
-             b''.join(struct.pack('<4B', *palette[(k & 0xE7) | ((k & 8) << 1) | ((k & 16) >> 1)]) for k in range(256)), bytes(officer), bytes(effects), bytes(settings), bytes(screen), bytes(detail)]
-    header, at, blob = [MAGIC, VERSION], 0x200, b''
+             b''.join(struct.pack('<4B', *palette[(k & 0xE7) | ((k & 8) << 1) | ((k & 16) >> 1)]) for k in range(256)), bytes(officer), bytes(effects), bytes(settings), bytes(screen), bytes(detail), bytes(clash)]
+    header, at, blob = [MAGIC, VERSION], HEADER, b''
     for part in parts:
         header.append(BASE + at + len(blob))
         blob += part + bytes(-len(part) % 16)
-    fifth, third, ours, second, officers = header.pop(), header.pop(), header.pop(), header.pop(), header.pop()
+    sixth, fifth, third, ours, second, officers = header.pop(), header.pop(), header.pop(), header.pop(), header.pop(), header.pop()
     header += [height, page_h, graphics_end]
-    header += [0] * (OFFICERS // 4 - len(header)) + [officers, second, effects_h, ours, settings_h, third, screen_h, fifth, detail_h]
+    header += [0] * (OFFICERS // 4 - len(header)) + [officers, second, effects_h, ours, settings_h, third, screen_h, fifth, detail_h, sixth, clash_h]
     header += [0] * (0x100 // 4 - len(header)) + ends
-    assert len(header) <= 0x200 // 4
+    assert len(header) <= HEADER // 4
     with open(out_path, 'wb') as out:
-        out.write(struct.pack('<%dI' % len(header), *header).ljust(0x200, b'\0') + blob)
-    assert 0x200 + len(blob) <= 0x100000
-    print('menu: %d KB, %s' % ((0x200 + len(blob)) // 1024, ' '.join('%X' % v for v in header[2:6])))
+        out.write(struct.pack('<%dI' % len(header), *header).ljust(HEADER, b'\0') + blob)
+    assert HEADER + len(blob) <= 0x100000
+    print('menu: %d KB, %s' % ((HEADER + len(blob)) // 1024, ' '.join('%X' % v for v in header[2:6])))
     if preview:
         save(preview, 'list', pic.w, height, listing, pic.palette)
         save(preview, 'title', 240, 624, title, p[47].palette)
@@ -600,6 +603,7 @@ def main():
         save(preview, 'screen', PAGE_W, screen_h, screen, palette)
         save(preview, 'detail', PAGE_W, detail_h, detail, palette)
         save(preview, 'settings', PAGE_W, settings_h, settings, palette)
+        save(preview, 'clash', PAGE_W, clash_h, clash, palette)
         save(preview, 'officer', model.w, model.h, officer, model.palette)
         save(preview, 'model', model.w, model.h, model.index, model.palette)
 

@@ -11,8 +11,10 @@
 // loaded. A correction is written into those files where they lie in memory, only over the value the original has there, and taken back when the switch is off.
 
 #include "dw4ce_addresses.hpp"
+#include "dw4ce_clash.hpp"
 #include "dw4ce_empires.hpp"
 #include "dw4ce_guest.hpp"
+#include "dw4ce_swmoves.hpp"
 
 #include "ps2/generated.hpp"
 #include "ps2/memory.hpp"
@@ -175,7 +177,7 @@ std::uint32_t parry_loaded(Cpu &c) {
 
 // The end of the routine that looks who begins a Musou attack
 std::uint32_t musou_begun(Cpu &) {
-    if (settings().musou_pause) return 0;
+    if (settings().musou_pause && (empires_runs() || !swmoves::begins_now())) return 0;
     const std::uint32_t at = of().next_flags, flags = ld32(at);
     if (logs() && flags) std::fprintf(stderr, "[fixes] frame %llu: the coming step %X\n", static_cast<unsigned long long>(frame_count()), flags);
     if (flags & kMusouBegins) {
@@ -297,8 +299,9 @@ void every_frame() {
     }
 }
 
-// a test (DW4_HITS=1): every blow that meets somebody (a0 who, a1 whom, a2 the attack)
+// every blow that meets somebody (a0 who, a1 whom, a2 the attack; the result is nobody's between two people). DW4_HITS=1 tells of them, a test
 std::uint32_t blow_meets(Cpu &c) {
+    if (clash::flies_through(c)) return c.r[31].w[0] | 1u;
     static const bool on = std::getenv("DW4_HITS") != nullptr;
     if (!on) return 0;
     const std::uint32_t who = c.r[4].w[0], whom = c.r[5].w[0], row = c.r[6].w[0], v = character(whom);

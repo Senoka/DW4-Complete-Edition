@@ -23,7 +23,7 @@ using namespace ps2;
 
 namespace {
 
-constexpr std::uint32_t kBegin = kWidePagesMore + kWidePagesMoreSize, kEnd = dw4ce::own::kUnits.at;  // the second 128 MB, but for the last 1.5 (kinds in dw4ce_addresses.hpp)
+constexpr std::uint32_t kBegin = kWidePagesMore + kWidePagesMoreSize, kEnd = dw4ce::own::kAll[0].at;  // the second 128 MB, but for the last 1.5 (kinds in dw4ce_addresses.hpp)
 constexpr std::uint32_t kMark = 0x45565352, kCount = kBegin + 4, kBlocks = kBegin + 16, kMostBlocks = 60000;  // each block: where, how large; by address
 constexpr std::uint32_t kFiles = kBegin + 0x80000, kMostFiles = 4096, kFilesCount = kBegin + 8, kFilesLinked = kBegin + 12, kFirst = kFiles + kMostFiles * 16;
 static_assert(kBlocks + kMostBlocks * 8 <= kFiles);

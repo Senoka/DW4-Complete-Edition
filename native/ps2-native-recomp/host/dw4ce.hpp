@@ -49,6 +49,11 @@ struct Settings {
     bool defeat_scenes = true;  // DEFEAT SCENES, Xtreme Legends only: a scene when a well-known officer falls who is not the commander
     bool smart_cpu = false;  // SMARTER CPU: computer officers parry and finish their strings of blows
     bool fixes = true;     // BATTLE FIXES (on from the start since 2026-12-28, the owner's word): slips in the tables of moves, and whom a bolt of lightning finishes counts
+    // a clash of two officers, weapons locked (dw4ce_clash.cpp)
+    bool clash_bar = false;     // CLASH BAR: who is winning
+    bool clash_camera = false;  // CLASH CAMERA: it goes around the two, as in Dynasty Warriors 3 (dw4ce_camera.cpp)
+    bool clash_wave = false;    // CLASH SHOCKWAVE: the winner throws the others around them over
+    bool scene_bars = true;     // SCENE BARS: the black bars above and below the scenes of the story, as in the original. Off: the picture goes on there (dw4ce_camera.cpp)
     bool unique = false;   // the better known officers have the weapons and moves of characters that suit them (dw4ce_unique.cpp)
     // new ways to play, Xtreme Legends only
     bool loot = false, rare_loot = false;  // WEAPON LOOT, RARE WEAPON LOOT: weapons are found (dw4ce_loot.cpp), the 10th and 11th as well
@@ -214,7 +219,7 @@ constexpr int ee_percent(int power) { return power >= 4 ? 1600 : power * 100; }
 // The rows of our settings, in both games (dw4ce_menu.cpp): those of the two GRAPHICS pages, the others stand on the games' own pages
 namespace graphics {
 enum Row { to_camera, to_detail, to_effects, to_system,                                                                                              // GRAPHICS opens with these: Cross opens the page
-           field_of_view, camera_height, turn_camera, turn_speed, center_camera, attack_centering, camera_defaults,                                      // the camera
+           field_of_view, camera_height, turn_camera, turn_speed, center_camera, attack_centering, scene_bars, camera_defaults,                                      // the camera
            level_view, troop_view, soldiers, detail_distance, scenery_detail, texture_filter, detail_defaults,                                           // how much there is to see
            effects, fx_shadows, fx_reach, fx_shade, fx_light, fx_surfaces, fx_glow, fx_sunbeams, fx_lens, fx_colors, fx_edges, fx_defaults,              // the effects
            resolution, upscaling, aspect, full_view, vsync, fps_unlock, frame_skip, renderer, cpu_power, buttons, screen_defaults,                       // the screen and the PC
@@ -225,7 +230,8 @@ enum Row { to_camera, to_detail, to_effects, to_system,                         
            sounds_at_once, sound_distance,
            enemy_morale,
            fps_display,  // only on the page in the pause (dw4ce_pause.cpp), OPTION has no row left
-           defeat_scenes };  // on the SETTINGS page of Xtreme Legends; its name is in the picture of the effects
+           defeat_scenes,  // on the SETTINGS page of Xtreme Legends; its name is in the picture of the effects
+           clash_bar, clash_camera, clash_shockwave };  // two officers with their weapons locked, in both games; their names have a picture of their own in Xtreme Legends
             // on the SETTINGS page of both games, last because the pictures with the names are full: its name stands beside DEFAULT (XL) and SURFACES (Empires)
                                                                     // these in Xtreme Legends only
 constexpr int kFirst[] = {to_camera, field_of_view, level_view, effects, resolution, squad_size}, kPages = 5, kAllRows = squad_size, kMostRows = resolution - effects;  // where each page begins; and the longest one
@@ -279,6 +285,9 @@ void raise(const ps2::Cpu &c, std::uint32_t view);      // the matrices of a vie
 void view_made(const ps2::Cpu &c, std::uint32_t view);  // they have been made
 void land(std::uint32_t clip, std::uint32_t to_screen);  // the land got its copy of them
 std::uint32_t angle_wanted(ps2::Cpu &), follows(ps2::Cpu &), follows_attack(ps2::Cpu &);
+std::uint32_t scene_lines(ps2::Cpu &);  // SCENE BARS: a hook
+bool clash_before(std::uint32_t view, bool going);  // CLASH CAMERA: the game is about to move this view's camera, which gets its own place back; whether there is anything to do behind that
+void clash_after(const ps2::Cpu &c, std::uint32_t view, std::uint32_t man, bool going);
 }
 
 // Shadows, light and the like (dw4ce_enhance.cpp; the work itself is the engine's, ps2/enhance.hpp)

@@ -2,6 +2,34 @@
 
 What is new in each version, the newest first. The download is on the [releases page](../../releases/latest).
 
+## New in 1.29: Musou attacks as in Samurai Warriors, and weapon locks with a bar
+
+**Characters of Samurai Warriors** (all of it compared with Samurai Warriors itself, picture by picture, for all 19)
+
+- **Their Musou attacks run as in their own game.** No more pauses between the blows.
+- **While a Musou lasts you can also use normal attacks and charges, and run.** They are faster then, and the last blow comes by itself when the gauge is empty. Hold the button for the Musou's own blows.
+- **Nobody can interrupt their Musou,** and while it lasts soldiers, captains and bodyguards around them move at a fifth of their speed. Officers keep theirs. Whoever is hit staggers on the spot, and all of them fall when it is over. This is only for the Musou of these 19; that of Dynasty Warriors 4's officers is as it was.
+- **The True Musou has its whole scene:** time stands still, the camera cuts to them, and the last blow has its own effect. With MUSOU PAUSE off time does not stand still.
+- **Attacks that run or carry them forward do so again** (Yukimura, Mitsuhide, Kunoichi, Oichi), Nobunaga's leap is back, charges in the air no longer fly too high, and nobody slips sideways when a Musou begins.
+- **Keiji and Mitsuhide could not lose when weapons lock,** in every version since 1.27. They can now.
+
+**New settings,** in Xtreme Legends and in Empires
+
+- **(OPTIONAL) CLASH BAR:** when two officers lock weapons, a bar shows who is winning. SETTINGS, page 5.
+- **(OPTIONAL) CLASH CAMERA:** the camera circles the two, as in Dynasty Warriors 3.
+- **(OPTIONAL) CLASH SHOCKWAVE:** the winner of a weapon lock throws back everybody around who is against them. If you lose, that is your side. It does next to no damage.
+- **(OPTIONAL) SCENE BARS** (GRAPHICS, CAMERA): OFF takes the black bars away from the story scenes, which then fill the whole picture. Films are not changed.
+
+**Fixed**
+
+- **Two shadows at once:** with SHADOWS on, trees, posts, tents, houses and walls no longer have the painted shadow of the original as well, in both games and in DW2 MODE. With SHADOWS off the ground is the original's.
+- **Saved stories with an edited or created officer:** the name stands in its panel again. Further down the list it was far beside it.
+- **SETTINGS in the pause:** long descriptions stay inside their box.
+
+If you play with the disc of Samurai Warriors, the setup makes its characters anew with this update; the disc image has to be where it was.
+
+**Not tried enough yet:** a duel with the new Musou, a long session with it, and the clash settings in a weapon lock that comes up by itself (ours were all started by a test).
+
 ## New in 1.28.1: the characters of Samurai Warriors shout in English
 
 - **Their shouts in attacks, in a Musou and when they are hit are the English ones now.** The disc has both languages, and up to 1.28 we took the Japanese shouts for all 19. What they say in a battle was English already.

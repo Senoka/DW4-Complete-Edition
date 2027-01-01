@@ -16,6 +16,9 @@ bool hands(ps2::Cpu &, std::uint32_t who, const float *right, const float *left)
 void ring(ps2::Cpu &, std::uint32_t man, const float *at, std::uint32_t size);
 // The ribbon behind a weapon: DW4 has made it (its packet for the card), the colours are theirs: 0 a charge, 1 a blow, 2 the Musou. False: DW4 shall draw it itself
 bool ribbon(std::uint32_t packet, std::uint32_t sort);
+// A Musou: 0 it begins, 1 the sign in the stance behind that, 2 the last blow of the true one. level: 1 normal, 2 true. False: DW4's own looks
+bool musou(ps2::Cpu &, std::uint32_t player, std::uint32_t what, std::uint32_t level);
+void stands(ps2::Cpu &);                             // once in every picture while time stands still: only the effects go on
 void clear();                                        // a battle begins or ends
 
 }

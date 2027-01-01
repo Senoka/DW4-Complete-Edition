@@ -46,9 +46,9 @@ constexpr Row kList[] = {
     {level_view, "View Distance"}, {troop_view, "Troop Distance"}, {detail_distance, "Soldier Detail"}, {scenery_detail, "Scenery Detail"}, {texture_filter, "Texture Filter"},
     {effects, "Effects"}, {fx_shadows, "Shadows"}, {fx_reach, "Shadow Distance"}, {fx_shade, "Ambient Occlusion"}, {fx_light, "Lighting"}, {fx_surfaces, "Surfaces"}, {fx_glow, "Glow"},
     {fx_sunbeams, "Sunbeams"}, {fx_lens, "Depth of Field"}, {fx_colors, "Colors"}, {fx_edges, "Anti-Aliasing"},
-    {field_of_view, "Field of View"}, {camera_height, "Camera Height"}, {turn_camera, "Turn Camera"}, {turn_speed, "Turn Speed"}, {center_camera, "Center Camera"}, {attack_centering, "Attack Camera"},
+    {field_of_view, "Field of View"}, {camera_height, "Camera Height"}, {turn_camera, "Turn Camera"}, {turn_speed, "Turn Speed"}, {center_camera, "Center Camera"}, {attack_centering, "Attack Camera"}, {scene_bars, "Scene Bars"},
     {names_and_life, "Names and Life"}, {health_bars, "Health Bars"}, {ally_bars, "Ally Bars"}, {enemy_morale, "Morale"}, {turn_lock, "Turn Lock"}, {defeat_scenes, "Defeat Scenes"}, {horse_whistle, "Horse Whistle"},
-    {charge_reward, "Charge Reward"}, {smarter_cpu, "Smarter CPU"}, {sounds_at_once, "Sounds at Once"}, {sound_distance, "Sound Distance"}, {buttons, "Buttons"},
+    {clash_bar, "Clash Bar"}, {clash_camera, "Clash Camera"}, {clash_shockwave, "Clash Shockwave"}, {charge_reward, "Charge Reward"}, {smarter_cpu, "Smarter CPU"}, {sounds_at_once, "Sounds at Once"}, {sound_distance, "Sound Distance"}, {buttons, "Buttons"},
 };
 constexpr int kAll = static_cast<int>(std::size(kList));
 int count() { return draw::empires() ? kAll - 2 : kAll; }
@@ -92,7 +92,7 @@ std::string value(int row) {
     case sounds_at_once: return times(s.sounds);
     case sound_distance: return times(s.reach);
     case buttons: return s.xbox ? "Xbox" : "PS2";
-    case fps_display: case ally_bars: case turn_lock: case charge_reward: case smarter_cpu: case defeat_scenes: return on(switched_on(row));
+    case fps_display: case ally_bars: case turn_lock: case charge_reward: case smarter_cpu: case defeat_scenes: case clash_bar: case clash_camera: case clash_shockwave: case scene_bars: return on(switched_on(row));
     default: break;
     }
     const int l = fx_level(row);
@@ -213,7 +213,13 @@ bool drawn(const Cpu &c) {
         text(t, r.name, kX + 14, y, 200, 0x80, kZ, dead ? kGrey : g_top + i == g_row ? 0xE0E0E0u : kPlain);
         text(t, v, kX + kWide - 24 - width_of(v), y, 1000, 0x80, kZ, dead ? kGrey : kGold);
     }
-    text(t, description(row(g_row).is), kX + 14, kBelow + 7, kWide - 16, 0x80, kZ);
+    // the box is a little narrower than that of the options: a line that is too long for it gets narrower letters here, and never goes on below the box
+    const std::string said = description(row(g_row).is);
+    for (std::size_t at = 0, down = 0; at < said.size(); down += 20) {
+        const std::size_t end = std::min(said.find('\n', at), said.size());
+        draw::line(t, said.substr(at, end - at), kX + 14, kBelow + 7 + static_cast<int>(down), kWide - 24, 0x80, kZ);
+        at = end + 1;
+    }
     if (t.at > mine + kPacketRoom) std::fprintf(stderr, "[pause] no room: %u\n", t.at - mine);
     pieces::put(c, t.start, t.close());
     return true;

@@ -14,6 +14,7 @@
 #include "dw4ce_addresses.hpp"
 #include "dw4ce_dw5.hpp"
 #include "dw4ce_swfx.hpp"
+#include "dw4ce_swmoves.hpp"
 #include "dw4ce_guest.hpp"
 
 #include "ps2/disc.hpp"
@@ -42,7 +43,7 @@ using namespace ps2;
 
 namespace {
 
-constexpr std::uint32_t kReturn = 1u, kMagic = 0x4D355744, kVersion = 11, kNobody = ~0u;
+constexpr std::uint32_t kReturn = 1u, kMagic = 0x4D355744, kVersion = 13, kNobody = ~0u;
 // Where theirs begin, and how many numbers each has
 constexpr std::uint32_t kFirstMan = 42, kBody = 78, kKind = 50, kFirstFile = 0x7800, kSectors = 0xF80000, kSectorsEach = 0x2000, kFirstThrown = 0x40, kMostThrown = 16;
 // Files the game asks for by their number: 96 of each of DW5's, 64 of each of the others; recordings may follow behind those. What they throw: DW5's have 16 numbers each, the
@@ -105,8 +106,10 @@ struct Head {  // as build() of mods/build_dw5.py and build_sw1.py writes it
     std::uint16_t joints[4];                        // the file with the joints of the weapon and their motions
     std::uint8_t joint[256];                        // which of the motions, for each move
     float fingers[20][3];                              // how the joints 20 to 31 and 35 to 42 hang where a motion says nothing about them
+    std::uint8_t steps[256][8];                        // what Samurai Warriors knows of each move and XL has no place for (dw4ce_swmoves.cpp)
+    float shots[12][8];                                // where the camera goes in the scene of his true Musou
 };
-static_assert(sizeof(Head) == 6892 + 4 + 48 + 4 * 560 + 16 * 49 + 8 + 12 + 256 * 4 + 80 + 16 + 8 + 256 + 20 * 12 && 0x90 + sizeof(Head::cords[0]) <= kCordRoom);
+static_assert(sizeof(Head) == 6892 + 4 + 48 + 4 * 560 + 16 * 49 + 8 + 12 + 256 * 4 + 80 + 16 + 8 + 256 + 20 * 12 + 256 * 8 + 12 * 32 && 0x90 + sizeof(Head::cords[0]) <= kCordRoom);
 
 struct Man {
     Head head{};
@@ -193,6 +196,14 @@ void files() {
 std::uint32_t samurai_of(std::uint32_t player) {
     const std::uint32_t k = on() ? plays(player) : kNobody;
     return k == kNobody || k < kOfDw5 ? kNobody : k - kOfDw5;
+}
+const std::uint8_t *steps_of(std::uint32_t player) {
+    const std::uint32_t k = on() ? plays(player) : kNobody;
+    return k == kNobody || k < kOfDw5 ? nullptr : man(k).head.steps[0];
+}
+const float *shots_of(std::uint32_t player) {
+    const std::uint32_t k = on() ? plays(player) : kNobody;
+    return k == kNobody || k < kOfDw5 ? nullptr : man(k).head.shots[0];
 }
 namespace {
 // Whose this is, by its number in the table of what attacks throw
@@ -510,6 +521,7 @@ std::uint32_t thrown_read(Cpu &) {  // 0x1E26F4: the table has been read
     for (std::uint32_t i = 0; i < 64; ++i) st8(kStarted + i, 0);
     st32(kThrown, kAllThrown);
     for (std::uint32_t player = 0; player < 2; ++player) player_throws(player);
+    swmoves::forget();
     return 0;
 }
 
@@ -1284,12 +1296,31 @@ std::uint32_t squad_of(std::uint32_t index) {
 
 // DW4_DW5_LOG=1: every move of the first player, for comparisons: its number, the motion, and how many pictures the one before took
 void every_frame() {
-    static const int full = std::getenv("DW4_FULL") ? std::atoi(std::getenv("DW4_FULL")) : 0;  // 1: his Musou is always full; 2: and he has a sixth of his life (the true Musou)
+    static const int full = std::getenv("DW4_FULL") ? std::atoi(std::getenv("DW4_FULL")) : 0;  // 1: his Musou is always full; 2: and he has a sixth of his life (the true Musou); 3, 4: the same, but full only until he first uses it
     if (full && ld32(0x3623C0)) {
-        const std::uint32_t man = character(0), most = ld16(man + 0x1E2);
-        static int once = 0;
-        if (most && ld16(man + 0x40) < 150) st16(man + 0x1E4, static_cast<std::uint16_t>(most * 16));
-        if (full == 2 && ld16(man + 0x1E0) && once++ < 3) st16(man + 0x1DE, static_cast<std::uint16_t>(ld16(man + 0x1E0) / 6));
+        static int once[2] = {};
+        static bool used[2] = {};
+        for (std::uint32_t i = 0; i < people(); ++i) {
+            const std::uint32_t man = character(i), most = ld16(man + 0x1E2), which = ld32(man + 0x19C) - (ld32(0x36267C) - 4u);
+            if (which > 1 || !most) continue;
+            used[which] |= full > 2 && ld16(man + 0x40) >= 150 && ld32(ld32(man + 0x60) + 4) & 12;
+            if (!used[which] && !swmoves::lasts(which) && ld16(man + 0x40) < 150) st16(man + 0x1E4, static_cast<std::uint16_t>(most * 16));
+            if (full % 2 == 0 && ld16(man + 0x1E0) && once[which]++ < 3) st16(man + 0x1DE, static_cast<std::uint16_t>(ld16(man + 0x1E0) / 6));
+        }
+    }
+    if (static const bool beside = std::getenv("DW4_BESIDE") != nullptr; beside && ld32(0x3623C0)) {  // the second player stands beside the first, for the Musou of two
+        std::uint32_t who[2] = {};
+        for (std::uint32_t i = 0; i < people(); ++i)
+            if (const std::uint32_t which = ld32(character(i) + 0x19C) - (ld32(0x36267C) - 4u); which < 2) who[which] = character(i);
+        if (who[0] && who[1] && ld16(who[1] + 0x40) < 150)
+            for (const std::uint32_t k : {0u, 0x90u}) st32(who[1] + k, std::bit_cast<std::uint32_t>(f32(who[0] + k) + 120)), st32(who[1] + k + 8, ld32(who[0] + k + 8)), st32(who[1] + 0x94, ld32(who[0] + 0x94));
+    }
+    static const bool trace = std::getenv("DW4_TRACE_MAN") != nullptr;  // where the first player is in his move, in every picture (zuoci/sw1/trace.py writes the same of the original)
+    if (trace && running() == Game::Xl && ld32(0x3623C0)) {
+        static const std::uint32_t whom = std::getenv("DW4_TRACE_WHO") ? static_cast<std::uint32_t>(std::atoi(std::getenv("DW4_TRACE_WHO"))) : 0;
+        const std::uint32_t man = character(whom);
+        const auto v = [man](std::uint32_t at) { return static_cast<double>(f32(man + at)); };
+        std::fprintf(stderr, "[man] %llu %u %.2f %.0f %.2f %.1f %.1f %.3f %u %X %.2f\n", static_cast<unsigned long long>(frame_count()), ld16(man + 0x40), v(0x44), v(0x48), v(0x4C), v(0x90), v(0x98), v(0x84), ld16(man + 0x1E4), ld32(man + 0x220), v(0x94));
     }
     static const bool log = std::getenv("DW4_DW5_LOG") != nullptr;
     static std::uint32_t move = ~0u, since = 0, life = 0;

@@ -28,7 +28,7 @@ if len(DISCS) < 4:
 sw, xl = tools.Samurai(DISCS[0]), tools.Legends(*DISCS[1:])
 mem, gets, getx = sw.mem, sw.file, xl.file
 
-MAGIC, VERSION, NOTHING = 0x4D355744, 11, 0xAC9  # "DW5M"
+MAGIC, VERSION, NOTHING = 0x4D355744, 13, 0xAC9  # "DW5M"
 STYLE, MODEL = 67, 202  # the style is one of two places the game has empty (the engine gives it), the model of a weapon only a number that is there
 FIRE, LIGHTNING = 0x2A, 0x25  # the sounds of the true Musou in XL and of the one two play together
 HANDS = 8 + 12 + 256 * 4 + 4 * 5 * 4 + 16 + 8 + 256 + 20 * 12  # the end of the head: a third model, what is in the hands with which move, cords, what is on the back, joints, fingers
@@ -56,6 +56,10 @@ bone = lambda b: BONE.get(b, b)
 B, H = 2, 5
 BASE = {**{i: (B, i) for i in range(17)}, **{17 + i: (B, 19 + i) for i in range(6)}, 23: (B, 25), 24: (B, 32), 41: (B, 26), 40: (B, 27), 49: (B, 28), 51: (B, 28), 50: (B, 29), 25: (B, 30), 26: (B, 31),
         27: (B, 33), 28: (B, 34), 46: (B, 35), 47: (B, 36), 48: (B, 37), 29: (H, 0), 39: (H, 5), 30: (H, 6), 31: (H, 7), 32: (H, 8), 33: (H, 9), 34: (H, 10)}
+
+# Two with their weapons locked: 179 pictures with everybody in XL. Keiji's and Mitsuhide's has 180 on this disc; the other was through one picture sooner then, and XL gives whoever is left the
+# victory: these two could not lose (1.27 to 1.28.1)
+LOCKED = 25
 
 # What happens to somebody who is hit is a row everybody has: SW1's number -> XL's
 HITS = {16: 16, 17: 16, 18: 16, 19: 17, 20: 19, 21: 18, 22: 20, 23: 22, 24: 21, 25: 22, 26: 23, 27: 24, 28: 25, 29: 26, 30: 27, 31: 28, 32: 29, 33: 30, 34: 31, 35: 32, 36: 51, 37: 33, 38: 34, 39: 138,
@@ -281,22 +285,35 @@ class Moves:
             self.source[x] = s
             return x
 
-        # the loops of the Musou: SW1 starts them with a row of their own and goes to and fro between two; what they end in needs the same button behind each
+        # The Musou of SW1 is a state (host/dw4ce_swmoves.cpp): after the start (197) and a stance (216) he may do whatever he likes while his gauge runs out, faster than usual; as long as the
+        # button is held come the slashes of the Musou: 211, then 212 and 213 to and fro, each cut off behind its blow; and when the gauge is empty the end (198) comes by itself. So
+        # all of them go on here as they do there. The one two players do together stays XL's: to and fro by themselves until the button is let go
         self.next, self.after = {}, {}  # of XL's rows: what comes next, whom it follows
-        self.extra = {}
-        for name, (start, one, two, end) in {'normal': (169, 170, 171, 172), 'true': (173, 174, 175, 176), 'together': (None, 182, 183, 184)}.items():
-            third = place(213)
-            self.extra[name] = third
-            self.next.update({one: two, two: third, third: two})
-            if start:
-                self.next[start] = one
-            again = place(self.source[end])
-            self.after[end], self.after[again], self.next[again] = two, third, None
-            self.extra[name + ' end'] = again
+        self.extra, self.held, self.ends = {}, {}, {}
+        for name, (start, stance, one, two) in {'normal': (169, 216, 170, 171), 'true': (173, 217, 174, 175)}.items():
+            self.extra[name + ' stance'] = place(stance)
+            third = self.extra[name] = place(213)
+            self.next.update({start: self.extra[name + ' stance'], self.extra[name + ' stance']: 0})
+            self.ends[two] = third  # with the gauge empty the third comes, and then the end (0x27B5FC)
+            mine, todo = {211: one, 212: two, 213: third}, [211, 212, 213]
+            while todo:  # most have only these three; of two (Okuni, Yoshimoto) the second follows itself, one of them goes through others on the way
+                s = todo.pop(0)
+                n = self.m[s][12]
+                if there(n) and n not in mine:
+                    mine[n] = self.extra['%s %d' % (name, n)] = place(n)
+                    todo.append(n)
+                self.next[mine[s]] = mine.get(n, 0)
+            for s in (211, 212, 213):
+                if word(self.a[s - 150], 8) == 0xFFFFFFFC:  # while the button is held
+                    self.held[mine[s]] = mine.get(self.a[s - 150][12], 0)  # what it follows
+        third, again = place(213), place(self.source[184])
+        self.extra.update({'together': third, 'together end': again})
+        self.next.update({182: 183, 183: 183 if self.a[212 - 150][12] == 212 else third, third: 183})
+        self.after[184], self.after[again], self.next[again] = 183, third, None
+        self.extra['riding stance'] = place(214)
         self.next.update({172: 0, 176: 177, 177: 178, 178: 181, 181: 0, 184: 185, 185: 186, 186: 189, 189: 0})
-        self.next[self.extra['normal end']], self.next[self.extra['true end']], self.next[self.extra['together end']] = 0, 177, 185
-        self.next.update({204: 205, 205: 206, 206: 205, 207: 78, 208: 78})
-        self.after[208], self.after[207] = 206, 205
+        self.next[self.extra['together end']] = 185
+        self.next.update({204: self.extra['riding stance'], self.extra['riding stance']: 78, 205: 206, 206: 205, 207: 78, 208: 78})
         # what the others go on in, and what follows them by a button
         todo = sorted(self.of)
         done = set(range(181, 225)) - {181, 182, 183, 184, 185, 186, 187, 188, 189, 190, 191, 192}
@@ -317,8 +334,9 @@ class Moves:
         for x in self.source:
             if x >= 213 or x in (162, 163, 164, 179, 180, 187, 188, 201, 202):
                 self.base[x] = self.root(x)
+        kinds = {'normal': 171, 'true': 175, 'together': 183, 'together end': 184, 'normal stance': 169, 'true stance': 173, 'riding stance': 204}
         for name, x in self.extra.items():
-            self.base[x] = {'normal': 171, 'true': 175, 'together': 183, 'normal end': 172, 'true end': 176, 'together end': 184}[name]
+            self.base[x] = kinds.get(name) or kinds[name.split()[0]]
         self.level = {}
         for x in self.source:
             b = self.base[x]
@@ -371,6 +389,8 @@ class Moves:
     def go(self, x, n):
         if x in self.next:
             return self.next[x] or 0
+        if self.dashes(self.source[x]):
+            return x  # he runs on until dw4ce_swmoves.cpp ends it
         if n == self.source[x] and self.source[x] not in (176, 179):
             return 0  # waits there for another button for ever; XL would never leave it
         if n < 150:
@@ -384,18 +404,41 @@ class Moves:
             return bytes(12) + b'\xff\xff\0\0'
         r = self.m[self.source[x]]
         f = word(r, 0)
-        if x in (209, 210, 211):
+        if x in (210, 211):  # (209, the charge in the air, keeps its own: the motion lifts him, XL's would give him a push)
             f = word(XM[self.like][x], 0)
         elif self.level[x] and x not in RIDING:
             f = word(XM[self.like][self.base[x]], 0)
-        elif x in RIDING:
-            f = word(XM[self.like][x], 0)
+        elif x in RIDING or x == self.extra['riding stance']:
+            f = word(XM[self.like][self.base[x]], 0)
         sound = self.sounds.get(r[14], SOUND.get(r[14], 1))
         if self.level[x] == 8 and self.base[x] != 173:
             sound = FIRE
         elif self.level[x] == 0x400000:
             sound = LIGHTNING
         return struct.pack('<I', f) + bytes([self.motion_number(r), 0, 0, 0, self.go(x, r[12]), r[13] if x not in self.next else 0, sound & 0xFF, sound >> 8, r[15], 0, 0, 0])
+
+    def dashes(self, s):
+        return self.there(s) and word(self.m[s], 4) & 0x44 == 0x44
+
+    def steps(self):
+        """For each of XL's rows what SW1 knows of it and XL has no place for (dw4ce_swmoves.cpp), eight bytes: what it is (1 he runs forward, until the time is up or he strikes, 2 that time
+        begins with it, 4 other attacks and the Musou may follow it, 8 comes while the button of the Musou is held, 10 and 20 the second and third slash, 40 always cut off behind its blow, 80 his
+        stance behind the start, when the sign comes),
+        how long he runs, what it follows, which row comes behind the running, and how fast the attack itself carries him forward (0x1EDC08): 1 as fast as he runs, 2 20, 3 as he runs and 3, at
+        most 20; and 1 if the way of this move is not added when he goes on into its own next, which begins from there (0x14FFB0); what comes with the gauge
+        empty, before the end."""
+        out = b''
+        for x in range(256):
+            if x not in self.source:
+                out += bytes(8)
+                continue
+            s = self.source[x]
+            f0, f, g, h = word(self.m[s], 0), word(self.m[s], 4), word(self.a[s - 150], 0), word(self.a[s - 150], 4)
+            what = (1 if self.dashes(s) else 0) | (2 if f & 0x100 else 0) | (4 if g & 0x400000 else 0) | (8 if x in self.held else 0)
+            what |= (0x10 if s == 212 else 0x20 if s == 213 else 0) if self.base[x] in NORMAL or self.base[x] in TRUE else 0x40 if x in (182, 183, self.extra['together']) else 0
+            what |= 0x80 if 214 <= s <= 218 else 0
+            out += bytes([what, 90 if h & 0x800000 else 60 if h & 0x400000 else 30, self.held.get(x, 0), self.of.get(174, 0), (1 if h & 0x40 else 2 if h & 0x80 else 3 if h & 0x100 else 0) if f0 & 0x80 else 0, 1 if f & 0x8000 else 0, self.ends.get(x, 0), 0])
+        return out
 
     def hands(self, t):
         """What is in his hands. SW1's table of the weapons has three pairs of models (left, right) and the bones they go to (0x23A800): the first is the usual one, the third for
@@ -469,7 +512,9 @@ class Moves:
         d = self.a[self.source[x] - 150]
         r = self.blow(d)
         flags = flags_of(word(d, 0))
-        flags = flags & 0xFDE3 | self.level[x] | (self.usual(x, lambda a: word(a, 4) & 0xC29080, 0.45) or 0)
+        flags = flags & 0xFDE3 | self.level[x] | (self.usual(x, lambda a: word(a, 4) & 0x429080, 0.45) or 0)
+        if word(d, 0) & 0x800000:  # it begins with the first picture of its blow and ends with the last (0x14E14C, 0x153AD8); XL knows that too, by the same bit (0x1C0190, 0x1C4F90)
+            flags |= 0x800000
         if self.level[x] == 0x400000:
             flags |= 0x4000 | 0x200
             flags &= ~0xC
@@ -479,7 +524,7 @@ class Moves:
         if self.level[x] and x in self.after:
             button, r[8] = 0xFFFFFFFC, self.after[x]
         elif self.level[x]:
-            button = 4 if x in (169, 173, 204) else 0
+            button = 4 if x in (169, 173, 204) else 0  # what comes while the button is held, and the end, dw4ce_swmoves.cpp starts
         elif button == 0xFFFFFFFC:
             button = 0
         if x in (209, 210, 211):
@@ -599,7 +644,7 @@ def picture_of(d):
     return bytes(head) + dots + d[0xA0 + w * h + 0x70:][:1024]
 
 
-HEAD = 6892 + 4 + 48 + 4 * 560 + 16 * 49 + HANDS  # as dw4ce_dw5.cpp has it
+HEAD = 6892 + 4 + 48 + 4 * 560 + 16 * 49 + HANDS + 256 * 8 + 12 * 32  # as dw4ce_dw5.cpp has it
 LEVELS = (0, 1, 3, 5)  # of SW1's six weapons, those that are one of our four
 
 
@@ -751,9 +796,12 @@ def build(who, folder, lettering):
     add('attacks', b''.join(moves.attack(i) for i in range(150, 256)))
     like = xl_style(w.like)
     base = [thumbs(m) for m in parts(getx(like[0]))]
+    long = base[LOCKED][8:12]
     for x, (s, k) in BASE.items():
         if k < len(moves.sets[s]) and len(moves.sets[s][k]) > 16:
             base[x] = motion(moves.sets[s][k])
+            if x == LOCKED:
+                base[x] = base[x][:8] + long + base[x][12:]
     add('base', packed(base)), add('second', packed(moves.own)), add('own', packed([thumbs(m) for m in parts(getx(like[4]))])), add('player', packed([thumbs(m) for m in parts(getx(like[5]))]))
     assert len(moves.own) <= 126, len(moves.own)
     table, hulls = rows(gets(2777)), gets(2778)
@@ -832,7 +880,7 @@ def build(who, folder, lettering):
     head += b''.join(moves.throws(i) for i in range(150, 256))
     head += struct.pack('<6H', n('cries'), n('sounds'), *COUNTS, 0) + said + texts.ljust(ALL_TEXTS, b'\0') + weapon_names(who)
     head += struct.pack('<8H', *[n(k) for k in ('portrait', 'painting', 'weapon 0', 'weapon 1', 'weapon 2', 'weapon 3', 'weapons')], 0)
-    head += bytes([CORDS[who][0] if who in CORDS else 0]) + bytes(3 + 48 + 4 * CORD_SIZE) + struct.pack('<4H', *third) + moves.hands(table[who * 6]) + ends + struct.pack('<8H', *backs[0], *backs[1]) + struct.pack('<4H', *joints) + moves.joints() + fingers()
+    head += bytes([CORDS[who][0] if who in CORDS else 0]) + bytes(3 + 48 + 4 * CORD_SIZE) + struct.pack('<4H', *third) + moves.hands(table[who * 6]) + ends + struct.pack('<8H', *backs[0], *backs[1]) + struct.pack('<4H', *joints) + moves.joints() + fingers() + moves.steps() + gets(3073 + who)[:12 * 32]  # the last: where the camera goes in the scene of the true Musou (0x51BE80)
     assert len(head) == HEAD, (w.name, len(head))
     begin = (len(head) + len(files) * 8 + SECTOR - 1) // SECTOR
     places, data = b'', []

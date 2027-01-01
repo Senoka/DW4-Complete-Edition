@@ -191,8 +191,8 @@ std::uint32_t run(const Cpu &c, std::uint32_t routine, std::initializer_list<std
     if (others) std::memcpy(code, g_vu0_code, 2048), std::memcpy(g_vu0_code, own, 2048), vu::code_changed(0);
     std::memcpy(data, vu0_data(), 4096);
     w.vu0 = c.vu0, w.fcr31 = c.fcr31, w.budget = 0x40000000;
-    for (std::uint32_t i = 0; i < 16; ++i) set(0x70000000 + 4 * i, i % 5 ? 0 : 0x3F800000);  // the game keeps a matrix that turns nothing here, and how high the picture is
-    set(0x70000314, 224);
+    for (std::uint32_t i = 0; i < 16; ++i) set(0x70000000 + 4 * i, i % 5 ? 0 : 0x3F800000);  // the game keeps a matrix that turns nothing here
+    set(0x70000314, 2);  // a battle is drawn in half pictures (0x13E6A0: 2; 1 with all lines)
     std::size_t r = 4;
     for (const std::uint32_t a : args) set32(w.r[r++], a);
     set32(w.r[28], kGp), set32(w.r[29], kStack), set32(w.r[31], ps2::swfx::kBack);
@@ -470,6 +470,34 @@ bool ribbon(std::uint32_t packet, std::uint32_t sort) {
         for (std::uint32_t k = 0; k < 4; ++k) st32(packet + 0x70 + 0x30 * i + 4 * k, ld8(in(kRibbonColours + 4 * sort + k)));
     g_ribbons.push_back(packet);
     return true;
+}
+
+// 0x24A328, 0x24A520, 0x24A930: where his breast is, and which of its kinds: 0 to 3 a normal Musou, 4 to 7 the true one, in this order one player's, the first and the second of two
+bool musou(Cpu &c, std::uint32_t player, std::uint32_t what, std::uint32_t level) {
+    const std::uint32_t man = dw5::samurai_of(player);
+    if (man >= kMen || !on() || !ready(c, man)) return false;
+    const std::uint32_t at = kHands + 0x40, to = at + 0x10, turn = 0x16000 + player * 0x40;
+    for (std::uint32_t i = 0; i < 3; ++i) set(at + 4 * i, get(turn + 0x30 + 4 * i));
+    set_f(at + 12, 1.0f);
+    if (!get_f(at) && !get_f(at + 8)) return false;
+    st8(in(0x69B919), static_cast<std::uint8_t>(level - 1));
+    const std::uint32_t kind = (level - 1) * 4 + (two_views() ? 1 + player : 0);
+    if (what == 2) {
+        const float faces = get_f(kPersons + player * kPerson + 0x44);
+        set_f(to, std::sin(faces)), set_f(to + 4, 0), set_f(to + 8, std::cos(faces)), set_f(to + 12, 0);
+        run(c, 0x262E50, {at, to, man});
+    } else {
+        run(c, what ? 0x262FA0 : 0x263130, {at, kind});
+    }
+    set(kBusy, 240);
+    if (telling()) std::fprintf(stderr, "[swfx] %llu: Musou, %u of level %u, kind %u\n", now(), what, level, kind);
+    return !g_broken;
+}
+
+void stands(Cpu &c) {
+    if (!on() || get(kMark) != kMagic || !ready(c, 0)) return;
+    set(kHalf, ld32(kGameHalf) & 1);
+    camera(0), run(c, kSetView, {0}), run(c, kGrow, {});
 }
 
 // A battle begins, or the main menu: nothing of the last one is left
