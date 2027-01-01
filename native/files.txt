@@ -1,6 +1,7 @@
 .gitattributes
 .github/ISSUE_TEMPLATE/report.yml
 .gitignore
+.recomp.json
 CHANGELOG.md
 CREDITS.md
 Dynasty Warriors 4 Complete Edition.cmd
@@ -42,6 +43,7 @@ native/mods/build_names.py
 native/mods/build_portraits.py
 native/mods/build_sw1.py
 native/mods/build_sw1_tools.py
+native/mods/build_sw1fx.py
 native/mods/build_tones.py
 native/mods/build_unique.py
 native/mods/build_voices.py
@@ -54,6 +56,7 @@ native/mods/numbers_emp.txt
 native/mods/unique_looks.txt
 native/mods/unique_officers.txt
 native/mods/vu_emp.txt
+native/mods/vu_sw1.txt
 native/mods/vu_xl.txt
 native/pgo/dw4ce.profdata
 native/port.sh
@@ -106,6 +109,8 @@ native/ps2-native-recomp/host/dw4ce_force.hpp
 native/ps2-native-recomp/host/dw4ce_fps.cpp
 native/ps2-native-recomp/host/dw4ce_gear.cpp
 native/ps2-native-recomp/host/dw4ce_gear.hpp
+native/ps2-native-recomp/host/dw4ce_guards.cpp
+native/ps2-native-recomp/host/dw4ce_guards.hpp
 native/ps2-native-recomp/host/dw4ce_guest.hpp
 native/ps2-native-recomp/host/dw4ce_hidden.cpp
 native/ps2-native-recomp/host/dw4ce_icons.cpp
@@ -132,6 +137,8 @@ native/ps2-native-recomp/host/dw4ce_playlog.cpp
 native/ps2-native-recomp/host/dw4ce_screens.hpp
 native/ps2-native-recomp/host/dw4ce_squads.cpp
 native/ps2-native-recomp/host/dw4ce_stage.cpp
+native/ps2-native-recomp/host/dw4ce_swfx.cpp
+native/ps2-native-recomp/host/dw4ce_swfx.hpp
 native/ps2-native-recomp/host/dw4ce_thin.cpp
 native/ps2-native-recomp/host/dw4ce_thin.hpp
 native/ps2-native-recomp/host/dw4ce_unique.cpp
@@ -205,9 +212,11 @@ native/ps2-native-recomp/runtime/include/ps2/mmi.hpp
 native/ps2-native-recomp/runtime/include/ps2/os.hpp
 native/ps2-native-recomp/runtime/include/ps2/pace.hpp
 native/ps2-native-recomp/runtime/include/ps2/programs.hpp
+native/ps2-native-recomp/runtime/include/ps2/second_pictures.hpp
 native/ps2-native-recomp/runtime/include/ps2/side.hpp
 native/ps2-native-recomp/runtime/include/ps2/state.hpp
 native/ps2-native-recomp/runtime/include/ps2/state_request.hpp
+native/ps2-native-recomp/runtime/include/ps2/swfx.hpp
 native/ps2-native-recomp/runtime/include/ps2/system.hpp
 native/ps2-native-recomp/runtime/include/ps2/ui.hpp
 native/ps2-native-recomp/runtime/include/ps2/video.hpp

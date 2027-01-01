@@ -6811,7 +6811,7 @@ void draw(const State &st, const Vertex *v, int count) {
         const float x0 = sx(v[0]), y0 = sy(v[0]), x1 = sx(v[1]), y1 = sy(v[1]);
         minx = std::max(0, std::max(scax0, static_cast<int>(std::ceil(std::min(x0, x1)))));
         maxx = std::min(2047, std::min(scax1, static_cast<int>(std::ceil(std::max(x0, x1))) - 1));
-        miny = std::max(0, std::max(scay0, static_cast<int>(std::ceil(std::min(y0, y1)))));
+        miny = std::max(0, std::max(scay0, static_cast<int>(g_scale > 1 ? std::floor(std::ceil(std::min(y0, y1) * 2.0f) * 0.5f) : std::ceil(std::min(y0, y1)))));  // (half_line in gs.wgsl)
         maxy = std::min(2047, std::min(scay1, static_cast<int>(std::ceil(std::max(y0, y1))) - 1));
         if (minx > maxx || miny > maxy) return;
         rec[1] = 1;

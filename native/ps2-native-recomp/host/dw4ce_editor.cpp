@@ -51,7 +51,7 @@ constexpr std::uint32_t kShapeData = 0x7619DC0;  // where mods/limits.txt has mo
 constexpr std::uint32_t kBodyList = kinds::kBodies, kBodies = kinds::kNear, kBodiesFar = kinds::kFar, kModels = 0x31B8C0, kTextures = 0x31B8F0;
 constexpr std::uint32_t kStyleList = kinds::kMoves, kStyles = kinds::kMoveTable, kStyle = 32, kGroups = kinds::kShared, kGroups2 = kinds::kShared2, kNoStyle = 0x44, kNoBody = 0x47;
 constexpr std::uint32_t kStyleRows = 0x31CE50, kNames = 0x3345B0, kSlots = 0x464578, kSlot = 64, kFiles = 0x453320;
-constexpr std::uint32_t kUp = 0x10, kRight = 0x20, kDown = 0x40, kLeft = 0x80, kTriangle = 0x1000, kCross = 0x4000, kSquare = 0x8000;
+constexpr std::uint32_t kUp = 0x10, kRight = 0x20, kDown = 0x40, kLeft = 0x80, kL1 = 0x400, kR1 = 0x800, kTriangle = 0x1000, kCross = 0x4000, kSquare = 0x8000;
 // pages of the editor
 constexpr std::uint32_t kSelectFile = 2, kEnterName = 3, kOurs = 4, kConfirm = 7, kChange = 8;
 
@@ -76,11 +76,13 @@ const char *const kVoices[] = {"Fiery", "Savage", "Calm", "Active", "Mild", "Inn
 constexpr std::uint32_t kVoiceCount = 12;
 const char *const kColours[] = {"Blue", "Red", "Green", "Purple", "White", "Yellow"};
 // The characters in the order of Empires' list: Wei, Wu, Shu, the others
-// Whose moves can be chosen: the 42 characters as they stand in the character select, and two only edited officers have, the weapons of
-// Fu Xi and Nu Wa. Both games' editors call them Great Sword and Rapier
-constexpr std::uint32_t kFuXi = 42, kNuWa = 43, kMovesets = 44;
+// Whose moves can be chosen: the 42 characters as they stand in the character select, and the five only edited officers have: the weapons of
+// Fu Xi and Nu Wa, which both games' editors call Great Sword and Rapier, and the plain sword, spear and pike of Xtreme Legends' own editor (dw4ce_begins.inc has what
+// each begins with). Up to 1.27 the plain three were missing here, a player missed them
+constexpr std::uint32_t kFuXi = 42, kNuWa = 43, kSword = 47, kSpear = 51, kPike = 53, kMovesets = 47;
 constexpr std::uint8_t kOrder[kMovesets] = {3,  4,  5,  11, 21, 22, 23, 28, 29, 30, 39, 6,  7,  8,  13, 15, 16, 24, 25, 31, 32,
-                                     37, 38, 40, 0,  1,  2,  10, 14, 19, 20, 26, 33, 34, 41, 9,  12, 17, 18, 27, 35, 36, kFuXi, kNuWa};
+                                     37, 38, 40, 0,  1,  2,  10, 14, 19, 20, 26, 33, 34, 41, 9,  12, 17, 18, 27, 35, 36, kFuXi, kNuWa, kSword, kSpear, kPike};
+bool named(std::uint32_t style) { return std::find(kOrder, kOrder + kMovesets, style) != kOrder + kMovesets; }
 
 bool g_now = false;
 
@@ -245,7 +247,10 @@ void take_from(std::uint32_t slot) {
 std::string name_of(std::uint32_t style) {
     if (style == kFuXi) return "Great Sword";
     if (style == kNuWa) return "Rapier";
-    if (style >= kMovesets) return "Original";  // one of the plain ones the old editor had
+    if (style == kSword) return "Sword";
+    if (style == kSpear) return "Spear";
+    if (style == kPike) return "Pike";
+    if (style > kNuWa) return "Original";  // none that an editor gives
     std::string s;
     for (std::uint32_t p = ld32(kNames + style * 4), i = 0; i < 20 && ld8(p + i); ++i) s += static_cast<char>(ld8(p + i));
     return s;
@@ -304,6 +309,17 @@ int width(const std::string &s) {
 
 constexpr int kFront = static_cast<int>(kFrontDepth);
 
+// Words in the game's own font, half as large again, around a middle
+void large(Packet &p, const std::string &s, int x, int y, std::uint32_t alpha, int z, std::uint32_t colour) {
+    const std::uint64_t font = ld64(font_at());
+    x -= width(s) * 3 / 4;
+    for (const char ch : s) {
+        const int n = static_cast<unsigned char>(ch) - 0x20;
+        sprite(p, font, {n % 16 * 16, n / 16 * 20, 16, 20}, {x, y - 15, 24, 30}, alpha, z, true, colour);  // spaces too, so that in 16:9 the letters stay together
+        x += advance(ch) * 3 / 2;
+    }
+}
+
 // A small triangle beside a value that can be changed, pointing left (-1) or right (1)
 void arrow(Packet &p, int x, int y, int way, std::uint32_t alpha) {
     for (int i = 0; i < 5; ++i) field(p, {x + way * i * 2, y - (4 - i), 2, 2 * (4 - i) + 1}, 0x20C8E8, alpha, kFront);
@@ -355,7 +371,7 @@ bool on() {
 bool help_text(Cpu &c) {
     constexpr std::uint32_t kSelectFileLine = 44, kLine = kPage + 0x3E0;
     if (!ours_now() || c.r[3].w[0] / 4 != kSelectFileLine || !ld32(kFilePage)) return false;
-    static constexpr char kText[] = "\x1bMFPage  \x1bMGSelect File  \x1bMDDelete  \x1bMAEnter  \x1bMBBack";
+    static constexpr char kText[] = "\x1bMGSelect File  \x1bMDDelete  \x1bMAEnter  \x1bMBBack";
     for (std::uint32_t i = 0; i < sizeof kText; ++i) st8(kLine + i, static_cast<std::uint8_t>(kText[i]));
     set(c.r[7], kLine);
     return true;
@@ -414,18 +430,23 @@ std::uint32_t file_chosen(Cpu &c) {
     return ENTER_EDT(0x620D80);
 }
 
+constexpr std::uint32_t kAbreast = 2, kAtOnce = 18;  // files side by side on SELECT FILE, and to be seen at once
 // 0x6209FC, SELECT FILE looks at the buttons: square asks whether he shall be deleted for somebody new, which was all the cross could do before
-// Left and right turn over to the four files before and behind these (dw4ce_edited.cpp), and so do up and down at the ends.
+// Eighteen files are to be seen at once, in two columns (file_drawn). The game knows four places: the four of 52 the chosen one belongs to stand there (dw4ce_edited.cpp puts them there)
 std::uint32_t file_input(Cpu &c) {
     if (!ours_now()) return 0;
     show_waiting(c);
     const std::uint32_t page = ld32(kFilePage), slot = ld8(page + 0x4930), pressed = ld32(kPressed), moved = ld32(kRepeated);
-    if (!(pressed & (kCross | kTriangle | kSquare)) && moved & (kLeft | kRight)) {
-        edited::turn_page(c, moved & kLeft ? -1 : 1);
+    if (!(pressed & (kCross | kTriangle | kSquare)) && (moved & (kLeft | kRight | kUp | kDown) || pressed & (kL1 | kR1)) && slot < 4) {
+        const std::uint32_t was = edited::file_at(0) / 4 * 4 + slot, by = moved & kLeft ? edited::kShelf - 1 : moved & kRight ? 1 : moved & kUp ? edited::kShelf - kAbreast : kAbreast;
+        constexpr std::uint32_t kSets = (edited::kShelf + kAtOnce - 1) / kAtOnce;
+        const std::uint32_t set = (was / kAtOnce + (pressed & kL1 ? kSets - 1 : 1)) % kSets;  // L1 and R1: the same place among the files before or behind these
+        const std::uint32_t is = pressed & (kL1 | kR1) ? std::min(set * kAtOnce + was % kAtOnce, edited::kShelf - 1) : (was + by) % edited::kShelf;
+        if (is / 4 != was / 4) edited::turn_page(c, static_cast<int>(is / 4) - static_cast<int>(was / 4));
+        st8(page + 0x4930, static_cast<std::uint8_t>(is % 4));
         guest(c, 0x61F3C0, {}), sound(c, 1);
         return ENTER_EDT(0x620D80);
     }
-    if (!(pressed & (kCross | kTriangle)) && ((slot == 0 && moved & kUp) || (slot == 3 && moved & kDown && !(moved & kUp)))) return edited::turn_page(c, moved & kUp ? -1 : 1), 0;
     if (!(pressed & kSquare)) return 0;
     if (slot > 3 || !ld8(kSlots + slot * kSlot) || !(ld8(page + 0x4931) >> slot & 1) || !(ld8(page + 0x4932) >> slot & 1)) return 0;
     sound(c, 3), begin_new();
@@ -537,18 +558,49 @@ std::uint32_t page_input(Cpu &c) {
 
 // 0x621F90 makes the picture of what his moves are called (a1), at a2: SWORD 2 for Cao Cao's, nothing for most. It goes out of sight, for the name is written
 std::uint32_t file_label(Cpu &c) {
-    if (ours_now() && c.r[5].w[0] < kMovesets) st32(c.r[6].w[0], 2000);
+    if (ours_now() && named(c.r[5].w[0])) st32(c.r[6].w[0], 2000);
     return 0;
 }
 
-// 0x620700, SELECT FILE is drawn: whose moves he has
+// 0x61F550: how far to the right the game's own four large swords of SELECT FILE are (a0, one number for each). Out of the picture
+std::uint32_t file_places(Cpu &c) {
+    if (!ours_now()) return 0;
+    for (std::uint32_t i = 0; i < 4; ++i) st32(c.r[4].w[0] + i * 4, static_cast<std::uint32_t>(-700)), st8(ld32(kFilePage) + 0x4934 + i, 0);
+    return c.r[31].w[0] | kReturn;
+}
+// 0x620700, SELECT FILE is drawn: the swords of all files, the game's own pieces, with its light on the one chosen, and the files' numbers (up to 1.27 there were four on a page, and a player
+// took the four for all there are); files with somebody in them are bright. And whose moves he has
 std::uint32_t file_drawn(Cpu &c) {
     if (!ours_now()) return 0;
-    const std::uint32_t page = ld32(kFilePage), slot = ld8(page + 0x4930), first = edited::file_at(0);
+    const std::uint32_t page = ld32(kFilePage), slot = ld8(page + 0x4930), first = edited::file_at(0), alpha = std::min<std::uint32_t>(ld8(page + 0x4933), 0x80);
     Packet p(kPackets + (2 + (ld32(kBuffer) & 1)) * kPacketSize);  // not the page's place: when one becomes the other both are in one picture
-    const std::string which = "Files " + std::to_string(first + 1) + " to " + std::to_string(first + 4) + " of " + std::to_string(edited::kShelf);
-    text(p, which, 0x262 - width(which), 40, 300, ld8(page + 0x4933), 0xFFC6);
-    if (slot <= 3 && ld8(kSlots + slot * kSlot) && ld8(kSlots + slot * kSlot + 0x1E) < kMovesets) {
+    if (guest(c, 0x61D060, {kSelectFile})) {
+        guest(c, 0x61D690, {draw_list(), 0xE}), guest(c, 0x61D690, {draw_list(), 0xF});
+        constexpr int kAcross = 118, kApart = 37, kWide = 124, kHigh = 56, kLeftEdge = 0, kTop = 48, kDepth = 0xFFC5, kRightEdge = 0x262;
+        const std::uint32_t pieces = page + (ld32(kBuffer) & 1) * 0x490 + 0x140, chosen = first + slot, from = chosen / kAtOnce * kAtOnce, to_file = std::min(from + kAtOnce, edited::kShelf);
+        for (std::uint32_t i = from; i < to_file; ++i) {
+            const bool there = edited::on_shelf(i);
+            const Box to{kLeftEdge + static_cast<int>(i % kAbreast) * kAcross, kTop + static_cast<int>((i - from) / kAbreast) * kApart, kWide, kHigh};
+            sprite(p, ld64(pieces + 0x68), {0, 30, 240, 108}, to, alpha, kDepth, true);
+            if (i == chosen) sprite(p, ld64(pieces + 0x2A8), {0, 30, 240, 108}, to, alpha, kDepth, true);
+            const std::string number = std::to_string(i + 1);
+            const int x = to.x + kWide * 5 / 8 - width(number) / 2, y = to.y + kHigh / 2 - 10;
+            text(p, number, x + 2, y + 2, 60, alpha, kDepth + 1, 0);
+            text(p, number, x, y, 60, alpha, kDepth + 2, i == chosen ? 0x20C8E8 : there ? 0x808080 : 0x606060);
+        }
+        // L1 and R1, twice as large as at the foot of the picture, and between them which files these are. The buttons come from the game's sheet of small pictures, where dw4ce_icons.cpp puts
+        // those of an Xbox controller when BUTTONS says so
+        constexpr auto in_sheet = [](std::uint64_t colours) { return 0x39C0ull | 16ull << 14 | 0x14ull << 20 | 10ull << 26 | 8ull << 30 | 1ull << 34 | colours << 37 | 1ull << 61; };
+        constexpr int kButton = 44, kLine = 44;
+        const std::string which = std::to_string(from + 1) + " - " + std::to_string(to_file);
+        const int room = width(which) * 3 / 2 + 2 * 16, right = kRightEdge - kButton, left = right - room - kButton;
+        sprite(p, in_sheet(0x3F36), {588, 96, 20, 20}, {left, kLine, kButton, kButton}, alpha, 0xFFC6, true);
+        sprite(p, in_sheet(0x3F38), {468, 116, 20, 20}, {right, kLine, kButton, kButton}, alpha, 0xFFC6, true);
+        // In 16:9 only pieces that touch stay together (dw4ce_wide.cpp): the empty upper half of a full stop ties the buttons to the numbers. Nothing of it is to be seen
+        for (const int gap : {left + kButton - 4, right - 24}) sprite(p, ld64(font_at()), {224, 0, 16, 8}, {gap, kLine + 16, 28, 12}, alpha, 0xFFC6);
+        large(p, which, left + kButton + room / 2, kLine + kButton / 2, alpha, 0xFFC6, 0x20C8E8);
+    }
+    if (slot <= 3 && ld8(kSlots + slot * kSlot) && named(ld8(kSlots + slot * kSlot + 0x1E))) {
         const std::string s = name_of(ld8(kSlots + slot * kSlot + 0x1E));
         text(p, s, 0x262 - width(s), 0xC8, 300, ld8(page + 0x4933), 0xFFC6);
     }

@@ -254,7 +254,7 @@ static std::string about(int row) {
     case enemy_morale: return s.morale_row ? "An enemy's morale in one row,\nas in Dynasty Warriors 2." : "The stars beside an enemy's\nname as in the original.";
     case health_bars: return s.bars == 2 ? "Slim life bars, as in\nDynasty Warriors 2." : s.bars ? "One life bar for each squad,\nand how many of it are left." : "Life bars as in the original.";
     case names_and_life: return s.names == 2 ? std::string("Always for officers, captains\nand messengers. Others: ") + (s.xbox ? "LT." : "L2.") : s.names ? "Names and life of people\nnear you are always shown." : "Names and life come and go,\nas in the original.";
-    case musou_pause: return s.musou_pause ? "The battle stops as you begin\na Musou, as in the original." : "The battle goes on\nwhile you begin a Musou.";
+    case musou_pause: return s.musou_pause ? "The battle stops, the camera\nturns as you begin a Musou." : "No stop and no camera turn,\nalso for the True Musou.";
     case charge_reward: return s.charge_reward ? "Fill the Musou gauge by hand\nfor a bonus and some life." : "Filling the Musou gauge gives\nno more, as in the original.";
     case smarter_cpu: return s.smart_cpu ? "Officers parry you and finish\ntheir combos." : "Officers fight\nas in the original.";
     case defeat_scenes: return s.defeat_scenes ? "A scene when an officer\nfalls, as in the original." : "The battle goes on when an\nofficer falls.";

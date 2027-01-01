@@ -146,7 +146,7 @@ fn vs_quick(@builtin(vertex_index) i: u32) -> QuickCorner {
         let v2 = vertex_tex(p, 2u);
         let right = ((y[1] - y[2]) * v0 + (y[2] - y[0]) * v1 + (y[0] - y[1]) * v2) * inv;
         let down = ((x[2] - x[1]) * v0 + (x[0] - x[2]) * v1 + (x[1] - x[0]) * v2) * inv;
-        let whole = vec2<f32>(ceil(x[c]), ceil(y[c]));
+        let whole = vec2<f32>(ceil(x[c]), half_line(y[c]));
         out.at = card_place(whole.x * f32(SCALE), whole.y * f32(SCALE), z);
         var bilinear = (flags & F_BILINEAR) != 0u;
         // a sample is worked out at its top left, one that is read smoothly at its own place in the console's pixel
@@ -165,7 +165,7 @@ fn vs_quick(@builtin(vertex_index) i: u32) -> QuickCorner {
                 let tx = v0.x * size.x + du.x * (rx - x[0]);
                 let ty = v0.y * size.y + dv.y * (ry - y[0]);
                 let wide = own_span(rx.x, rx.y, tx.x, tx.y);
-                let high = own_span(ry.x, ry.y, ty.x, ty.y);
+                let high = own_lines(ry.x, ry.y, ty.x, ty.y);
                 let a = v0.x * size.x + du.x * (wide - x[0]);
                 let b = v0.y * size.y + dv.y * (high - y[0]);
                 out.own = vec4<f32>(min(a.x, a.y), max(a.x, a.y), min(b.x, b.y), max(b.x, b.y));
@@ -173,7 +173,7 @@ fn vs_quick(@builtin(vertex_index) i: u32) -> QuickCorner {
                 let tx = v0.y * size.y + du.y * (rx - x[0]);
                 let ty = v0.x * size.x + dv.x * (ry - y[0]);
                 let wide = own_span(rx.x, rx.y, tx.x, tx.y);
-                let high = own_span(ry.x, ry.y, ty.x, ty.y);
+                let high = own_lines(ry.x, ry.y, ty.x, ty.y);
                 let a = v0.y * size.y + du.y * (wide - x[0]);
                 let b = v0.x * size.x + dv.x * (high - y[0]);
                 out.own = vec4<f32>(min(b.x, b.y), max(b.x, b.y), min(a.x, a.y), max(a.x, a.y));

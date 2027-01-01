@@ -14,13 +14,19 @@ import sys
 SIZE = {'vu1': 16384, 'vu0': 4096}
 
 
-def files_of(folder):
+def files_of(folder, game):
     names = sorted(n for n in os.listdir(folder) if n.upper().endswith('.BIN') or n.upper().startswith('SLUS_'))
-    return {n: open(os.path.join(folder, n), 'rb').read() for n in names}
+    files = {n: open(os.path.join(folder, n), 'rb').read() for n in names}
+    samurai = os.path.join(game, 'sw1_fx.bin')  # the program of Samurai Warriors in it (build_sw1fx.py); its effects have programs of their own
+    if os.path.exists(samurai):
+        with open(samurai, 'rb') as f:
+            f.seek(2048)
+            files['SAMURAI'] = f.read(0x25D180)
+    return files
 
 
 def read(folder, path, game):
-    files, unit, written, there = files_of(folder), None, 0, 0
+    files, unit, written, there = files_of(folder, game), None, 0, 0
     stamp = 1700000000  # the translator goes by the age of the files: the order of the list, the same on every PC
     for line in open(path, encoding='ascii'):
         part = line.split('#', 1)[0].split()
@@ -50,7 +56,7 @@ def read(folder, path, game):
 
 
 def describe(folder, path, game):
-    files = files_of(folder)
+    files = files_of(folder, game)
     index = {}
     for name, data in files.items():
         for i in range(0, len(data) - 15, 8):

@@ -10,6 +10,7 @@
 #include "gpu/gpu.hpp"
 #endif
 
+#include "ps2/second_pictures.hpp"
 #include "ps2/between.hpp"
 #include "ps2/enhance.hpp"
 #include "ps2/hitch.hpp"
@@ -34,6 +35,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <unordered_set>
 #include <vector>
 
 namespace ps2::vu { extern std::uint32_t g_trace_vu1_pc; void trace_dump(const char *path); }
@@ -537,6 +539,7 @@ void local_copy() {
             write_pixel(dpsm, dbp, dbw, (dsax + x) & 0x7FFu, (dsay + y) & 0x7FFu, pixels[y * rrw + x]);
 }
 
+std::uint64_t g_colours_of = 0;  // the TEX0 that loaded the colours last
 void load_clut(std::uint64_t tex0) {
     const std::uint32_t cld = static_cast<std::uint32_t>(tex0 >> 61) & 7u;
     static std::uint32_t cbp0 = ~0u, cbp1 = ~0u;
@@ -558,6 +561,7 @@ void load_clut(std::uint64_t tex0) {
                      static_cast<unsigned long long>((tex0 >> 55) & 1u), static_cast<unsigned long long>((tex0 >> 51) & 0xFu), static_cast<unsigned long long>((tex0 >> 20) & 0x3Fu), before0, before1,
                      skipped ? "skipped" : "loaded");
     if (skipped) return;
+    g_colours_of = tex0;
     const std::uint32_t psm = static_cast<std::uint32_t>(tex0 >> 20) & 0x3Fu;
     const std::uint32_t cpsm = static_cast<std::uint32_t>(tex0 >> 51) & 0xFu;
     const std::uint32_t csm = static_cast<std::uint32_t>(tex0 >> 55) & 1u;
@@ -597,6 +601,122 @@ void load_clut(std::uint64_t tex0) {
 }
 
 std::uint8_t *memory() { return g_memory; }
+
+// Pictures of another game (ps2/second_pictures.hpp). All but set() runs on the thread that draws.
+namespace second {
+struct Memory {
+    std::vector<std::uint8_t> bytes = std::vector<std::uint8_t>(kMemorySize);
+    std::vector<bool> filled = std::vector<bool>(kMemorySize >> 13);
+    std::uint32_t first = 0, pages = 0, their_frame = 0, frame = 0;
+    std::uint64_t number = 0;
+};
+std::mutex g_lock;
+std::shared_ptr<const Memory> g_given, g_now;
+bool g_on = false;
+const bool g_telling = std::getenv("PS2_SECOND_LOG") != nullptr;
+State g_before;
+std::uint64_t g_colours_before = 0, g_asked[2] = {};  // the TEX0 as the other game wrote it
+struct Run {
+    std::uint32_t from, count, at;  // pages: where they are there, how many, where on the card, counted from `first`
+};
+std::vector<Run> g_runs;
+std::uint32_t g_next = 0;
+
+std::uint32_t pages_of(std::uint32_t psm, std::uint32_t bw, std::uint32_t w, std::uint32_t h) {
+    const std::uint32_t bits = bits_per_pixel(psm);
+    const bool upper = psm == PSMT8H || psm == PSMT4HL || psm == PSMT4HH;
+    const std::uint32_t pw = bits <= 8 && !upper ? 128 : 64, ph = upper ? 32 : bits == 4 ? 128 : bits == 8 || bits == 16 ? 64 : 32;
+    return (w - 1) / pw + (h - 1) / ph * std::max(1u, bw * 64 / pw) + 1;
+}
+
+void poke(std::vector<std::uint8_t> &m, std::uint32_t psm, std::uint32_t bp, std::uint32_t bw, std::uint32_t x, std::uint32_t y, std::uint32_t v) {
+    if (psm == PSMT4) {
+        const std::uint32_t n = g_off4[y & 127][x & 127];
+        std::uint8_t &b = m[wrap(page_address(bp, bw, x, y, 128, 128) + n / 2)];
+        b = static_cast<std::uint8_t>(n & 1u ? (b & 0x0Fu) | v << 4 : (b & 0xF0u) | v);
+    } else if (psm == PSMT8) m[wrap(page_address(bp, bw, x, y, 128, 64) + g_off8[y & 63][x & 127])] = static_cast<std::uint8_t>(v);
+    else if (psm == PSMCT16 || psm == PSMCT16S) std::memcpy(&m[wrap(page_address(bp, bw, x, y, 64, 64) + (psm == PSMCT16 ? g_off16 : g_off16s)[y & 63][x & 63])], &v, 2);
+    else {
+        std::uint8_t *at = &m[wrap(page_address(bp, bw, x, y, 64, 32) + g_off32[y & 31][x & 63])];
+        if (psm == PSMT8H) at[3] = static_cast<std::uint8_t>(v);
+        else if (psm == PSMT4HL) at[3] = static_cast<std::uint8_t>((at[3] & 0xF0u) | v);
+        else if (psm == PSMT4HH) at[3] = static_cast<std::uint8_t>((at[3] & 0x0Fu) | v << 4);
+        else std::memcpy(at, &v, psm == PSMCT24 ? 3 : 4);
+    }
+}
+
+void send(const Run &r) {
+    static std::vector<std::uint8_t> out;
+    out.resize(r.count * 8192u);
+    for (std::uint32_t y = 0; y < r.count * 32u; ++y)
+        for (std::uint32_t x = 0; x < 64; ++x) std::memcpy(&out[(y * 64 + x) * 4], &g_now->bytes[wrap((r.from + y / 32) * 8192 + g_off32[y & 31][x])], 4);
+    const std::uint64_t old[4] = {g_state.bitbltbuf, g_state.trxpos, g_state.trxreg, g_state.trxdir};
+    const bool was = std::exchange(sent::sending, true);
+    write(0x50, (static_cast<std::uint64_t>(g_now->first + r.at) * 32 | 1ull << 16) << 32);
+    write(0x51, 0), write(0x52, 64 | static_cast<std::uint64_t>(r.count * 32) << 32), write(0x53, 0);
+    feed_image_now(out.data(), out.size());
+    g_state.bitbltbuf = old[0], g_state.trxpos = old[1], g_state.trxreg = old[2], g_state.trxdir = old[3];
+    sent::sending = was;
+}
+const Run *found(std::uint32_t from, std::uint32_t count) {
+    for (const Run &r : g_runs)
+        if (from >= r.from && from + count <= r.from + r.count) return &r;
+    return nullptr;
+}
+std::uint32_t place(std::uint32_t from, std::uint32_t count) {
+    if (const Run *r = found(from, count)) return g_now->first + r->at + from - r->from;
+    if (g_next + count > g_now->pages) g_next = 0;
+    const Run r{from, count, g_next};
+    std::erase_if(g_runs, [&](const Run &o) { return o.at < r.at + r.count && r.at < o.at + o.count; });
+    g_runs.push_back(r), g_next += count;
+    send(r);
+    return g_now->first + r.at;
+}
+
+std::uint64_t map(std::uint32_t context, std::uint64_t tex0) {
+    g_asked[context] = tex0;
+    const auto bits = [&](int from, std::uint32_t mask) { return static_cast<std::uint32_t>(tex0 >> from) & mask; };
+    const std::uint32_t bp = bits(0, 0x3FFF), bw = bits(14, 63), psm = bits(20, 63), w = 1u << std::min(bits(26, 15), 10u), h = 1u << std::min(bits(30, 15), 10u), cbp = bits(37, 0x3FFF);
+    if (psm <= PSMCT24 && bp == g_now->their_frame) return (tex0 & ~0x3FFFull) | g_now->frame;
+    const bool eight = psm == PSMT8 || psm == PSMT8H, colours = bits(61, 7) && (eight || psm == PSMT4 || psm == PSMT4HL || psm == PSMT4HH);
+    const std::uint32_t skip = bp & 31u, n = pages_of(psm, bw, w, h) + (skip != 0), more = colours ? ((cbp & 31u) + (eight ? 4u : 1u) + 31u) / 32u : 0u;
+    const bool large = n + more > g_now->pages;
+    static std::unordered_set<std::uint64_t> said;
+    if ((large || !g_now->filled[bp >> 5]) && said.size() < 40 && said.insert(tex0).second)
+        std::fprintf(stderr, "[second] TEX0 %016llX: %s\n", static_cast<unsigned long long>(tex0), large ? "too large" : "no picture is there");
+    if (large) return tex0;
+    std::uint32_t c = more ? place(cbp >> 5, more) : 0, t = place(bp >> 5, n);
+    if (more && !found(cbp >> 5, more)) g_runs.clear(), g_next = 0, c = place(cbp >> 5, more), t = place(bp >> 5, n);  // (the picture went over its colours)
+    tex0 = (tex0 & ~0x3FFFull) | (t * 32u + skip);
+    if (more) tex0 = (tex0 & ~(0x3FFFull << 37 | 7ull << 61)) | static_cast<std::uint64_t>(c * 32u + (cbp & 31u)) << 37 | 1ull << 61;
+    return tex0;
+}
+
+void mark(std::uint64_t number) {
+    if (number) {
+        if (!g_now || g_now->number != number) {
+            const std::lock_guard hold(g_lock);
+            g_now = g_given;
+        }
+        if (!g_now || g_on) return;
+        g_before = g_state, g_colours_before = g_colours_of, g_runs.clear(), g_next = 0, g_on = true;
+    } else if (g_on) {
+        g_on = false;
+        const std::uint64_t old[4] = {g_state.bitbltbuf, g_state.trxpos, g_state.trxreg, g_state.trxdir};
+        g_state = g_before;
+        g_state.bitbltbuf = old[0], g_state.trxpos = old[1], g_state.trxreg = old[2], g_state.trxdir = old[3], g_state.count = 0;
+        ++g_setup_generation;
+        if (g_colours_before) load_clut((g_colours_before & ~(7ull << 61)) | 1ull << 61);
+    }
+}
+
+// PS2_SECOND_LOG=1, for tests: what the other game sets, each once
+void tell(std::uint32_t reg, std::uint64_t value) {
+    static std::unordered_set<std::uint64_t> said;
+    if (g_on && !sent::sending && reg >= 6 && reg != 0x0A && reg != 0x0C && reg != 0x0D && reg != 0x54 && said.size() < 400 && said.insert(value * 131 + reg).second)
+        std::fprintf(stderr, "[second] %02X = %016llX\n", reg, static_cast<unsigned long long>(value));
+}
+}
 
 void swizzle_tables(std::vector<std::uint32_t> &out) {
     out.clear();
@@ -1053,6 +1173,7 @@ static const char *gsseq() {
 
 void write(std::uint32_t reg, std::uint64_t value) {
     State &s = g_state;
+    if (second::g_telling) [[unlikely]] second::tell(reg, value);
     ++g_writes[reg & 127u];
     // (PRIM is among them: whoever keeps something made from a set-up compares what PRIM says by itself, SetupCache::attr)
     constexpr std::uint64_t kVertexRegs = (1ull << 0x00) | (1ull << 0x01) | (1ull << 0x02) | (1ull << 0x03) | (1ull << 0x04) | (1ull << 0x05) | (1ull << 0x0A) | (1ull << 0x0C) | (1ull << 0x0D);
@@ -1081,6 +1202,7 @@ void write(std::uint32_t reg, std::uint64_t value) {
     case 0x05: vertex(static_cast<std::uint32_t>(value) & 0xFFFFu, static_cast<std::uint32_t>(value >> 16) & 0xFFFFu,
                       static_cast<std::uint32_t>(value >> 32), static_cast<std::uint8_t>(s.fog >> 56), true); break;
     case 0x06: case 0x07:
+        if (second::g_on) [[unlikely]] value = second::map(reg - 6, value);
         s.ctx[reg - 6].tex0 = value;
         load_clut(value);
         break;
@@ -1094,7 +1216,8 @@ void write(std::uint32_t reg, std::uint64_t value) {
     case 0x16: case 0x17: {
         Context &c = s.ctx[reg - 0x16];
         const std::uint64_t mask = 0xFFFFFFE0'03F00000ull;
-        c.tex0 = (c.tex0 & ~mask) | (value & mask);
+        if (second::g_on) [[unlikely]] c.tex0 = second::map(reg - 0x16, (second::g_asked[reg - 0x16] & ~mask) | (value & mask));
+        else c.tex0 = (c.tex0 & ~mask) | (value & mask);
         load_clut(c.tex0);
         break;
     }
@@ -1163,6 +1286,9 @@ void write(std::uint32_t reg, std::uint64_t value) {
 #ifdef PS2_GPU
     case 0x63:  // ours: kDepthViewRegister (ps2/depth_view.hpp)
         if (gpu_on() && !between_now()) gpu::depth_view(s, value);  // (who is hidden is asked once for a picture of the game)
+        break;
+    case 0x66:  // ours: ps2/second_pictures.hpp
+        second::mark(value);
         break;
     case 0x65:  // ours: kNoShapesRegister (ps2/depth_view.hpp)
         g_no_shapes = value != 0;
@@ -2278,6 +2404,10 @@ Rendered render_pending(const std::function<void(const DisplayRegs &)> &on_prese
     const Rendered done_between = tween::step(on_present, budget_ms, between);
     if (parts) ps2::g_loop_part[0] += since(entered);
     if (between) return done_between;
+    struct Works {  // what this thread works for a frame while FPS UNLOCK rests
+        const std::uint64_t from = tween::now_ns();
+        ~Works() { tween::g_tween.plain_now += tween::now_ns() - from; }
+    } works;
     auto eight = std::chrono::steady_clock::now();
     queue::Header h;
     const std::uint8_t *payload = nullptr;
@@ -2411,6 +2541,7 @@ Rendered render_pending(const std::function<void(const DisplayRegs &)> &on_prese
         tween::g_tween.at_start = presented;
         if (presented) {
             tween::g_tween.old_way = false;
+            tween::rested(tween::g_tween.plain_now + (tween::now_ns() - works.from)), tween::g_tween.plain_now = 0 - (tween::now_ns() - works.from);
             const std::uint32_t done = g_presented.fetch_add(1) + 1;
 #ifdef PS2_GPU
             // Two pictures wait behind this one: the next is left out, at most four in a row (the game goes on at its speed with 12 pictures a second or more)
@@ -2598,6 +2729,27 @@ void watch_pictures(const SentPicture *watched, int count, void (*change)(const 
 }
 
 void change_pictures_again() { gs::sent::asked.fetch_add(1, std::memory_order_relaxed); }
+
+std::uint64_t second::set(const std::vector<Picture> &pictures, std::uint32_t first, std::uint32_t pages, std::uint32_t their_frame, std::uint32_t frame) {
+    static std::uint64_t number = 0;
+    auto m = std::make_shared<gs::second::Memory>();
+    m->first = first, m->pages = pages, m->their_frame = their_frame, m->frame = frame, m->number = ++number;
+    for (const Picture &p : pictures) {
+        const std::uint32_t bits = gs::bits_per_pixel(p.format);
+        std::size_t bit = 0;
+        for (std::uint32_t y = 0; y < p.height; ++y)
+            for (std::uint32_t x = 0; x < p.width; ++x, bit += bits) {
+                std::uint32_t v = 0;
+                if (bits == 4) v = (p.from[bit / 8] >> (bit & 4)) & 15u;
+                else std::memcpy(&v, p.from + bit / 8, bits / 8);
+                gs::second::poke(m->bytes, p.format, p.place, p.memory_width, p.x + x, p.y + y, v);
+            }
+        for (std::uint32_t k = p.place >> 5, n = k + gs::second::pages_of(p.format, p.memory_width, p.x + p.width, p.y + p.height); k < n; ++k) m->filled[k & 511u] = true;
+    }
+    const std::lock_guard hold(gs::second::g_lock);
+    gs::second::g_given = std::move(m);
+    return number;
+}
 
 bool picture_wide() { return g_options.widescreen && !gs::g_film.load(std::memory_order_relaxed); }
 }

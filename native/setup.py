@@ -57,6 +57,7 @@ MACHINE = MACHINES[KIND][1]
 # The same words the engine's own CMakeLists.txt compiles generated code with. Relative names, so the folder can be called anything.
 FLAGS = ['-DPS2_GPU', '-isystem', 'runtime/include', *MACHINE, '-ffp-contract=off', '-O3', '-DNDEBUG', '-std=gnu++20', '-Wno-unused-label', '-Wno-unused-variable']
 SECOND = ['-Dgen=gen2', '-Dregister_generated_code=register_generated_code2', '-Dregister_generated_vu=register_generated_vu2']  # Empires, beside the other
+THIRD = ['-DPS2_SWFX_UNIT', '-include', 'runtime/include/ps2/swfx.hpp']  # the effects of Samurai Warriors, on a memory of their own
 LIBRARIES = ['winmm', 'dwmapi', 'ws2_32', 'userenv', 'ntdll', 'synchronization', 'pthread', 'm', 'kernel32', 'user32', 'gdi32', 'winspool', 'shell32', 'ole32', 'oleaut32', 'uuid', 'comdlg32', 'advapi32']
 
 
@@ -64,11 +65,17 @@ def say(text, at=[0, 0, '']):
     if PREPARE:
         step, part = next((s for s in STEPS if text.startswith(s[0])), None), re.fullmatch(r'@part (\d+) (\d+)', text)
         if step:
-            at[:] = step[1:]
+            at[:3] = step[1:]
         if step or part:
             done, all_ = (int(part[1]), int(part[2])) if part else (0, 1)
             text = 'progress %.3f %s' % ((at[0] + at[1] * done / max(1, all_)) / 100, at[2] + (', part %d of %d' % (done, all_) if part and at[0] == 15 else ''))
         text = text.replace('with the file native\\setup.log', 'with the full log')
+        try:  # nobody sees this window when Steam or a launcher starts it (the Steam Deck): it stands in a file as well
+            with open(os.path.join(HERE, 'setup.log'), 'a' if at[3:] else 'w', encoding='utf-8') as log:
+                log.write(text + '\n')
+            at[3:] = [True]
+        except OSError:
+            pass
     print(text, flush=True)
 
 
@@ -137,6 +144,24 @@ def translate(which):
         say('@part %d 4' % step)
 
 
+def effects():
+    """How the attacks of the characters of Samurai Warriors look: their own code, translated as a third program (host/dw4ce_swfx.cpp). Without that disc an empty one takes its place."""
+    out, there = os.path.join(ENGINE, 'generated', 'swfx'), os.path.join('games', 'dw4ce', 'swfx')
+    os.makedirs(out, exist_ok=True)
+    has = os.path.exists(os.path.join(ENGINE, there, 'program.elf')) and os.path.exists(os.path.join(ENGINE, 'games', 'dw4ce', 'sw1_fx.bin'))
+    for old in glob.glob(os.path.join(out, '*.cpp')):
+        if has or os.path.basename(old) != 'none.cpp':
+            os.remove(old)
+    if not has:
+        with open(os.path.join(out, 'none.cpp'), 'w', newline='\n') as f:
+            f.write('void register_swfx_code() {}\n')
+        return
+    done = call([os.path.join(READY, 'eerecomp.exe'), os.path.join(there, 'program.elf'), '--entries', os.path.join(there, 'entries.txt'), '--out', os.path.join('generated', 'swfx')])
+    say('\n'.join(done.stdout.strip().splitlines()[-1:]))
+    if done.returncode:
+        stop('The effects of Samurai Warriors could not be translated. This should not happen with an unchanged disc; please report it with the file native\\setup.log.')
+
+
 def stamp():
     """What the compiled parts depend on besides their own text: the compiler and the engine's headers."""
     # (not ready/made.txt, which changes with every version: an update then takes seconds when the translated code has stayed the same)
@@ -150,7 +175,7 @@ def compile_all(names):
     """Compiles generated/<name>/*.cpp of every name; answers with the objects in the order they are linked in."""
     base, work, objects = stamp(), [], []
     for name in names:
-        flags = FLAGS + ['-Igenerated/' + name] + (SECOND if name == 'dw4emp' else [])
+        flags = FLAGS + ['-Igenerated/' + name] + (SECOND if name == 'dw4emp' else THIRD if name == 'swfx' else [])
         folder = os.path.join('build', 'parts', name)
         os.makedirs(os.path.join(ENGINE, folder), exist_ok=True)
         wanted = set()
@@ -235,7 +260,7 @@ def link(objects, empires):
 
 
 def picked(words):
-    """The discs the player chose in RecompLauncher go into discs.txt. Without --game the ones of the last time are taken."""
+    """The discs the player chose in RecompLauncher go into discs.txt. Without --game the ones of the last time are taken, and what is named comes to them."""
     found = {}
     for name, key, title in (('game', 'XL', 'Dynasty Warriors 4: Xtreme Legends'), ('empires', 'EMPIRES', 'Dynasty Warriors 4: Empires'), ('dw2', 'DW2', 'Dynasty Warriors 2'),
                              ('samurai', 'SW1', 'Samurai Warriors: Xtreme Legends')):
@@ -250,6 +275,8 @@ def picked(words):
         found[key] = discs.track(path)
     if 'XL' in found:
         discs.write(HERE, found)
+    elif found and os.path.exists(os.path.join(HERE, 'discs.txt')):  # one more to those of the last time
+        discs.write(HERE, {**discs.known(HERE), **found})
     elif not os.path.exists(os.path.join(HERE, 'discs.txt')):
         stop('Dynasty Warriors 4: Xtreme Legends is needed.')
 
@@ -311,7 +338,8 @@ def main():
     say('== 3 of 4: Dynasty Warriors 4 and Xtreme Legends, from machine code to C++')
     translate('ce')
     say('== building')
-    link(compile_all(['dw4emp', 'dw4ce'] if empires else ['dw4ce']), empires)
+    effects()
+    link(compile_all((['dw4emp'] if empires else []) + ['dw4ce', 'swfx']), empires)
     os.makedirs(os.path.join(DATA, 'saves'), exist_ok=True)
     open(os.path.join(BUILT, 'made_for.txt'), 'w', encoding='utf-8', newline='\n').write(wanted(empires))
     shutil.copyfile(os.path.join(READY, 'made.txt'), os.path.join(BUILT, 'made.txt'))  # what it was built with; the launcher sees an update by it

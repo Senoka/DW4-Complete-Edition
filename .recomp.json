@@ -1,0 +1,64 @@
+{
+  "$schema": "https://recomp.fyi/schema/v1.json",
+  "game": "Dynasty Warriors 4: Xtreme Legends",
+  "system": "PS2",
+  "type": "recomp",
+  "project": "Dynasty Warriors 4 Complete Edition",
+  "status": "released",
+  "original": {
+    "region": "USA",
+    "serial": "SLUS-20812",
+    "crc32": "e4fcf429",
+    "size": 3620831232
+  },
+  "optional": [
+    {
+      "system": "PS2",
+      "adds": "Empire Mode, its officer editor, and the moves and voices of the officers",
+      "files": [
+        {
+          "name": "Dynasty Warriors 4 - Empires (USA).iso",
+          "crc32": "dcecaff0",
+          "size": 3740958720
+        }
+      ]
+    },
+    {
+      "system": "PS2",
+      "adds": "DW2 Mode: the eight battlefields of Dynasty Warriors 2",
+      "files": [
+        {
+          "name": "Dynasty Warriors 2 (USA).bin"
+        }
+      ]
+    },
+    {
+      "system": "PS2",
+      "adds": "The 19 characters of Samurai Warriors: Xtreme Legends",
+      "files": [
+        {
+          "name": "Samurai Warriors - Xtreme Legends (USA).iso"
+        }
+      ]
+    }
+  ],
+  "targets": [
+    "Windows"
+  ],
+  "toolchain": "ps2-native-recomp",
+  "approach": "The games' own code is translated to C++ and compiled on the player's PC, from the player's own discs",
+  "links": [
+    {
+      "label": "Changelog",
+      "url": "https://github.com/Senoka/DW4-Complete-Edition/blob/main/CHANGELOG.md"
+    }
+  ],
+  "launchers": [
+    {
+      "path": "recomplauncher.json",
+      "in": "repo",
+      "format": "RecompLauncher"
+    }
+  ],
+  "notes": "Dynasty Warriors 4, Xtreme Legends and Empires in one Windows game. All of Dynasty Warriors 4 is on the Xtreme Legends disc, so its own disc is not needed. USA versions only; .iso or .chd."
+}

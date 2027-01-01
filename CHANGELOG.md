@@ -2,6 +2,25 @@
 
 What is new in each version, the newest first. The download is on the [releases page](../../releases/latest).
 
+## New in 1.28: Samurai Warriors with their own effects, no more crash when they call out, 16 bodyguard units
+
+- **Calling out (R3) with a character of Samurai Warriors ended the game.** With each of the 19, every time. Fixed.
+- **The characters of Samurai Warriors have their own effects:** the slashes, flames, shots, lightning and lights of their attacks are those of their own game now, run from your disc, instead of Dynasty Warriors 4's.
+- **All their weapons looked wrong** (wrong surfaces, and part of Goemon's handle could not be seen, so it did not seem to be in his hand). Compared with the original now, all 19.
+- **FPS UNLOCK no longer slows large battles down.** In one with about 380 people in view, raised settings and 1280 x 896, it ran at 35 pictures a second with FPS UNLOCK on, now at 54 (GeForce RTX 5080).
+- **The bars of the battle display** (life, Musou, morale) no longer shake by half a line, which was most visible in Empires.
+- **The plain Sword, Spear and Pike are back in OFFICER EDIT,** at the end of MOTION. Our page had left them out.
+- **BODYGUARD EDIT has room for 16 units** instead of 4, all on one page. Before a battle left and right go through all of them. The four you have stay as they are.
+- **SELECT FILE in OFFICER EDIT** shows 18 files at once instead of 4, each sword with the number of its file. Move in all four directions, and L1/R1 (LB/RB) go to the next 18. Files with an officer in them have a bright number.
+- **Created officers have a large portrait** on the character select screen instead of a dark shape.
+- **Created officers in Empires:** officers could appear twice, come back after they were deleted, or be written over when you only looked at a page. Six such faults are gone. Empires' own file page says that there are more pages.
+- **MUSOU PAUSE** says now that OFF is also for the True Musou: no stop and no turn of the camera.
+- Adding a disc later no longer asks for the others again when the setup is started with `--prepare`, and that way writes a log, `native/setup.log`.
+
+If you play with the disc of Samurai Warriors, the setup makes its characters anew with this update; the disc image has to be where it was.
+
+Tried with all 19: blows, charge attacks, calling out and Musou on foot and on horseback; one duel. **Not tried enough yet:** the new effects in a long session. Empires' own editor has no name for the plain weapons and calls them Rapier; on its character select the officer holds the right one.
+
 ## New in 1.27: the characters of Samurai Warriors
 
 - **(OPTIONAL) All 19 characters of Samurai Warriors: Xtreme Legends** can be played in Xtreme Legends. They come from your own disc: drop its image (USA, `.iso` or `.chd`) onto the launcher under DISCS and choose ADD DISC, or UPDATE. Without that disc nothing changes.

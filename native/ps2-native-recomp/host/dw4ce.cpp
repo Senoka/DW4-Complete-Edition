@@ -16,6 +16,8 @@
 #include "dw4ce_bars.hpp"
 #include "dw4ce_figures.hpp"
 #include "dw4ce_dw5.hpp"
+#include "dw4ce_swfx.hpp"
+#include "dw4ce_guards.hpp"
 #include "dw4ce_empires.hpp"
 
 #include "ps2/disc.hpp"
@@ -850,10 +852,16 @@ constexpr Hook kHooks[] = {
     HOOK(0x2082DC, dw5::duel_camera),
     HOOK(0x13B740, dw5::weapon_value),
     HOOK(0x1377A8, dw5::names_loaded),
-    HOOK(0x138C60, dw5::names_painted),
-    HOOK(0x1386B0, [](Cpu &c) { return dw5::name_drawn(c, 0x1386B0); }),
-    HOOK(0x138830, [](Cpu &c) { return dw5::name_drawn(c, 0x138830); }),
-    HOOK(0x1389A0, [](Cpu &c) { return dw5::name_drawn(c, 0x1389A0); }),
+    HOOK(0x138C60, [](Cpu &c) { guards::name_painted(c); return dw5::names_painted(c); }),
+    HOOK(0x13B7A0, guards::unit_at),
+    HOOK(0x24F670, guards::next),
+    HOOK(0x626630, guards::edit_begins),
+    HOOK(0x6260B0, guards::edit_input),
+    HOOK(0x624EE0, guards::edit_places),
+    HOOK(0x625640, guards::edit_drawn),
+    HOOK(0x1386B0, [](Cpu &c) { guards::name_drawn(c); return dw5::name_drawn(c, 0x1386B0); }),
+    HOOK(0x138830, [](Cpu &c) { guards::name_drawn(c); return dw5::name_drawn(c, 0x138830); }),
+    HOOK(0x1389A0, [](Cpu &c) { guards::name_drawn(c); return dw5::name_drawn(c, 0x1389A0); }),
     HOOK(0x624B20, officers::row_turns),
     HOOK(0x154E00, dw5::large_wanted),
     HOOK(0x1550D8, dw5::large_done),
@@ -863,6 +871,12 @@ constexpr Hook kHooks[] = {
     HOOK(0x1E26F4, dw5::thrown_read),
     HOOK(0x1BA770, dw5::thrown_from),
     HOOK(0x1E39F0, dw5::thrown_drawn),
+    HOOK(0x155CB0, swfx::moves),
+    HOOK(0x1DCE60, dw5::charge_drawn),
+    HOOK(0x1A3E30, dw5::charge_flash),
+    HOOK(0x25F2E0, dw5::called_out),
+    HOOK(0x1D62F0, dw5::ribbon_drawn),
+    HOOK(0x12CB0C, swfx::drawn),
     HOOK(0x13B7C0, officers::gained_wanted),
     HOOK(0x13B780, officers::edited_wanted),
     HOOK(0x13D240, officers::force_wanted),
@@ -886,7 +900,7 @@ constexpr Hook kHooks[] = {
     HOOK(0x21C594, officers::story_shown),
     HOOK(0x21C5A0, officers::story_named),
     HOOK(0x2DD958, officers::xtreme_ranked),
-    HOOK(0x138B20, officers::name_written),
+    HOOK(0x138B20, [](Cpu &c) { guards::name_drawn(c); return officers::name_written(c); }),
     HOOK(0x620050, officers::names_written),
     HOOK(0x62CA34, officers::names_written),
     HOOK(0x2212E0, officers::rank_entered),
@@ -1055,6 +1069,7 @@ constexpr Hook kHooks[] = {
     HOOK(0x6209FC, editor::file_input),
     HOOK(0x620B00, editor::file_chosen),
     HOOK(0x621F90, editor::file_label),
+    HOOK(0x61F550, editor::file_places),
     HOOK(0x620700, editor::file_drawn),
     HOOK(0x62B820, editor::page_wanted),
     HOOK(0x61EA20, editor::page_begins),

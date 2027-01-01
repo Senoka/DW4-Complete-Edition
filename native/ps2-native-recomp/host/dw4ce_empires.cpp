@@ -91,6 +91,8 @@ constexpr Hook kHooks[] = {
     HOOK(0x13AFF0, edited::taken_empires),
     HOOK(0x13B140, edited::taken_empires),
     HOOK(0x13B2B0, edited::taken_empires),
+    HOOK(0x13B400, edited::taken_empires),
+    HOOK(0x13B128, edited::taken_back),
     HOOK(0x13B490, edited::written_empires),
     HOOK(0x1FD3E4, edited::voice_unpacked),
     HOOK(0x6A8A20, edited::empires_files),

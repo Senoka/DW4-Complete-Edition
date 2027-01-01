@@ -375,9 +375,12 @@ std::uint32_t face_continued(const Cpu &c) {
 // the large one and for the panel; there an officer of our editor gets his own. So do the pages that send the portrait of a player right after asking: EQUIPMENT, PERSONAL
 // and CHANGE CHARACTER (0x23D638) and two of the results, where a famous officer has his as well (until 1.8.1 these had the plain one). Everywhere else the
 // number is also that of a painting, so it stays the outline.
+std::uint32_t g_select_face = 0;  // the own face of whoever was asked for last on the select screen. Its large picture is ordered right after that (0x623050)
+std::uint32_t face_asked() { return std::exchange(g_select_face, 0); }
 std::uint32_t face_of_character(Cpu &c) {
     constexpr std::uint32_t kAsks = 0x0C04F4AC;  // a call of it; the results are an overlay
     const std::uint32_t number = c.r[4].w[0], slot = number - kFirstBody, from = c.r[31].w[0];
+    g_select_face = slot < 4 ? face_of_number(number) : 0;
     if (number >= officers::kEach && dw5::is(number - officers::kEach)) return c.r[2].sd[0] = static_cast<std::int32_t>(ld8(record_at(number - officers::kEach) + kBody)), from | 1u;
     const bool page = from == 0x23D638 || from == 0x621ED0 || from == 0x6371F8, select = from == 0x621E30 || from == 0x623188 || from == 0x625BF0;
     if (slot > 6 || (!page && !(select && slot < 4)) || ld32(from - 8) != kAsks || chosen().original || faces().empty()) return 0;

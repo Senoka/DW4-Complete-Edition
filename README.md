@@ -53,7 +53,7 @@ At first the game plays as it did on the PlayStation 2; only the horse whistle a
 
 - **One game:** all modes of the three games from one main menu, with one memory card. It starts right in the menu. No disc swapping, no "load original".
 - **Characters of Samurai Warriors (optional, needs your disc of Samurai Warriors: Xtreme Legends):** all 19, in a row of their own on the character select screen, with their own bodies,
-  weapons, moves, voices and two costumes each. They keep their own weapons, which grow with experience. The looks of their special effects are Dynasty Warriors 4's.
+  weapons, moves, voices and two costumes each. They keep their own weapons, which grow with experience, and have the effects of their own game.
 - **DW2 Mode (optional, needs your disc of Dynasty Warriors 2):** its eight battlefields in Xtreme Legends' main menu, on a timeline from 184 to 234. Each battle opens
   when the one before it is won, and you can fight on either side. The land, castles, gates, water, sky, weather and armies are those of Dynasty Warriors 2, the people
   those of Dynasty Warriors 4. No scenes, just army against army.
@@ -63,8 +63,9 @@ At first the game plays as it did on the PlayStation 2; only the horse whistle a
 - **ReShade:** effects that need depth (ambient occlusion, depth of field, outlines) find a depth buffer in battles, with ReShade's own settings for it.
   To keep the life bars, the map and the messages in front of the effects: copy `DW4CE_HUD.fx` from the folder `reshade` of the download into ReShade's `reshade-shaders\Shaders`,
   switch on **DW4CE HUD 1: remember** and **DW4CE HUD 2: put back** in the game, and drag the first to the top of the list and the second to the bottom. No add-on is needed.
-- **Officer Edit:** the models, voices and motions of Empires' editor in Xtreme Legends' own: six models with portraits and the game's own two, twelve voices, the motions of all 42 characters and the two of Fu Xi and Nu Wa,
+- **Officer Edit:** the models, voices and motions of Empires' editor in Xtreme Legends' own: six models with portraits and the game's own two, twelve voices, the motions of all 42 characters, the two of Fu Xi and Nu Wa, and the plain sword, spear and pike,
   room for 52 officers, and the same ones in every mode.
+- **Bodyguard Edit** (Extreme Legends): room for 16 units of bodyguards instead of 4, all on one page.
 - **Unique Officers:** over a hundred of the better known generic officers get weapons that suit them, and the most famous a look and portrait of their own. In story cutscenes they keep the weapons they always had.
 - **Additional Officers:** the generic officers of every kingdom are playable, with the moves Empires has for them.
 - **Sound:** many more sounds at once, so big fights do not cut each other off.
@@ -79,7 +80,7 @@ At first the game plays as it did on the PlayStation 2; only the horse whistle a
   With the order to attack they march the way you face.
 - **Names and life:** the names and life bars of people near you stay on the screen.
 - **Health bars:** as in the original, slim ones as in Dynasty Warriors 2, or one for each squad that shows how many of it are left. Allied soldiers can have them too.
-- **Musou pause:** off lets the battle go on while a Musou attack begins.
+- **Musou pause:** off lets the battle go on while a Musou attack or a True Musou begins, without the turn of the camera.
 - **Charge reward:** filling the Musou gauge by hand, from half or less, gives some life and a random bonus for 30 seconds.
 - **Smarter CPU:** computer officers have a real parry, and those with a sword go past their fourth blow.
 - **Turn lock:** off lets you turn your attacks the way Empires does.

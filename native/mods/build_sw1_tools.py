@@ -114,7 +114,7 @@ def packets(d):
 # ---------------------------------------------------------------- the picture of a weapon
 # One picture has all weapons there, 256 dots wide. What those of one level take of it is put into a picture of their own, with two dots of what was round each piece, because a picture is read
 # a little beyond its edge
-SIDE, EDGE = 128, 2
+SIDE, EDGE, SHEET = 128, 2, 512
 turned_over = lambda i: (i & ~0x18) | (i & 8) << 1 | (i & 16) >> 1  # where a colour stands in video memory
 
 
@@ -189,10 +189,11 @@ def smaller(dots, w, colours, box, size):
 
 
 def weapon(models, t, spot=None):
-    """The models of one level (right, left), and the picture of both. t: the picture of all weapons. spot: a colour that a little square of the picture is to have, for a cord; then the
+    """The models of one level (right, left), and the picture of both. t: the picture of all weapons; the file has 1,024 rows, but the game takes the first SHEET as the whole (0x156A60 sets
+    the height), and only those are there when it draws. (1.27 counted all of them, so every weapon had the wrong piece of it on.) spot: a colour that a little square of the picture is to have, for a cord; then the
     middle of that square comes as well."""
     size, head, w = word(t, 0x18), struct.unpack_from('<H', t, 0x1C)[0], struct.unpack_from('<H', t, 0x24)[0]
-    dots, colours = t[0x10 + head:][:size], t[0x10 + head + size:][:1024]
+    dots, colours = t[0x10 + head:][:w * SHEET], t[0x10 + head + size:][:1024]
     models = [bytearray(m) for m in models]
     strips = []
     for m in models:
@@ -200,7 +201,7 @@ def weapon(models, t, spot=None):
         for strip in packets(m[mesh:]):
             if strip:
                 places = [mesh + k for k, _ in strip]
-                strips.append((m, places, [(s * 256, v * 1024) for s, v in (struct.unpack_from('<2f', m, a) for a in places)]))
+                strips.append((m, places, [(s * w, v * SHEET) for s, v in (struct.unpack_from('<2f', m, a) for a in places)]))
     box = lambda p: (int(min(x for x, _ in p)), int(min(y for _, y in p)), int(max(x for x, _ in p)) + 1, int(max(y for _, y in p)) + 1)
     takes = pieces(sorted({box(p) for _, _, p in strips}))
     sizes = [(b[2] - b[0] + 2 * EDGE, b[3] - b[1] + 2 * EDGE) for b in takes]

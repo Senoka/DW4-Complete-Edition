@@ -51,7 +51,8 @@ std::uint32_t weapons_wanted(ps2::Cpu &), weapons_came(ps2::Cpu &), weapons_go(p
 void test_rankings();
 const std::uint8_t *narrow_name(std::uint32_t name);  // null: not one of theirs
 std::uint32_t large_wanted(ps2::Cpu &), large_done(ps2::Cpu &);
+std::uint32_t samurai_of(std::uint32_t player);      // which of the 19 of Samurai Warriors this player (0, 1) is in this battle; more than that: none
 bool taken();                                       // a player plays one of them in this battle
-std::uint32_t duel_stance(ps2::Cpu &), duel_camera(ps2::Cpu &), swing(ps2::Cpu &), common_motion(ps2::Cpu &), fingers_rest(ps2::Cpu &), element(ps2::Cpu &), thrown_read(ps2::Cpu &), thrown_from(ps2::Cpu &), thrown_drawn(ps2::Cpu &);
+std::uint32_t duel_stance(ps2::Cpu &), duel_camera(ps2::Cpu &), swing(ps2::Cpu &), common_motion(ps2::Cpu &), fingers_rest(ps2::Cpu &), element(ps2::Cpu &), thrown_read(ps2::Cpu &), thrown_from(ps2::Cpu &), thrown_drawn(ps2::Cpu &), charge_drawn(ps2::Cpu &), charge_flash(ps2::Cpu &), called_out(ps2::Cpu &), ribbon_drawn(ps2::Cpu &);
 
 }

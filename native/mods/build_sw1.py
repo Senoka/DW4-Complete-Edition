@@ -28,7 +28,7 @@ if len(DISCS) < 4:
 sw, xl = tools.Samurai(DISCS[0]), tools.Legends(*DISCS[1:])
 mem, gets, getx = sw.mem, sw.file, xl.file
 
-MAGIC, VERSION, NOTHING = 0x4D355744, 10, 0xAC9  # "DW5M"
+MAGIC, VERSION, NOTHING = 0x4D355744, 11, 0xAC9  # "DW5M"
 STYLE, MODEL = 67, 202  # the style is one of two places the game has empty (the engine gives it), the model of a weapon only a number that is there
 FIRE, LIGHTNING = 0x2A, 0x25  # the sounds of the true Musou in XL and of the one two play together
 HANDS = 8 + 12 + 256 * 4 + 4 * 5 * 4 + 16 + 8 + 256 + 20 * 12  # the end of the head: a third model, what is in the hands with which move, cords, what is on the back, joints, fingers
@@ -414,7 +414,9 @@ class Moves:
             a = self.a[r[9]]
             f = word(a, 4)
             blades = (0, a[0x11] if f >> 31 else 254) if r[6] & 0x20 else (a[0x10], a[0x11] if f >> 31 else 254) if f >> 30 & 1 else (255, 0)
-            out += bytes([r[7] >> 1 & 1, *blades, word(r, 4) >> 20 & 1 | (word(r, 4) >> 12 & 3) << 1])  # 1 nothing on the back, 2 and 4 a cord (0x239B20)
+            g = word(self.a[s - 150], 4) if s >= 150 else 0
+            ring = 0 if not g >> 28 & 1 else 2 if g >> 22 & 1 else 3 if g >> 23 & 1 else 1  # the ring that closes round him (0x24BF60), how large
+            out += bytes([r[7] >> 1 & 1, *blades, word(r, 4) >> 20 & 1 | (word(r, 4) >> 12 & 3) << 1 | ring << 4])  # 1 nothing on the back, 2 and 4 a cord (0x239B20), from 10 on the ring
         return out
 
     def joints(self):
@@ -503,6 +505,8 @@ class Moves:
         return THINGS[u * 48:][:48]
 
     def thrown(self):
+        """XL's rows; in the four bytes it does not read stands how Samurai Warriors begins a thing (0x158B30): 1 along the bone, 2 out of the cannon on the back, how far away, turned how
+        much, how steep."""
         out = []
         for u in self.used:
             d = self.thing(u)
@@ -514,7 +518,7 @@ class Moves:
             struct.pack_into('<I', r, 4, f & 0xD8000000 | flags_of(f) & 0xC | (0x20000 if burns else 0))
             new = g & 0xF | (0x10 if g & 0x20 else 0) | (0x20 if g & 0x80 else 0) | (0x40 if hits else 0) | (0x80 if g & 0x1000 else 0) | (0x200 if g & 0x400 else 0) | (0x400 if g & 0x800 else 0)
             follow = self.number.get(d[0x2E], 0) if g & 0x400 else 0
-            r += struct.pack('<I', new) + d[0x24:0x2A] + bytes([d[0x2B], follow]) + bytes(4)
+            r += struct.pack('<I', new) + d[0x24:0x2A] + bytes([d[0x2B], follow]) + bytes([0x80 | (g >> 21 & 3), d[0xC], d[0x2A], d[0x2B]])
             out.append(bytes(r))
         return out
 

@@ -719,8 +719,17 @@ void written_xl(Cpu &c) {  // the game packs its data for the card; a0 what for:
     write_file();
 }
 
-// 0x13AFF0, 0x13B140, 0x13B2B0: Empires takes a save
+// 0x13AFF0, 0x13B140, 0x13B2B0: Empires takes a save. 0x13B400: it leaves the editor or a mode and puts back the four that were saved last (up to 1.27 nobody noted that one, and they were
+// taken for the editor's work: the four of the page that had been looked at were written over)
 std::uint32_t taken_empires(Cpu &) { return g_emp_from_card = true, 0; }
+// 0x13B128, the end of 0x13AFF0: when its editor called it, there was a save, or none after all. Its page stays, and what comes next is a change again (up to 1.27 the second save of a visit
+// made another officer of the one that had been changed, in the first empty file)
+std::uint32_t taken_back(Cpu &c) {
+    const std::uint32_t back = ld32(c.r[29].w[0] + 0x10);  // ra lies on the stack
+    if (!complete_edition() || ld32(0x6A8A00) != 0x27BDFF80u || back < 0x6AF570 || back >= 0x6AFA10) return 0;
+    bring_empires(c, files_in(kInEmpires));
+    return 0;
+}
 
 // 0x13B490: it packs its data for the card; a0 what for. The parts of a campaign (5, 7) and the options alone (9) have no edited officers
 std::uint32_t written_empires(Cpu &c) {
@@ -754,9 +763,18 @@ std::uint32_t voice_named(Cpu &c) {
 
 // 0x6A8A20, SELECT FILE of its editor looks at the buttons: left and right turn over to other files of the shelf, and so do up and down at the ends. The
 // page then goes on as for somebody who pressed down and came to this file: it loads the figure and the words.
+void empires_help() {  // the help lines, without and with Delete: which files these are, and that there are more
+    constexpr std::uint32_t kLines[2] = {0x37AEA4, 0x37AEF8}, kTexts = 0x3E20110, kTextSize = 0x60;
+    const std::uint32_t first = file_in(kInEmpires, 0);
+    const std::string files = "\x1bMFFiles " + std::to_string(first + 1) + "-" + std::to_string(first + kPlaces) + " of " + std::to_string(kShelf) + "  \x1bMGSelect  ";
+    for (std::uint32_t i = 0; i < 2; ++i) {
+        const std::string text = files + (i ? "\x1bMCDelete  " : "") + "\x1bMAEnter  \x1bMBBack";
+        for (std::uint32_t k = 0; k <= text.size(); ++k) st8(kTexts + i * kTextSize + k, static_cast<std::uint8_t>(text.c_str()[k]));
+        st32(kLines[i], kTexts + i * kTextSize);
+    }
+}
 std::uint32_t empires_files(Cpu &c) {
     constexpr std::uint32_t kPage = 0x3C8C38, kRow = 0x4280, kPressed = 0x3C86E0, kRepeated = 0x3C86E4, kUp = 0x10, kRight = 0x20, kDown = 0x40, kLeft = 0x80;
-    constexpr std::uint32_t kLines[2] = {0x37AEA4, 0x37AEF8}, kTexts = 0x3E20110, kTextSize = 0x60;  // the help lines, without and with Delete
     if (!complete_edition() || chosen().original || ld32(0x6A8A00) != 0x27BDFF80u || ld32(0x6A8A20) != 0x8F828970u) return 0;
     const std::uint32_t row = ld32(kPage) + kRow, slot = ld8(row) & 3, moved = ld32(kRepeated);
     // A campaign has its own four officers in the save, and after one of those the places need not be the four of a page
@@ -768,13 +786,7 @@ std::uint32_t empires_files(Cpu &c) {
         if (moved & (kLeft | kRight)) turn_page(c, moved & kLeft ? -1 : 1), st8(row, static_cast<std::uint8_t>((slot + 3) & 3)), st32(kRepeated, kDown);
         else if ((slot == 0 && moved & kUp) || (slot == 3 && moved & kDown && !(moved & kUp))) turn_page(c, moved & kUp ? -1 : 1);
     }
-    const std::uint32_t first = file_in(kInEmpires, 0);
-    const std::string files = "\x1bMFFiles " + std::to_string(first + 1) + "-" + std::to_string(first + kPlaces) + " of " + std::to_string(kShelf) + "  \x1bMGSelect  ";
-    for (std::uint32_t i = 0; i < 2; ++i) {
-        const std::string text = files + (i ? "\x1bMCDelete  " : "") + "\x1bMAEnter  \x1bMBBack";
-        for (std::uint32_t k = 0; k <= text.size(); ++k) st8(kTexts + i * kTextSize + k, static_cast<std::uint8_t>(text.c_str()[k]));
-        st32(kLines[i], kTexts + i * kTextSize);
-    }
+    empires_help();
     return 0;
 }
 
@@ -792,6 +804,7 @@ bool opens_editor(Cpu &c) {
 // 0x12E104 in the main loop: mode s3 begins. After the editor it would be the menu, but who came for the editor goes back
 std::uint32_t mode_begins(Cpu &c) {
     battle_is_over();
+    if (complete_edition() && !chosen().original && c.r[19].w[0] == kEditMode) empires_help();  // before SELECT FILE sets its line for the first time
     if (!complete_edition() || c.r[19].w[0] != kMenuMode || ld32(kCameForThis) != 1) return 0;
     st32(kCameForThis, 0);
     empires_now(c);

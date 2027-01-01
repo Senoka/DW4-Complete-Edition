@@ -21,6 +21,7 @@
 #include "dw4ce_figures.hpp"
 #include "dw4ce_guest.hpp"
 #include "dw4ce_dw5.hpp"
+#include "dw4ce_guards.hpp"
 
 #include "ps2/generated.hpp"
 #include "ps2/memory.hpp"
@@ -539,15 +540,18 @@ std::uint32_t begins_new(Cpu &) {  // 0x13C710: everybody gets what he begins wi
 std::uint32_t from_card(Cpu &c) {  // 0x13AB30 data from the card is taken, from a0
     st32(kMark, 0);  // the next one who asks reads the file
     edited::taken_xl(c.r[4].w[0]);
+    guards::forget();
     return 0;
 }
 std::uint32_t from_last(Cpu &) {  // 0x13AA90 back to what was saved last
     st32(kMark, 0);
     edited::taken_xl(0x45B9E0);
+    guards::forget();
     return 0;
 }
 std::uint32_t to_card(Cpu &c) {  // 0x13ABB0
     edited::written_xl(c);
+    guards::written();
     save();
     xtreme::to_card();
     return 0;

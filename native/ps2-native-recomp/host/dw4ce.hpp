@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <array>
 #include <functional>
 #include <string>
 #include <utility>
@@ -136,11 +137,12 @@ bool reads_now(ps2::Cpu &);
 bool help_text(ps2::Cpu &);  // the line at the bottom of SELECT FILE, with Delete in it
 bool question(std::uint32_t z, float x0, float y0, float x1, float y1);  // whether this is a piece of the question that is open over a page of the editor
 std::uint32_t files_wanted(ps2::Cpu &), file_shown(ps2::Cpu &), file_chosen(ps2::Cpu &), file_input(ps2::Cpu &), page_wanted(ps2::Cpu &), page_begins(ps2::Cpu &), page_input(ps2::Cpu &),
-    page_drawn(ps2::Cpu &), file_label(ps2::Cpu &), file_drawn(ps2::Cpu &), confirm_drawn(ps2::Cpu &), officer_made(ps2::Cpu &);
+    page_drawn(ps2::Cpu &), file_label(ps2::Cpu &), file_drawn(ps2::Cpu &), file_places(ps2::Cpu &), confirm_drawn(ps2::Cpu &), officer_made(ps2::Cpu &);
 }
 
 // The most famous of the officers as figures of Empires' editor (dw4ce_looks.cpp)
 namespace looks {
+std::uint32_t face_asked();  // the own face of whoever the select screen has just asked for, once
 struct Shown { std::uint32_t body, figure, colour; std::uint8_t parts[4]; };
 bool shown_as(std::uint32_t record, Shown &);
 bool visit(const ps2::Cpu &, std::uint32_t n, float &x, float &z);
@@ -198,7 +200,7 @@ void forget();                  // a state was loaded
 void main_menu(ps2::Cpu &);     // of Xtreme Legends
 void taken_xl(std::uint32_t save);  // Xtreme Legends takes a save, or goes back to the last one
 void written_xl(ps2::Cpu &);    // it packs one
-std::uint32_t entry_chosen(ps2::Cpu &), taken_empires(ps2::Cpu &), written_empires(ps2::Cpu &), mode_begins(ps2::Cpu &), voice_unpacked(ps2::Cpu &), empires_files(ps2::Cpu &), voice_named(ps2::Cpu &);
+std::uint32_t entry_chosen(ps2::Cpu &), taken_empires(ps2::Cpu &), taken_back(ps2::Cpu &), written_empires(ps2::Cpu &), mode_begins(ps2::Cpu &), voice_unpacked(ps2::Cpu &), empires_files(ps2::Cpu &), voice_named(ps2::Cpu &);
 bool opens_editor(ps2::Cpu &);
 }
 
@@ -446,6 +448,7 @@ void set_rank_made(std::uint32_t place, const RankMade &);
 inline bool made(std::uint32_t number) { return number - 42 < 4; }  // the officers of the editor who are in use
 void draw_versus_name(std::uint32_t number, std::uint32_t pixels);
 void draw_eyes(std::uint32_t portrait, std::uint32_t strip, std::uint32_t palette);
+const std::vector<std::array<std::uint8_t, 4>> *large_face(std::uint32_t portrait);  // three times as large, or null
 // the list of them on the character select screen (dw4ce_officer_list.cpp)
 std::uint32_t row_turns(ps2::Cpu &), select_begins(ps2::Cpu &), lists_made(ps2::Cpu &), select_input(ps2::Cpu &), figure_wanted(ps2::Cpu &), figure_ordered(ps2::Cpu &), figure_waits(ps2::Cpu &),
     page_input(ps2::Cpu &), looks_asked(ps2::Cpu &), panel_filled(ps2::Cpu &), bar_filled(ps2::Cpu &), looks_before(ps2::Cpu &), points_filled(ps2::Cpu &), page_filled(ps2::Cpu &), choice_made(ps2::Cpu &), stays_dark(ps2::Cpu &), figure_made(ps2::Cpu &), figure_costume(ps2::Cpu &), figure_parts(ps2::Cpu &), figure_parts_gone(ps2::Cpu &), help_line(ps2::Cpu &), figures_drawn(ps2::Cpu &);

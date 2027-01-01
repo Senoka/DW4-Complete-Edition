@@ -147,17 +147,18 @@ std::vector<Pixel> portrait_at(std::uint32_t portrait, int times) {
     return longer(longer(small, kWide, kHigh, times), kHigh, kWide * times, times);
 }
 
-void paint(std::uint32_t portrait, std::uint32_t file) {
-    for (std::uint32_t i = 0; i < kPaintingWide * kPaintingHigh + 0x400; i += 4) st32(file + kPixels + i, 0);
-    const std::vector<Pixel> big = portrait_at(portrait, kTimes);
-    if (big.empty()) return;
-    const std::vector<Pixel> soft = blurred(big, kBigWide, kBigHigh);
+// The same a little sharpened and with soft edges; empty if there is none
+std::vector<Colour> large(std::uint32_t portrait, int times) {
+    const int wide = kWide * times, high = kHigh * times;
+    const std::vector<Pixel> big = portrait_at(portrait, times);
+    if (big.empty()) return {};
+    const std::vector<Pixel> soft = blurred(big, wide, high);
 
     std::vector<Colour> picture(big.size());
-    for (int y = 0; y < kBigHigh; ++y)
-        for (int x = 0; x < kBigWide; ++x) {
-            const auto i = static_cast<std::size_t>(y * kBigWide + x);
-            const float alpha = std::clamp(big[i][3], 0.0f, 128.0f), edge = std::min({1.0f, static_cast<float>(x + 1) / 14.0f, static_cast<float>(kBigWide - x) / 14.0f, static_cast<float>(kBigHigh - y) / 40.0f});
+    for (int y = 0; y < high; ++y)
+        for (int x = 0; x < wide; ++x) {
+            const auto i = static_cast<std::size_t>(y * wide + x);
+            const float alpha = std::clamp(big[i][3], 0.0f, 128.0f), edge = std::min({1.0f, static_cast<float>(x + 1) / 14.0f, static_cast<float>(wide - x) / 14.0f, static_cast<float>(high - y) / 40.0f});
             if (alpha < 1 || soft[i][3] < 1) continue;
             for (std::size_t k = 0; k < 3; ++k) {
                 const float sharp = big[i][k] / alpha, smooth = soft[i][k] / soft[i][3];
@@ -165,6 +166,13 @@ void paint(std::uint32_t portrait, std::uint32_t file) {
             }
             picture[i][3] = static_cast<std::uint8_t>(alpha * edge);
         }
+    return picture;
+}
+
+void paint(std::uint32_t portrait, std::uint32_t file) {
+    for (std::uint32_t i = 0; i < kPaintingWide * kPaintingHigh + 0x400; i += 4) st32(file + kPixels + i, 0);
+    const std::vector<Colour> picture = large(portrait, kTimes);
+    if (picture.empty()) return;
     std::vector<std::uint8_t> numbers;
     const std::vector<Colour> colours = colours_of(picture, kBigWide, numbers);
     for (std::size_t i = 0; i < colours.size(); ++i)
@@ -182,6 +190,14 @@ constexpr int kOwnEyes[8] = {67, 63, 66, 67, 66, 71, 63, 61};  // and in those o
 
 // The rankings have a strip of each character's face, 128 x 24, with the eyes; all of them share one palette (at `palette` in the file, in the order
 // of video memory). They look to the left there, and the portraits to the right
+// The same portrait three times as large (192 x 240 dots, alpha up to 128), for the select screen. Null if there is none
+const std::vector<std::array<std::uint8_t, 4>> *large_face(std::uint32_t portrait) {
+    static std::uint32_t whose = 0;
+    static std::vector<Colour> picture;
+    if (whose != portrait) picture = large(portrait, 3), whose = portrait;
+    return picture.empty() ? nullptr : &picture;
+}
+
 void draw_eyes(std::uint32_t portrait, std::uint32_t strip, std::uint32_t palette) {
     const std::vector<Pixel> big = portrait < kFirstPortrait ? std::vector<Pixel>{} : portrait_at(portrait, 2);
     const int eyes = portrait < kPortraits ? kEyes[portrait < kFirstPortrait ? 0 : portrait - kFirstPortrait] : dw5::eyes(portrait) ? static_cast<int>(dw5::eyes(portrait)) : portrait < 0x100 ? 74 : kOwnEyes[(portrait - 0x100) / 54 % 8];

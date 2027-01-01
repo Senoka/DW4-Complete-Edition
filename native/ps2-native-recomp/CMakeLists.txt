@@ -907,6 +907,18 @@ if(PS2_GENERATED)
         target_compile_definitions(ps2game2 PRIVATE gen=gen2 register_generated_code=register_generated_code2 register_generated_vu=register_generated_vu2)
     endif()
 
+    # The effects of Samurai Warriors (runtime/include/ps2/swfx.hpp, host/dw4ce_swfx.cpp): their translated code on a memory of its own
+    set(PS2_SWFX_GENERATED "${CMAKE_SOURCE_DIR}/../dev/generated/swfx" CACHE PATH "Folder with the C++ generated for it")
+    file(GLOB PS2_SWFX_UNITS CONFIGURE_DEPENDS "${PS2_SWFX_GENERATED}/*.cpp")
+    if(NOT PS2_SWFX_UNITS)  # no disc of it
+        file(WRITE "${CMAKE_BINARY_DIR}/swfx_none.cpp" "void register_swfx_code() {}\n")
+        set(PS2_SWFX_UNITS "${CMAKE_BINARY_DIR}/swfx_none.cpp")
+    endif()
+    add_library(ps2swfx STATIC ${PS2_SWFX_UNITS})
+    target_include_directories(ps2swfx PRIVATE "${PS2_SWFX_GENERATED}")
+    target_link_libraries(ps2swfx PUBLIC ps2runtime)
+    target_compile_options(ps2swfx PRIVATE -Wno-unused-label -Wno-unused-variable -DPS2_SWFX_UNIT -include "${CMAKE_SOURCE_DIR}/runtime/include/ps2/swfx.hpp")
+
     if(EMSCRIPTEN)
         set(PS2_WEB_ELF "" CACHE FILEPATH "Game executable preloaded as /game/core.elf")
         set(PS2_WEB_BOOT_FILE "" CACHE FILEPATH "Text file holding the argv[0] the game sees, preloaded as /game/boot.txt")
@@ -927,12 +939,12 @@ if(PS2_GENERATED)
         return()
     endif()
 
-    add_executable(ps2run host/main.cpp host/dw4ce_land.cpp host/crash.cpp host/switch_file.cpp host/dw4ce.cpp host/dw4ce_empires.cpp host/dw4ce_empires_limits.cpp host/dw4ce_empires_menu.cpp host/dw4ce_edited.cpp host/dw4ce_card.cpp host/dw4ce_icons.cpp host/dw4ce_unique.cpp host/dw4ce_looks.cpp host/dw4ce_memory.cpp host/dw4ce_figures.cpp host/dw4ce_editor.cpp host/dw4ce_camera.cpp host/dw4ce_wide.cpp host/dw4ce_enhance.cpp host/dw4ce_near.cpp host/dw4ce_addresses.cpp host/dw4ce_empires_addresses.cpp host/dw4ce_menu.cpp host/dw4ce_mainmenu.cpp host/dw4ce_crowd.cpp host/dw4ce_squads.cpp host/dw4ce_officers.cpp host/dw4ce_officer_list.cpp host/dw4ce_officer_painting.cpp host/dw4ce_officer_names.cpp host/dw4ce_officer_moves.cpp host/dw4ce_crew.cpp host/dw4ce_far.cpp host/dw4ce_hidden.cpp host/dw4ce_models.cpp host/dw4ce_objects.cpp host/dw4ce_thin.cpp host/dw4ce_whistle.cpp host/dw4ce_fixes.cpp host/dw4ce_loot.cpp host/dw4ce_stage.cpp host/dw4ce_force.cpp host/dw4ce_gear.cpp host/dw4ce_bars.cpp host/dw4ce_dw2.cpp host/dw4ce_dw2_page.cpp host/dw4ce_dw5.cpp host/dw4ce_xtreme.cpp host/dw4ce_unlock.cpp host/dw4ce_pause.cpp host/dw4ce_fps.cpp host/dw4ce_files.cpp host/dw4ce_playlog.cpp)  # crash.cpp: the lines a crash writes to the log; switch_file.cpp: switches.txt
+    add_executable(ps2run host/main.cpp host/dw4ce_land.cpp host/crash.cpp host/switch_file.cpp host/dw4ce.cpp host/dw4ce_empires.cpp host/dw4ce_empires_limits.cpp host/dw4ce_empires_menu.cpp host/dw4ce_edited.cpp host/dw4ce_card.cpp host/dw4ce_icons.cpp host/dw4ce_unique.cpp host/dw4ce_looks.cpp host/dw4ce_memory.cpp host/dw4ce_figures.cpp host/dw4ce_editor.cpp host/dw4ce_camera.cpp host/dw4ce_wide.cpp host/dw4ce_enhance.cpp host/dw4ce_near.cpp host/dw4ce_addresses.cpp host/dw4ce_empires_addresses.cpp host/dw4ce_menu.cpp host/dw4ce_mainmenu.cpp host/dw4ce_crowd.cpp host/dw4ce_squads.cpp host/dw4ce_officers.cpp host/dw4ce_officer_list.cpp host/dw4ce_officer_painting.cpp host/dw4ce_officer_names.cpp host/dw4ce_officer_moves.cpp host/dw4ce_crew.cpp host/dw4ce_far.cpp host/dw4ce_hidden.cpp host/dw4ce_models.cpp host/dw4ce_objects.cpp host/dw4ce_thin.cpp host/dw4ce_whistle.cpp host/dw4ce_fixes.cpp host/dw4ce_loot.cpp host/dw4ce_stage.cpp host/dw4ce_force.cpp host/dw4ce_gear.cpp host/dw4ce_bars.cpp host/dw4ce_dw2.cpp host/dw4ce_dw2_page.cpp host/dw4ce_dw5.cpp host/dw4ce_swfx.cpp host/dw4ce_guards.cpp host/dw4ce_xtreme.cpp host/dw4ce_unlock.cpp host/dw4ce_pause.cpp host/dw4ce_fps.cpp host/dw4ce_files.cpp host/dw4ce_playlog.cpp)  # crash.cpp: the lines a crash writes to the log; switch_file.cpp: switches.txt
     if(PS2_SECOND_GENERATED)
         target_link_libraries(ps2run PRIVATE ps2game2)
         target_compile_definitions(ps2run PRIVATE PS2_SECOND_PROGRAM="${PS2_SECOND_NAME}")
     endif()
-    target_link_libraries(ps2run PRIVATE ps2game ps2runtime)
+    target_link_libraries(ps2run PRIVATE ps2game ps2swfx ps2runtime)
     if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64" AND NOT CMAKE_OSX_ARCHITECTURES MATCHES "arm64")
         # says it in one sentence when this PC lacks the AVX2 the rest was compiled for; itself compiled for any x86-64, whatever
         # $CXXFLAGS and scripts/cxx.sh ask for (these options come behind CMAKE_CXX_FLAGS)

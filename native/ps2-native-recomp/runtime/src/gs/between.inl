@@ -136,6 +136,7 @@ struct Take {
     std::unique_ptr<std::uint8_t[]> bytes;
     std::size_t used = 0, room = 0;
     std::vector<Message> messages;
+    std::vector<std::array<std::uint32_t, 2>> reads;  // for each GIF message in turn: its first strip and the one behind its last
     std::vector<Strip> strips;
     std::vector<Corner> corners;
     std::vector<Four> from;            // x w, y w, z w, w in the picture before
@@ -155,10 +156,11 @@ struct Take {
 
     void clear() {
         used = 0, kept_used = 0;
-        messages.clear(), strips.clear(), corners.clear(), cameras.clear(), people.clear();
+        messages.clear(), reads.clear(), strips.clear(), corners.clear(), cameras.clear(), people.clear();
         once = placed = copies_first = looks_back = all_lines = false;
         number = moving = 0, started = 0;
     }
+    bool fits(std::size_t n) const { return used + ((n + 15) & ~std::size_t{15}) <= room; }  // else `keep` moves what is there
     std::size_t keep(const std::uint8_t *data, std::size_t n) {
         const std::size_t need = used + ((n + 15) & ~std::size_t{15});
         if (need > room) {
@@ -336,7 +338,14 @@ void read_along(Take &k, std::uint32_t path, std::size_t at, std::uint32_t qwc) 
     }
 }
 
+void told(Take &k) {  // which strips each message has
+    std::size_t n = 0;
+    for (Message &m : k.messages)
+        if (m.type == queue::kGif && n < k.reads.size()) m.strips = k.reads[n][0], m.strips_to = k.reads[n][1], ++n;
+}
+
 void whole(Take &k) {  // its last message has come
+    told(k);
     k.head.assign(kHeads, -1);
     for (std::uint32_t i = static_cast<std::uint32_t>(k.strips.size()); i-- > 0;) {
         Strip &s = k.strips[i];
@@ -771,38 +780,48 @@ void work_off(Take &k, float t, bool again) {
     work_through(k, t, again);
 }
 
-// `compare` runs on a thread of its own, while the drawing thread goes on.
+// Reading along and `compare` run on a thread of their own, one job after the other, while the drawing thread goes on. (Up to 1.27 the drawing thread read along itself: 5 to 7 ms of its 16.7
+// in a large battle, so not one picture more would fit, and with high settings the game itself fell from 58 to 38 pictures.)
 class Beside {
 public:
-    void start(std::function<void()> work) {
+    std::uint64_t start(std::function<void()> work) {
         {
             const std::lock_guard<std::mutex> hold(lock_);
-            work_ = std::move(work), done_ = false;
+            work_.push_back(std::move(work)), ++given_;
         }
         if (!running_) running_ = true, std::thread([this] { run(); }).detach();
         else come_.notify_one();
+        return given_;
     }
-    void wait() {
+    void wait(std::uint64_t job) {
         std::unique_lock<std::mutex> hold(lock_);
-        gone_.wait(hold, [this] { return done_; });
+        gone_.wait(hold, [this, job] { return done_ >= job; });
+    }
+    void wait() { wait(given_); }
+    bool idle() {
+        const std::lock_guard<std::mutex> hold(lock_);
+        return done_ == given_;
     }
 
 private:
     void run() {
         std::unique_lock<std::mutex> hold(lock_);
         for (;;) {
-            come_.wait(hold, [this] { return !done_; });
+            come_.wait(hold, [this] { return !work_.empty(); });
+            const std::function<void()> work = std::move(work_.front());
+            work_.pop_front();
             hold.unlock();
-            work_();
+            work();
             hold.lock();
-            done_ = true;
+            ++done_;
             gone_.notify_all();
         }
     }
     std::mutex lock_;
     std::condition_variable come_, gone_;
-    std::function<void()> work_;
-    bool done_ = true, running_ = false;
+    std::deque<std::function<void()>> work_;
+    std::uint64_t given_ = 0, done_ = 0;  // `given_` changes on the drawing thread alone
+    bool running_ = false;
 } &g_beside = *new Beside;  // never torn down: its thread may still wait as the program ends
 
 // ---- the pictures and their moments
@@ -811,6 +830,10 @@ struct Tween {
     std::deque<std::unique_ptr<Take>> ready;                 // whole, but not begun
     std::vector<std::unique_ptr<Take>> spare;
     bool asked = false;      // `compare` was started for `coming`, and leaves what it found here
+    std::uint64_t job = 0;   // which job of g_beside that is
+    struct Read { std::uint32_t path, qwc; std::size_t at; };  // qwc ~0: the readers begin anew
+    std::vector<Read> reading;       // of `filling`, not given to g_beside yet
+    std::size_t reading_bytes = 0;
     Found found;
     Registers registers;
     bool at_start = true;    // the last message worked off was a "present": only there it may begin
@@ -833,9 +856,15 @@ struct Tween {
     unsigned calm = 0;        // frames in a row in which more would have fitted
     unsigned fell_behind = 0; // for the log
     double shows = 0, apart[2] = {1e18, -1e18};  // which moment of the game the picture shows that goes out next; and how far that is from when it goes out, the least and the most
+    // Less than half a picture more fits for a second (one now and then would only make it uneven): keeping and comparing would only take time away from the game's own pictures, so it rests, and the frames go the old way until there is room again
+    bool resting = false;
+    unsigned tight = 0;       // frames in a row in which nothing fitted, or while it rests: in which something would
+    double plain = 0;         // ns this thread works for a frame while it rests
+    std::uint64_t plain_now = 0;
     // for the log
     Found sums;
     unsigned takes = 0, shown = 0, late = 0;
+    std::uint64_t waited = 0;
     double worst = 0;
     std::uint64_t logged = 0;
 } g_tween;
@@ -870,6 +899,24 @@ void done_with(std::unique_ptr<Take> &t) {
     t.reset();
 }
 
+// What has come is read along by g_beside
+void hand_over() {
+    Tween &g = g_tween;
+    if (g.reading.empty()) return;
+    g_beside.start([k = g.filling.get(), reads = std::move(g.reading)] {
+        for (const Tween::Read &m : reads) {
+            if (m.qwc == ~0u) {
+                for (Reader &r : g_readers) r = {};
+                continue;
+            }
+            const std::uint32_t first = static_cast<std::uint32_t>(k->strips.size());
+            read_along(*k, m.path, m.at, m.qwc);
+            k->reads.push_back({first, static_cast<std::uint32_t>(k->strips.size())});
+        }
+    });
+    g.reading = {}, g.reading.reserve(256), g.reading_bytes = 0;
+}
+
 // False: the message at hand cannot be kept.
 bool take_in() {
     Tween &g = g_tween;
@@ -884,22 +931,23 @@ bool take_in() {
         Take &k = *g.filling;
         switch (h.type) {
         case queue::kGif: {
+            if (!k.fits(h.bytes)) hand_over(), g_beside.wait();  // it moves: nobody may read there now
             const std::size_t at = k.keep(payload, h.bytes);
-            Message m{h.type, h.bytes, h.arg0, h.arg1, at, static_cast<std::uint32_t>(k.strips.size()), 0, -1};
-            read_along(k, h.arg0, at, h.arg1);
-            m.strips_to = static_cast<std::uint32_t>(k.strips.size());
-            k.messages.push_back(m);
+            k.messages.push_back({h.type, h.bytes, h.arg0, h.arg1, at, 0, 0, -1});
+            g.reading.push_back({h.arg0, h.arg1, at});
+            if ((g.reading_bytes += h.bytes) > (std::size_t{512} << 10)) hand_over();
             break;
         }
         case queue::kGifReset:
-            for (Reader &r : g_readers) r = {};
+            g.reading.push_back({0, ~0u, 0});
             [[fallthrough]];
         case queue::kVblank: k.messages.push_back({h.type, h.bytes, h.arg0, h.arg1, 0, 0, 0, -1}); break;
         case queue::kPresent:
             std::memcpy(&k.regs, payload, sizeof k.regs);
             std::memcpy(&k.started, payload + sizeof k.regs, sizeof k.started);
             k.number = h.arg0;
-            whole(k);
+            hand_over();
+            g_beside.start([&k] { whole(k); });
             g.ready.push_back(std::move(g.filling));
             break;
         default: all = false; continue;
@@ -915,6 +963,7 @@ extern "C" int __llvm_profile_write_file(void);  // the counting build of pgo.sh
 extern "C" void __llvm_profile_reset_counters(void);
 #endif
 unsigned g_looked_back = 0;            // for the log
+const double kMostLag = [] { const std::string v = os::env("PS2_BETWEEN_LAG"); return v.empty() ? 1.6 : std::atof(v.c_str()); }();  // frames from the start of one to its first picture: the third one waiting would hold the game up
 template <class Show> void show(Take &k, bool last, const Show &on_present) {
     Tween &g = g_tween;
     g_present_frame = k.number;
@@ -937,7 +986,8 @@ template <class Show> void show(Take &k, bool last, const Show &on_present) {
 // Everything kept is worked off as the game sent it; from here on this frame goes the old way.
 template <class Show> void settle(const Show &on_present) {
     Tween &g = g_tween;
-    if (g.asked) g_beside.wait(), g.asked = false;
+    hand_over(), g_beside.wait(), g.asked = false;
+    if (g.filling) told(*g.filling);
     const auto plain = [&](std::unique_ptr<Take> &k, bool again) {
         if (again) put_registers(g.registers);
         work_off(*k, 1.0f, again);
@@ -1004,6 +1054,7 @@ void plan(Take &k) {
         std::fill(std::begin(g.needs), std::end(g.needs), 0.0);
     } else {
         measured(g.frame, static_cast<double>(g.spent));
+        g.tight = !ps2::between::forced() && k.moving && 0.98 * ps2::between::kStep - g.frame < 1.5 * g.each ? g.tight + 1 : 0;
         g.limit = std::min<double>(ps2::between::kMostPictures, g.limit * 1.008);
     }
     g.spent = 0;
@@ -1039,7 +1090,7 @@ void plan(Take &k) {
     double sorted[120];
     std::copy(std::begin(g.needs), std::end(g.needs), sorted);
     std::nth_element(sorted, sorted + 117, sorted + 120);
-    const double aim = std::min(sorted[117], 1.6 * step);
+    const double aim = std::min(sorted[117], kMostLag * step);
     if (aim > g.lag) g.lag = aim;
     else g.lag = std::max(aim, g.lag - 20e3);
 
@@ -1118,10 +1169,10 @@ void report() {
         std::fprintf(stderr, "[between] %.0f pictures a second of %.0f; a frame:", g.shown / seconds, g.takes / seconds);
         for (int i = 1; i < 10; ++i)
             if (g.sums.how[i]) std::fprintf(stderr, " %s %.1f", kHows[i], static_cast<double>(g.sums.how[i]) / g.takes);
-        std::fprintf(stderr, "; to find them %.2f ms, a frame %.2f ms, a picture %.2f ms, lag %.1f ms, late %u, worst %.2f ms, fits %.2f, at most %.2f, fell behind %u, uneven by %.2f ms, pictures over the one before %u\n", g.sums.ms / g.takes, g.frame / 1e6, g.each / 1e6, g.lag / 1e6, g.late, g.worst / 1e6, g.fits, g.limit, g.fell_behind, std::max(0.0, g.apart[1] - g.apart[0]) / 1e6, g_looked_back);
+        std::fprintf(stderr, "; to find them %.2f ms, waited %.2f ms, a frame %.2f ms, a picture %.2f ms, lag %.1f ms, late %u, worst %.2f ms, fits %.2f, at most %.2f, fell behind %u, uneven by %.2f ms, pictures over the one before %u\n", g.sums.ms / g.takes, static_cast<double>(g.waited) / 1e6 / g.takes, g.frame / 1e6, g.each / 1e6, g.lag / 1e6, g.late, g.worst / 1e6, g.fits, g.limit, g.fell_behind, std::max(0.0, g.apart[1] - g.apart[0]) / 1e6, g_looked_back);
         g_looked_back = 0;
     }
-    g.sums = {}, g.takes = g.shown = g.late = g.fell_behind = 0, g.apart[0] = 1e18, g.apart[1] = -1e18, g.worst = 0, g.logged = now;
+    g.sums = {}, g.waited = 0, g.takes = g.shown = g.late = g.fell_behind = 0, g.apart[0] = 1e18, g.apart[1] = -1e18, g.worst = 0, g.logged = now;
 }
 
 void list(const Take &k) {
@@ -1170,7 +1221,21 @@ template <class Show> Rendered step(const Show &on_present, double budget_ms, bo
     const bool busy = g.playing || g.coming || g.filling || !g.ready.empty();
     if (!wanted()) {
         if (busy) settle(on_present), g.old_way = !g.at_start;
+        g.resting = false, g.tight = 0;
         return Rendered::idle;
+    }
+    if (!g.resting && g.tight > 60) {
+        g.resting = true, g.tight = 0, g.plain = g.each, g.plain_now = 0;
+        if (log_on()) std::fprintf(stderr, "[between] rests: a frame %.2f ms, a picture %.2f ms\n", g.frame / 1e6, g.each / 1e6);
+    }
+    if (g.resting) {
+        if (busy) {
+            settle(on_present), g.old_way = !g.at_start;
+            return Rendered::idle;
+        }
+        if (g.tight <= 30 || !g.at_start) return Rendered::idle;
+        g.resting = false, g.tight = 0, g.each = g.plain;
+        if (log_on()) std::fprintf(stderr, "[between] goes on: a picture %.2f ms\n", g.plain / 1e6);
     }
     if (!busy && !g.at_start) return Rendered::idle;
     mine = true;
@@ -1188,13 +1253,13 @@ template <class Show> Rendered step(const Show &on_present, double budget_ms, bo
             g.coming = std::move(g.ready.front());
             g.ready.pop_front();
             g.asked = true;
-            g_beside.start([&g, now = g.coming.get(), before = g.playing ? g.playing.get() : g.before.get()] { g.found = compare(*now, before); });
+            g.job = g_beside.start([&g, now = g.coming.get(), before = g.playing ? g.playing.get() : g.before.get()] { g.found = compare(*now, before); });
         }
         if (!g.playing) {
             if (!g.coming) return Rendered::idle;
             const std::uint64_t began = now_ns();
-            g_beside.wait(), g.asked = false;
-            g.spent += now_ns() - began;
+            g_beside.wait(g.job), g.asked = false;
+            g.waited += now_ns() - began;  // no work: with more pictures it goes on meanwhile. If it holds the game up all the same, `limit` says so
             for (int i = 0; i < 10; ++i) g.sums.how[i] += g.found.how[i];
             g.sums.ms += g.found.ms;
             g.playing = std::move(g.coming);
@@ -1243,6 +1308,21 @@ template <class Show> Rendered step(const Show &on_present, double budget_ms, bo
         report();
         return Rendered::presented;
     }
+}
+
+// A frame has gone the old way: `ns` is what this thread worked for it
+void rested(std::uint64_t ns) {
+    Tween &g = g_tween;
+    if (!g.resting) return;
+    measured(g.plain, static_cast<double>(ns));
+    g.tight = 0.98 * ps2::between::kStep - g.frame > 1.75 * g.plain ? g.tight + 1 : 0;
+    const std::uint64_t now = now_ns();
+    ++g.shown;
+    if (!g.logged) g.logged = now;
+    if (now - g.logged < 1000000000) return;
+    ps2::between::g_rate.store(static_cast<int>(static_cast<double>(g.shown) * 1e9 / static_cast<double>(now - g.logged) + 0.5), std::memory_order_relaxed);
+    if (log_on()) std::fprintf(stderr, "[between] rests, %u pictures, each %.2f ms\n", g.shown, g.plain / 1e6);
+    g.shown = 0, g.logged = now;
 }
 
 }  // namespace tween

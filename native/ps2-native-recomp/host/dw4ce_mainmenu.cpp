@@ -10,6 +10,7 @@
 // EXIT GAME is the last entry (the owner, 2026-12-31): the program ends as when its window is closed.
 
 #include "dw4ce.hpp"
+#include "dw4ce_guards.hpp"
 #include "dw4ce_addresses.hpp"
 #include "dw4ce_draw.hpp"
 #include "dw4ce_guest.hpp"
@@ -335,6 +336,7 @@ std::uint32_t logos(Cpu &c) {
 std::uint32_t original_loaded(Cpu &c) {
     battle_is_over();
     edited::main_menu(c);
+    guards::main_menu();
     unique::now();
     dw2::forget(), dw2::chosen_in_menu(false);
     if (complete_edition() && !as_before()) st32(kOriginalLoaded, 1);

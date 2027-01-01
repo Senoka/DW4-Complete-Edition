@@ -13,6 +13,7 @@
 #include "dw4ce.hpp"
 #include "dw4ce_addresses.hpp"
 #include "dw4ce_dw5.hpp"
+#include "dw4ce_swfx.hpp"
 #include "dw4ce_guest.hpp"
 
 #include "ps2/disc.hpp"
@@ -41,7 +42,7 @@ using namespace ps2;
 
 namespace {
 
-constexpr std::uint32_t kReturn = 1u, kMagic = 0x4D355744, kVersion = 10, kNobody = ~0u;
+constexpr std::uint32_t kReturn = 1u, kMagic = 0x4D355744, kVersion = 11, kNobody = ~0u;
 // Where theirs begin, and how many numbers each has
 constexpr std::uint32_t kFirstMan = 42, kBody = 78, kKind = 50, kFirstFile = 0x7800, kSectors = 0xF80000, kSectorsEach = 0x2000, kFirstThrown = 0x40, kMostThrown = 16;
 // Files the game asks for by their number: 96 of each of DW5's, 64 of each of the others; recordings may follow behind those. What they throw: DW5's have 16 numbers each, the
@@ -98,7 +99,7 @@ struct Head {  // as build() of mods/build_dw5.py and build_sw1.py writes it
     std::uint8_t cords[4][560];                     // the piece of the cord, with the picture of each of his weapons
     std::uint16_t third[4];                         // one more model for his hands, of each of his weapons (Samurai Warriors)
     std::uint8_t hold[3][2][2], hands[256][4];      // what is in the right, in the left hand (0 nothing, 1 the right model, 2 the left, 3 the third) and at which bone: usually, with
-                                                    // hands[move][0], and between the pictures hands[move][1] and [2]; [3]: 1 nothing on the back, 2 and 4 the cord
+                                                    // hands[move][0], and between the pictures hands[move][1] and [2]; [3]: 1 nothing on the back, 2 and 4 the cord, 10 to 30 the ring round him
     float ends[4][5];                               // the cord of each weapon: how far from the bone 32, from the bone 33, how wide, where in the picture its colour is
     std::uint16_t back[2][4];                       // what is on his back, with each of his weapons: the model, its picture
     std::uint16_t joints[4];                        // the file with the joints of the weapon and their motions
@@ -188,6 +189,12 @@ void files() {
             st32(kFilesAt + (files_from(k) * 2 + i) * 4, kSectors + k * kSectorsEach + man(k).files[i]), st32(kFilesAt + (files_from(k) * 2 + i + 1) * 4, man(k).files[i + 1]);
 }
 
+}  // namespace
+std::uint32_t samurai_of(std::uint32_t player) {
+    const std::uint32_t k = on() ? plays(player) : kNobody;
+    return k == kNobody || k < kOfDw5 ? kNobody : k - kOfDw5;
+}
+namespace {
 // Whose this is, by its number in the table of what attacks throw
 std::uint32_t thrower(std::uint32_t what) { return what < kPlayerThrown ? which(what, kFirstThrown, kMostThrown) : what < kPlayerThrown + 2 * kPlayerThrows && on() ? plays((what - kPlayerThrown) / kPlayerThrows) : kNobody; }
 // What a player's man of Samurai Warriors throws; what follows from something stands in his file with the number the first player's have
@@ -370,7 +377,13 @@ std::uint32_t weapon_value(Cpu &c) {
 
 // A battle is being put together
 bool taken() { return on() && (plays(0) != kNobody || plays(1) != kNobody); }
+namespace {
+struct Swing {
+    std::uint32_t at = 0, sort = 1;  // the points of his weapon (two of 1C30 bytes), what kind of blow it was last
+} g_swings[2];
+}
 void battle() {
+    swfx::clear(), g_swings[0] = g_swings[1] = {};
     for (std::uint32_t player = 0; player < 2; ++player) {
         const std::uint32_t k = plays(player), row = kStyle[player && plays(0) != kNobody && plays(0) != k];
         if (k == kNobody) continue;
@@ -505,13 +518,26 @@ void begin(Cpu &c, std::uint32_t who, std::uint32_t what, std::uint32_t bone, bo
     const std::uint32_t man = character(who), drawn = ld8(man + 0x196), now = ld32(0x70003FF0) & 1;
     if (drawn == 0xFF) return;
     const std::uint32_t body = (ld32(0x3623C0) >= 0x2000000 ? 0x7619DC0u : 0x559DC0u) + drawn * 0x40, page = ld8(body + 0x2C + (now ^ 1)) ? now ^ 1 : now;
-    const std::uint32_t at = ld32(ld32(body + 0x10) + bone * 0x90 + page * 4 + 0x80) + 0x30, flags = ld32(kAllThrown + what * kThrownSize + 0x20);
+    const std::uint32_t row = kAllThrown + what * kThrownSize, flags = ld32(row + 0x20), how = ld8(row + 0x2C);  // how: of Samurai Warriors only (mods/build_sw1.py, thrown)
+    if (how & 2) bone = 34;  // the breast: the cannon on his back hangs there
+    const std::uint32_t at = ld32(ld32(body + 0x10) + bone * 0x90 + page * 4 + 0x80) + 0x30;
     Guest g(c), side(c);
     side.arg(0, who);
     const std::uint32_t whose_side = side.call(0x1C8C30), pos = g.scratch, angles = pos + 16;
     const float x = f32(at) - f32(man), y = f32(at + 4) - (flags & 1 ? 30.f : 0.f) - f32(man + 4), z = f32(at + 8) - f32(man + 8);
     put_f(pos, f32(at)), put_f(pos + 4, f32(man + 4) + y), put_f(pos + 8, f32(at + 8)), put_f(pos + 12, 1);
     put_f(angles, std::atan2(-y, std::hypot(x, z))), put_f(angles + 4, away ? std::atan2(x, z) : f32(man + 0x84)), st32(angles + 8, 0), st32(angles + 12, 0);
+    if (how & 3) {  // it goes where the bone points, and begins that far out on it
+        const auto axis = [&](std::uint32_t n, std::uint32_t i) { return f32(at - 0x30 + 16 * n + 4 * i); };
+        const float out = how & 2 ? 67.0f : static_cast<float>(ld8(row + 0x2D)), up = how & 2 ? 49.0f : 0.0f;
+        for (std::uint32_t i = 0; i < 3; ++i) put_f(pos + 4 * i, f32(at + 4 * i) + axis(0, i) * out + axis(1, i) * up);
+        put_f(angles, std::atan2(-axis(0, 1), std::hypot(axis(0, 0), axis(0, 2)))), put_f(angles + 4, std::atan2(axis(0, 0), axis(0, 2)));
+    } else if (how) {
+        const auto turn = [&](std::uint32_t i) { return static_cast<float>(static_cast<std::int8_t>(ld8(row + i))) * 0.0174532925f; };
+        const float yaw = (away ? std::atan2(x, z) : f32(man + 0x84)) + turn(0x2E), out = static_cast<float>(ld8(row + 0x2D));
+        put_f(pos, f32(at) + std::sin(yaw) * out), put_f(pos + 8, f32(at + 8) + std::cos(yaw) * out);
+        put_f(angles, turn(0x2F)), put_f(angles + 4, std::remainder(yaw, 6.28318531f));
+    }
     g.arg(0, pos), g.arg(1, man), g.arg(2, angles), g.arg(3, who), g.arg(4, what), g.arg(5, whose_side);
     g.call(0x1E47F0);
 }
@@ -772,20 +798,34 @@ void test_rankings() {
 
 // The large painting of the select screen. The game unpacks one (0x154E00: a0 which of its places, a1 the number) into squares of 16 x 16 dots and shows it from the
 // next picture on. There is none of theirs in its archive: it unpacks the one with nobody on it (44), and he is put into that when it is done
-std::uint32_t g_painted[2] = {kNobody, kNobody};
+std::uint32_t g_painted[2] = {kNobody, kNobody}, g_faces[2] = {};  // one of ours; or a created officer, whose own portrait is laid there three times as large (the game has a black outline for all of them)
 bool paintings_at(std::uint32_t at) { return ld16(at + 0x18) == kPaintWide && ld16(at + 0x1A) == kPaintHigh && ld32(at + 0x1C) == kEmptyPainting + 1; }  // other screens unpack their moving backgrounds here
 std::uint32_t large_wanted(Cpu &c) {  // 0x154E00
     const std::uint32_t place = c.r[4].w[0], k = which(c.r[5].w[0], kBody);
     if (place > 1) return 0;
-    g_painted[place] = kNobody;
+    g_painted[place] = kNobody, g_faces[place] = 0;
     if (!paintings_at(kPaintings + place * kPaintingPlace)) return 0;
     g_painted[place] = k;
-    if (k != kNobody) set(c.r[5], kEmptyPainting);
+    const std::uint32_t face = looks::face_asked();
+    g_faces[place] = k == kNobody && c.r[5].w[0] != kEmptyPainting && face && officers::large_face(face) ? face : 0;
+    if (k != kNobody || g_faces[place]) set(c.r[5], kEmptyPainting);
     return 0;
 }
 std::uint32_t large_done(Cpu &) {  // 0x1550D8: whatever is unpacked has been noted (1)
     for (std::uint32_t place = 0; place < 2; ++place) {
         const std::uint32_t at = kPaintings + place * kPaintingPlace;
+        if (g_faces[place] && ld32(at + 0x10) == 1) {
+            const std::vector<std::array<std::uint8_t, 4>> *him = officers::large_face(std::exchange(g_faces[place], 0));
+            if (!him || !paintings_at(at)) continue;
+            const std::uint32_t to = ld32(at + 0x28 + ld32(at + 0x30) * 4);
+            for (std::uint32_t y = 0; y < 240; ++y)
+                for (std::uint32_t x = 0; x < 192; ++x) {
+                    const std::array<std::uint8_t, 4> &from = (*him)[y * 192 + x];
+                    const std::uint32_t px = x + (kPaintWide - 192) / 2, py = y + 44, dot = to + ((py / 16 * (kPaintWide / 16) + px / 16) * 256 + py % 16 * 16 + px % 16) * 4;
+                    for (std::uint32_t i = 0; from[3] && i < 3; ++i) st8(dot + i, static_cast<std::uint8_t>((from[i] * from[3] + ld8(dot + i) * (128u - from[3])) / 128u));
+                }
+            continue;
+        }
         if (g_painted[place] == kNobody || ld32(at + 0x10) != 1) continue;
         const std::uint32_t k = std::exchange(g_painted[place], kNobody);
         if (!on() || !paintings_at(at)) continue;
@@ -1097,9 +1137,59 @@ std::uint32_t thrown_drawn(Cpu &c) {
     else if (ld32(row + 0x20) & 0x1000 && !ld8(mark) && who != 0xFF && ld16(character(who) + 0x40) >= 150)
         st8(mark, 1), begin(c, who, ld8(row + 0x2B), man(k).thrown_from(ld16(character(who) + 0x40))[2], ld32(kAllThrown + ld8(row + 0x2B) * kThrownSize + 0x20) & 0x800);
     std::uint8_t look = man(k).head.looks[what < kPlayerThrown ? (what - kFirstThrown) % kMostThrown : (what - kPlayerThrown) % kPlayerThrows];
+    if (look < 0xFD && what >= kPlayerThrown && k >= kOfDw5 && swfx::draws(k - kOfDw5, (what - kPlayerThrown) % kPlayerThrows)) look = 0xFC;  // nothing of the game's own
     if (look >= 0xFD) cards_fly(c, it, look == 0xFD);
     set(c.r[2], look);
     return ENTER(0x1E39F4);
+}
+
+// 0x1DCE60: what somebody who is drawn (a0) has about him during an attack. While he gathers strength for a charge (bit 0 of the attack's flags, up to its byte C) the game hangs a white
+// flash on the hand that strikes (0x1A3E30); Samurai Warriors has a smoke on both
+bool g_smoke = false;
+std::uint32_t charge_drawn(Cpu &c) {
+    g_smoke = false;
+    const std::uint32_t body = c.r[4].w[0], who = ld32(body + 0x28);
+    if (!on() || who >= 0xFF) return 0;
+    const std::uint32_t man_ = character(who), k = which(ld8(man_ + 0x192), kBody);
+    if (k == kNobody || k < kOfDw5) return 0;
+    const std::uint32_t row = ld32(man_ + 0x60), pressed = ld32(man_ + 0x220), at_ = ld32(body + 0x34);
+    const float now = f32(man_ + 0x44);
+    Swing &swing_ = g_swings[g_swings[0].at && g_swings[0].at != at_ ? 1 : 0];
+    if (swing_.at != at_) swing_ = {at_, 1};
+    if (ld16(man_ + 0x40) >= 150) {
+        const std::uint32_t is = ld32(row + 4);
+        swing_.sort = is & 0x40000C || ld32(man_ + 0x1A0) & 0x70 ? 2 : is & 1 ? 0 : 1;
+        if (const std::uint32_t ring = man(k).head.hands[std::min<std::uint32_t>(ld16(man_ + 0x40), 255)][3] >> 4; ring && pressed & 2) {
+            const float place[3] = {f32(man_), f32(man_ + 4), f32(man_ + 8)};
+            swfx::ring(c, k - kOfDw5, place, ring);
+        }
+    }
+    static const bool tell = std::getenv("DW4_SWFX_LOG") != nullptr;
+    static std::uint32_t before = 0;
+    if (tell && pressed != before) std::fprintf(stderr, "[swfx] %llu: buttons %X, move %u, flags %X\n", static_cast<unsigned long long>(frame_count()), before = pressed, ld16(man_ + 0x40), ld32(row + 4));
+    if (ld16(man_ + 0x40) < 150 || !(ld32(row + 4) & 1) || !(now >= 0.0f && now < static_cast<float>(ld8(row + 0xC)))) return swfx::hands(c, who, nullptr, nullptr), 0;
+    const std::uint32_t half = ld32(0x70003FF0) & 1, page = ld8(body + 0x2C + (half ^ 1)) ? half ^ 1 : half;
+    float at[2][3];
+    for (std::uint32_t side = 0; side < 2; ++side)
+        for (std::uint32_t i = 0; i < 3; ++i) at[side][i] = f32(ld32(ld32(body + 0x10) + (19 - side) * kBone + page * 4 + 0x80) + 0x30 + 4 * i);
+    g_smoke = swfx::hands(c, who, at[0], at[1]);
+    return 0;
+}
+// 0x1D62F0: the ribbon behind a weapon is ready for this view, a1 is its packet
+std::uint32_t ribbon_drawn(Cpu &c) {
+    const std::uint32_t packet = c.r[5].w[0];
+    if (on())
+        for (const Swing &s : g_swings)
+            if (s.at && packet >= s.at && packet < s.at + 2 * 0x1C30 && taken() && swfx::ribbon(packet, s.sort)) return ENTER(0x1D62F8);
+    return 0;
+}
+std::uint32_t charge_flash(Cpu &c) { return g_smoke ? c.r[31].w[0] | kReturn : 0; }
+
+// 0x25F2E0: what glows around somebody who calls out (the button for it is R3): a2 is their set of moves. The game keeps a routine for each set (0x31D420), for 54 sets; ours are the
+// 66th and 67th, and up to 1.27 the game jumped to address 0 there: every guest ended the game with it. They get the ordinary one, which 34 of the 54 have, the first too.
+std::uint32_t called_out(Cpu &c) {
+    if ((c.r[6].w[0] & 0xFFFF) >= 54) c.r[6].d[0] = 0;
+    return 0;
 }
 
 // 0x1BD570: which element a blow has and how strong: a0 who hits (FF nobody), a1 the row, a2 and a3 where the two go. With bit 0 in its flags the game takes the orb of the

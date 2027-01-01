@@ -1723,7 +1723,24 @@ fn edge_at(ax: f32, ay: f32, bx: f32, by: f32, qx: f32, qy: f32) -> f32 {
 // that a letter of 16 x 20 texels on 14 x 9 pixels lost half of its first dots and had its last row four times (Dynasty Warriors 4's messages).
 fn own_span(lo: f32, hi: f32, t0: f32, t1: f32) -> vec2<f32> {
     let corner = ceil(lo);
-    let span = vec2<f32>(corner, max(corner, ceil(hi) - 1.0));
+    return own_places(vec2<f32>(corner, max(corner, ceil(hi) - 1.0)), lo, hi, t0, t1);
+}
+
+// Up and down a flat piece goes to the half of a line, not to whole ones as across: a TV gets the picture in two halves, the second one half a line lower, and the window puts that back. With
+// whole lines the edges of a piece at x.5 jumped a whole line from one half to the other while what is on it moved by half of one (bars and panels that tremble 30 times a second,
+// Dynasty Warriors 4 Empires, up to 1.27).
+fn half_line(y: f32) -> f32 {
+    return ceil(y * 2.0) * 0.5;
+}
+fn line_of(py: f32) -> f32 {  // the half line a sample belongs to
+    return floor((py + 0.5 / f32(SCALE)) * 2.0) * 0.5;
+}
+fn own_lines(lo: f32, hi: f32, t0: f32, t1: f32) -> vec2<f32> {
+    let corner = half_line(lo);
+    return own_places(vec2<f32>(corner, max(corner, half_line(hi) - 1.0)), lo, hi, t0, t1);
+}
+
+fn own_places(span: vec2<f32>, lo: f32, hi: f32, t0: f32, t1: f32) -> vec2<f32> {
     let first = floor(min(t0, t1) + 0.01) + 0.5;
     let last = ceil(max(t0, t1) - 0.51) - 0.5;
     if (abs(t1 - t0) <= hi - lo || last < first) {
@@ -1764,7 +1781,7 @@ fn shade_at(p: u32, s: Setup, x: i32, y: i32, k: u32, px: f32, py: f32) {
             // rectangles, x 27-56.5 and 57-86.5) leave a gap narrower than a pixel that covers no console pixel centre but
             // does cover the finer samples of a scaled picture (a seam). Slanted edges keep the finer samples.
             let cx = f32(x);
-            let cy = f32(y);
+            let cy = line_of(py);
             // Only for half of an upright rectangle (one horizontal and one vertical edge) at one depth, i.e. a 2D piece: its
             // other half shares the slanted edge and tests it the same way. A triangle with a single straight edge next to other
             // triangles' slanted edges would decide that line differently from its neighbours (specks along the dial's inner
@@ -1848,7 +1865,7 @@ fn shade_at(p: u32, s: Setup, x: i32, y: i32, k: u32, px: f32, py: f32) {
                     qy = qy + 0.5 / f32(SCALE) - 0.5;
                 }
                 let wide = own_span(rx0, rx1, tx.x, tx.y);
-                let high = own_span(ry0, ry1, ty.x, ty.y);
+                let high = own_lines(ry0, ry1, ty.x, ty.y);
                 qx = clamp(qx, wide.x, wide.y);
                 qy = clamp(qy, high.x, high.y);
             }
@@ -1887,7 +1904,7 @@ fn shade_at(p: u32, s: Setup, x: i32, y: i32, k: u32, px: f32, py: f32) {
             let y0 = fat(p + 5u);
             let dx = fat(p + 6u);
             let dy = fat(p + 7u);
-            if (SCALE > 1u && (f32(x) < min(x0, x0 + dx) || f32(x) >= max(x0, x0 + dx) || f32(y) < min(y0, y0 + dy) || f32(y) >= max(y0, y0 + dy))) {
+            if (SCALE > 1u && (f32(x) < min(x0, x0 + dx) || f32(x) >= max(x0, x0 + dx) || line_of(py) < min(y0, y0 + dy) || line_of(py) >= max(y0, y0 + dy))) {
                 return;
             }
             if (!early(s, x, y, k, depth_of(s, data[p + 24u]))) {
@@ -1934,7 +1951,8 @@ fn shade_at(p: u32, s: Setup, x: i32, y: i32, k: u32, px: f32, py: f32) {
                 ux = f32(x);
             }
             if (point && near_y && abs(dv) >= abs(dy) * 0.999) {
-                uy = f32(y);
+                let top = half_line(min(y0, y0 + dy));
+                uy = select(f32(y), top + floor(line_of(py) - top), SCALE > 1u);
             }
             // A picture of 448 lines copied onto the 224 of a TV field, unfiltered, and over it once more half a line lower at half strength, against the
             // flicker of a TV (every menu of Dynasty Warriors 4). Read with the pixel's own sub-samples the finer rows come as 0, 1, 6, 7 of 8: a comb along
@@ -1947,7 +1965,7 @@ fn shade_at(p: u32, s: Setup, x: i32, y: i32, k: u32, px: f32, py: f32) {
                 uy = py + centre + select(0.0, 0.5 + 0.5 / f32(SCALE), has(s, F_ABE));
             }
             let cx = f32(x);
-            let cy = f32(y);
+            let cy = line_of(py);
             if (SCALE > 1u && (cx < min(x0, x0 + dx) || cx >= max(x0, x0 + dx) || cy < min(y0, y0 + dy) || cy >= max(y0, y0 + dy))) {
                 return;
             }
@@ -1964,7 +1982,7 @@ fn shade_at(p: u32, s: Setup, x: i32, y: i32, k: u32, px: f32, py: f32) {
                 let left = dx < 0.0;
                 let up = dy < 0.0;
                 let wide = own_span(min(x0, x0 + dx), max(x0, x0 + dx), start.x + select(0.0, du, left), start.x + select(du, 0.0, left));
-                let high = own_span(min(y0, y0 + dy), max(y0, y0 + dy), start.y + select(0.0, dv, up), start.y + select(dv, 0.0, up));
+                let high = own_lines(min(y0, y0 + dy), max(y0, y0 + dy), start.y + select(0.0, dv, up), start.y + select(dv, 0.0, up));
                 ux = clamp(ux, wide.x, wide.y);
                 uy = clamp(uy, high.x, high.y);
             }

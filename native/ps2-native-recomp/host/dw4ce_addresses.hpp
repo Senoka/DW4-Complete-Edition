@@ -114,8 +114,10 @@ namespace own {
 struct Piece {
     std::uint32_t at, end;
 };
+constexpr Piece kUnits{0xF7B8000, 0xF7C0000};  // twelve more bodyguard units (dw4ce_guards.cpp)
+constexpr Piece kEffects{0xF7C0000, 0xFE80000};  // Samurai Warriors' own effects (ps2/swfx.hpp), when they are there
 constexpr Piece kGuests{0xFE80000, 0xFF00000}, kKinds{0xFF00000, 0xFF40000}, kLoot{0xFF40000, 0xFF70000}, kStage{0xFF70000, 0xFF80000}, kForce{0xFF80000, 0xFF90000}, kDw2{0xFF90000, 0xFFA0000}, kBars{0xFFA0000, 0xFFFF000}, kFps{0xFFFF000, 0x10000000};
-constexpr Piece kAll[] = {kGuests, kKinds, kLoot, kStage, kForce, kDw2, kBars, kFps};
+constexpr Piece kAll[] = {kUnits, kEffects, kGuests, kKinds, kLoot, kStage, kForce, kDw2, kBars, kFps};
 constexpr bool apart() {
     for (std::size_t i = 1; i < std::size(kAll); ++i)
         if (kAll[i].at < kAll[i - 1].end) return false;

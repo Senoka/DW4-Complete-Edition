@@ -169,7 +169,7 @@
       "id": "musou_pause",
       "label": "Musou Pause",
       "group": "Game",
-      "help": "The battle stands still for a moment when you begin a Musou attack, as in the original. Off: it goes on.",
+      "help": "The battle stands still for a moment and the camera turns when you begin a Musou attack or a True Musou, as in the original. Off: neither happens.",
       "choices": [{"label": "On", "set": {"musou_pause": "1"}}, {"label": "Off", "set": {"musou_pause": "0"}}],
       "defaults": {"musou_pause": "1"}
     },
