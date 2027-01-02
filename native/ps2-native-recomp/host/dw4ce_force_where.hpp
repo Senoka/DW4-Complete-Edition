@@ -51,9 +51,10 @@ void green(std::uint32_t packet, std::uint32_t who);  // the life bar of one of 
 namespace empires {
 bool on();
 void forget();       // the main menu
+void words_every_frame();
 std::uint32_t tables_there(ps2::Cpu &), written(ps2::Cpu &), commanders_there(ps2::Cpu &), groups_made(ps2::Cpu &), soldier_of(ps2::Cpu &), leader_of(ps2::Cpu &), every_picture(ps2::Cpu &);
 std::uint32_t created(ps2::Cpu &), struck(ps2::Cpu &), far_blow(ps2::Cpu &), far_beaten(ps2::Cpu &), far_leader(ps2::Cpu &), bar_coloured(ps2::Cpu &);
-std::uint32_t briefing_made(ps2::Cpu &), entries_drawn(ps2::Cpu &), asked(ps2::Cpu &), page(ps2::Cpu &), drawn(ps2::Cpu &), briefing_over(ps2::Cpu &), set_up(ps2::Cpu &), cleared(ps2::Cpu &);
+std::uint32_t briefing_made(ps2::Cpu &), title_drawn(ps2::Cpu &), asked(ps2::Cpu &), page(ps2::Cpu &), drawn(ps2::Cpu &), briefing_over(ps2::Cpu &), set_up(ps2::Cpu &), cleared(ps2::Cpu &);
 }  // namespace empires
 
 }  // namespace dw4ce::force

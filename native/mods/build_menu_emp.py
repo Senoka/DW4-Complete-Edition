@@ -8,6 +8,7 @@ Q, Z, the digits and the icon's landscape are drawn here. host/dw4ce_empires_men
 the game's pictures: never give it away.
 """
 
+import math
 import os
 import struct
 import sys
@@ -15,27 +16,34 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from build_menu import Picture, cross, from_art, k_of, linkdata_start, narrower, save, y_of
 
-MAGIC, VERSION = 0x45344544, 28  # "DE4E"
+MAGIC, VERSION = 0x45344544, 29  # "DE4E"
 ARCHIVE, SECTOR = 38, 2048
 LABELS, WORDS, ICONS, ROWS, CHOICES = 10, 14, 15, 8, 22  # pictures of the archive: the list, the words behind it, its icons, the rows of the pages, their choices
 ROW_W, ROW_H, CELL_W = 160, 24, 80
 PICTURE_W = 192  # of the page's picture: the card keeps 160 as 192 anyway
 ROW_KEPT = range(1, 23)  # of the 24 lines of a row of the page: the first and the last are empty
-PAGE = ['VIEW DISTANCE', 'TROOP DISTANCE', ('SOLDIERS', 'ALLY BARS'), 'FIELD OF VIEW', 'CAMERA HEIGHT', ('TURN CAMERA', 'SCENE BARS'), 'CENTER CAMERA', 'ATTACK CAMERA', ('CPU POWER', 'HEALTH BARS'), ('FPS UNLOCK', 'FULL SCREEN'),  # kNames in dw4ce_empires_menu.cpp has the same order
-        ('EFFECTS', 'EXCLUSIVE'), ('SHADOWS', 'NAMED'), 'AMBIENT OCCLUSION', ('LIGHTING', 'BATTLE FIXES'), ('SURFACES', 'MORALE'), ('GLOW', 'SHADOW DISTANCE'), ('SUNBEAMS', 'DETAIL'), 'DEPTH OF FIELD', ('COLORS', 'CLASH SHOCKWAVE'), 'ANTI-ALIASING',
-        ('RESOLUTION', 'SYSTEM'), ('UPSCALING', 'CAMERA'), 'TEXTURE FILTER', 'SOLDIER DETAIL', 'SCENERY DETAIL', 'ASPECT RATIO', 'SOUND DISTANCE', ('FRAME SKIP', 'CLASH CAMERA'), ('RENDERER', 'TURN SPEED'), ('BUTTONS', 'VSYNC'),
-        ('SQUAD SIZE', 'CLASH BAR'), ('MASS BATTLES', 'BODYGUARD FORCE'), 'UNIQUE OFFICERS', 'HORSE WHISTLE', 'NAMES AND LIFE', ('MUSOU PAUSE', 'GATE WALLS'), 'CHARGE REWARD', ('SMARTER CPU', 'MISCELLANEOUS'), 'SOUNDS AT ONCE']
-HALVES = {'RESOLUTION': 90, 'SYSTEM': 70, 'UPSCALING': 88, 'CAMERA': 72, 'SUNBEAMS': 88, 'DETAIL': 72, 'RENDERER': 76, 'TURN SPEED': 84, 'GLOW': 42, 'SHADOW DISTANCE': 118, 'COLORS': 58, 'FULL SCREEN': 102, 'CPU POWER': 72, 'HEALTH BARS': 88, 'LIGHTING': 62, 'BATTLE FIXES': 98, 'TURN CAMERA': 100, 'SCENE BARS': 92, 'FPS UNLOCK': 90, 'CLASH SHOCKWAVE': 134,
-          'FRAME SKIP': 84, 'CLASH CAMERA': 108, 'SQUAD SIZE': 96, 'CLASH BAR': 96, 'MASS BATTLES': 88, 'BODYGUARD FORCE': 104, 'MUSOU PAUSE': 98, 'GATE WALLS': 94, 'SMARTER CPU': 84, 'MISCELLANEOUS': 108}  # how wide those are that do not share their row evenly
+# The names of the pages, as they are drawn: what shares a line (192 wide) was chosen so that nothing has to be drawn together, BODYGUARD FORCE was the worst of it until 1.30.3.
+# kNamesThere in dw4ce_empires_menu.cpp has the same places. EXCLUSIVE and NAMED are no names but words to choose, 80 wide and at 80.
+PAGE = ['AMBIENT OCCLUSION', 'CLASH SHOCKWAVE', 'BODYGUARD FORCE', 'SHADOW DISTANCE', ('TROOP DISTANCE', 'GLOW'), 'SOUND DISTANCE', 'UNIQUE OFFICERS', 'SOUNDS AT ONCE', ('CHARGE REWARD', 'VSYNC'), ('ATTACK CAMERA', 'DETAIL'),
+        ('EFFECTS', 'EXCLUSIVE'), ('SHADOWS', 'NAMED'), 'CENTER CAMERA', 'MISCELLANEOUS', 'SCENERY DETAIL', 'CAMERA HEIGHT', 'NAMES AND LIFE', 'TEXTURE FILTER', 'SOLDIER DETAIL', 'HORSE WHISTLE', ('DEPTH OF FIELD', 'COLORS'),
+        ('VIEW DISTANCE', 'MORALE'), ('CLASH CAMERA', 'CAMERA'), ('ANTI-ALIASING', 'SYSTEM'), 'MASS BATTLES', ('TURN CAMERA', 'LIGHTING'), ('MUSOU PAUSE', 'BUTTONS'), ('FIELD OF VIEW', 'SOLDIERS'), 'ASPECT RATIO', 'SMARTER CPU',
+        ('HEALTH BARS', 'RENDERER'), ('BATTLE FIXES', 'SURFACES'), ('FULL SCREEN', 'CLASH BAR'), ('RESOLUTION', 'ALLY BARS'), ('GATE WALLS', 'UPSCALING'), ('FPS UNLOCK', 'FRAME SKIP'), ('TURN SPEED', 'SQUAD SIZE'), ('SCENE BARS', 'CPU POWER'), 'SUNBEAMS']
+HALVES = {'TROOP DISTANCE': 138, 'GLOW': 54, 'CHARGE REWARD': 136, 'VSYNC': 56, 'ATTACK CAMERA': 134, 'DETAIL': 58, 'DEPTH OF FIELD': 126, 'COLORS': 66, 'VIEW DISTANCE': 123, 'MORALE': 69, 'CLASH CAMERA': 123, 'CAMERA': 69, 'ANTI-ALIASING': 121, 'SYSTEM': 71,
+          'TURN CAMERA': 115, 'LIGHTING': 77, 'MUSOU PAUSE': 115, 'BUTTONS': 77, 'FIELD OF VIEW': 114, 'SOLDIERS': 78, 'HEALTH BARS': 109, 'RENDERER': 83, 'BATTLE FIXES': 109, 'SURFACES': 83, 'FULL SCREEN': 103, 'CLASH BAR': 89,
+          'RESOLUTION': 103, 'ALLY BARS': 89, 'GATE WALLS': 101, 'UPSCALING': 91, 'FPS UNLOCK': 98, 'FRAME SKIP': 94, 'TURN SPEED': 98, 'SQUAD SIZE': 94, 'SCENE BARS': 97, 'CPU POWER': 95}  # how wide those are that share their line
 CELLS = [['LARGE', 'HUGE'], ['4:3', '16:9'], ['DIRECTX', 'VULKAN'], ['INVERT', 'FSR'], ['PS2', 'XBOX'], ['L3', 'D-PAD'], ['SQUAD', 'DW2']]  # NORMAL, ON, OFF and RESET TO DEFAULT are in the game's pictures
 
 
-def pictures(iso_path, idx_path):
+def file_of(iso_path, idx_path, which):
     index = open(idx_path, 'rb').read()
-    sector, count = struct.unpack_from('<II', index, ARCHIVE * 16)
+    sector, count = struct.unpack_from('<II', index, which * 16)
     with open(iso_path, 'rb') as iso:
         iso.seek((linkdata_start(iso) + sector) * SECTOR)
-        data = iso.read(count * SECTOR)
+        return iso.read(count * SECTOR)
+
+
+def pictures(iso_path, idx_path):
+    data = file_of(iso_path, idx_path, ARCHIVE)
     number = struct.unpack_from('<I', data)[0]
     if number != 26:
         raise SystemExit("the archive of Empires' OPTIONS holds %d pictures, 26 expected" % number)
@@ -426,6 +434,126 @@ def icon(pic):
     return out
 
 
+# ---------------------------------------------------------------- the briefing: the entry BODYGUARDS and the title of its page (dw4ce_empires_force.cpp)
+# The words of that menu are ready pictures on one sheet (file 10): the small ones 104 x 28, one below the other, the titles 128 x 36 beside them, each kind with 16 colours of its own. Ours are
+# put together from their letters. Only D and G are not there; they come from the same face in the pictures of the campaign (file 4), a few of their straight lines left out or doubled, so that
+# they are as high. Wide letters lose columns where they are straight, never in a stroke: the game's own long words are narrower in the same way.
+SHEET, CAMPAIGN, CAMPAIGN_WORDS, CAMPAIGN_TITLES = 10, 4, 0x5A990, 0xD99B0
+ENTRY_W, ENTRY_H, TITLE_W, TITLE_H = 104, 28, 152, 36
+GLOW = [-146.61, -50.84, 159.15, 141.82, -94.55, 171.05, 13.52, -259.68, 37.06, -6.32, 109.38, -44.57, 78.91, -106.9, 88.15, -3.56, 0.71, -13.92, -1.14]  # measured on the five titles of the sheet, see glowing()
+
+
+def cut(pic, x0, x1, y0, h, inner):
+    """The letter whose strokes stand in the columns x0 to x1, with what of the edge around them is nearer to it than to its neighbours: {(x, y): number}, width"""
+    near = sorted((dx * dx + dy * dy, dx, dy) for dx in range(-8, 9) for dy in range(-8, 9))
+    out = {}
+    for y in range(h):
+        for x in range(max(0, x0 - 8), min(pic.w, x1 + 9)):
+            for _, dx, dy in near:
+                if 0 <= y + dy < h and 0 <= x + dx < pic.w and inner(pic.at(x + dx, y0 + y + dy)):
+                    if x0 <= x + dx <= x1:
+                        out[(x - x0, y)] = pic.at(x, y0 + y)
+                    break
+    return out, x1 - x0 + 1
+
+
+def closer(letter, width, light, keep):
+    """Columns fewer, until it is so wide: always the one that differs least from the next, and not all at one place"""
+    pixels, w = letter
+    gone = []
+    while w > width:
+        lines, best = {y for _, y in pixels}, None
+        for c in range(keep, w - 1 - keep):
+            d = sum(abs(light(pixels.get((c, y))) - light(pixels.get((c + 1, y)))) for y in lines) * (1 + 0.6 * sum(1 / (1 + abs(c - g)) for g in gone))
+            if best is None or d < best[0]:
+                best = d, c
+        c = best[1]
+        gone = [g - (g > c) for g in gone] + [c]
+        pixels = {(x - (x > c), y): k for (x, y), k in pixels.items() if x != c}
+        w -= 1
+    return pixels, w
+
+
+def side_by_side(word, letters, gaps, w, h, left, clear, weight):
+    out, x = [[clear] * w for _ in range(h)], left
+    for c, gap in zip(word, gaps + [0]):
+        pixels, width = letters[c]
+        for (px, y), k in pixels.items():
+            if 0 <= x + px < w and 0 <= y < h and weight(k) > weight(out[y][x + px]):
+                out[y][x + px] = k
+        x += width + gap
+    return out
+
+
+def briefing_entry(sheet, campaign):
+    p, inner = sheet.palette[:16], lambda k: k >= 9
+    light = lambda k: p[k][0] if k is not None and k >= 7 else 0
+
+    def other(x0, x1, left_out):
+        """One of the other picture: the strokes have the same numbers there, one of its 16 lines is left out, and the black edge is made as it is here"""
+        ink = {}
+        for y in range(28, 54):
+            for x in range(x0, x1 + 1):
+                k, to = campaign.at(x, y), y - 27 - (y - 27 > left_out)
+                if k >= 8 and y - 27 != left_out:
+                    ink[(x - x0, to)] = k
+        out = {}
+        for y in range(ENTRY_H):
+            for x in range(-4, x1 - x0 + 5):
+                away = min((dx * dx + dy * dy for dx in range(-3, 4) for dy in range(-3, 4) if ink.get((x + dx, y + dy), 0) > 9), default=99)
+                out[(x, y)] = ink.get((x, y)) or (0 if away <= 2 else {4: 1, 5: 2, 8: 4, 9: 5}.get(away, 6))
+        return out, x1 - x0 + 1
+    own = lambda x0, x1, row: cut(sheet, x0, x1, row * ENTRY_H, ENTRY_H, inner)  # the rows: EQUIPMENT, OBJECTIVES, UNIT INFO, START, PERSONAL, HISTORY
+    letters = {'B': (own(16, 24, 1), 9), 'O': (own(4, 14, 1), 9), 'D': (other(29, 41, 13), 9), 'Y': (own(85, 95, 5), 10), 'G': (other(113, 126, 14), 10), 'U': (own(26, 36, 0), 9), 'A': (own(77, 89, 4), 11),
+               'R': (own(27, 38, 4), 9), 'S': (own(92, 99, 1), 8)}
+    letters = {c: closer(letter, w, light, 1) for c, (letter, w) in letters.items()}
+    return side_by_side('BODYGUARDS', letters, [1, 1, 0, 1, 0, 0, 0, 0, 1], ENTRY_W, ENTRY_H, 3, 6, lambda k: (light(k), p[k][3]))
+
+
+def glowing(rows, p):
+    """The light around the strokes, as it lies around the game's own titles: how bright it is hangs on how much of the strokes is near, in five sizes, and on how far the nearest is"""
+    h, w = len(rows), len(rows[0])
+    mask = [[1 - (p[k][0] - 62) / 149 if k <= 6 else 0.0 for k in r] for r in rows]
+    soft = []
+    for size in (0.8, 1.5, 2.5, 4, 6):
+        reach = int(3 * size) + 1
+        part = [math.exp(-d * d / 2 / size / size) for d in range(-reach, reach + 1)]
+        total = sum(part)
+        part = [v / total for v in part]
+        across = [[sum(part[d + reach] * r[x + d] for d in range(max(-reach, -x), min(reach, w - 1 - x) + 1)) for x in range(w)] for r in mask]
+        soft.append([[sum(part[d + reach] * across[y + d][x] for d in range(max(-reach, -y), min(reach, h - 1 - y) + 1)) for x in range(w)] for y in range(h)])
+    out = [list(r) for r in rows]
+    for y in range(h):
+        for x in range(w):
+            if rows[y][x] <= 6:
+                continue
+            b = [s[y][x] for s in soft]
+            away = min((dx * dx + dy * dy for dy in range(max(-9, -y), min(9, h - 1 - y) + 1) for dx in range(max(-9, -x), min(9, w - 1 - x) + 1) if rows[y + dy][x + dx] <= 3), default=99)
+            parts = b + [v * v for v in b] + [v ** 0.5 for v in b] + [1.0] + [math.exp(-away / v) for v in (3, 12, 30)]
+            alpha = sum(a * v for a, v in zip(GLOW, parts))
+            out[y][x] = min(range(7, 16), key=lambda k: abs(p[k][3] - alpha))
+    return out
+
+
+def briefing_title(sheet, campaign):
+    p, inner = sheet.palette[16:32], lambda k: k <= 3
+    light = lambda k: p[k][3] - (p[k][0] - 62) / 8 if k is not None else 0
+
+    def other(x0, x1, y0, doubled):
+        pixels, w = cut(campaign, x0, x1, y0, TITLE_H, inner)
+        out, to = {}, -6
+        for y in range(TITLE_H):
+            for _ in range(1 + doubled.get(y, 0)):
+                out.update({(x, to): pixels[(x, y)] for x in range(-8, w + 8) if (x, y) in pixels})
+                to += 1
+        return out, w
+    own = lambda x0, x1, row: cut(sheet, x0, x1, row * TITLE_H, TITLE_H, inner)  # EQUIPMENT, OBJECTIVES, UNIT INFO, PERSONAL, HISTORY
+    letters = {'B': (own(152, 164, 1), 13), 'O': (own(193, 206, 3), 13), 'D': (other(78, 100, 200, {15: 2, 17: 2, 19: 2}), 12), 'Y': (own(228, 243, 4), 14), 'G': (other(208, 224, 124, {14: 1, 15: 1, 16: 1, 20: 1, 21: 1, 22: 1}), 13),
+               'U': (own(138, 151, 2), 12), 'A': (own(222, 236, 3), 15), 'R': (own(165, 178, 3), 13), 'S': (own(179, 191, 3), 12)}
+    letters = {c: closer(letter, w, light, 2) for c, (letter, w) in letters.items()}
+    return glowing(side_by_side('BODYGUARDS', letters, [1, 1, 1, 0, 1, 1, 1, 1, 1], TITLE_W, TITLE_H, 10, 7, lambda k: p[k][3]), p)
+
+
 def packed(index):
     return bytes(index[i] | index[i + 1] << 4 for i in range(0, len(index), 2))
 
@@ -469,7 +597,13 @@ def main():
     page_h = len(page) // PICTURE_W
     assert page_h <= 1024  # further down the card does not read
 
-    parts = [packed(label), packed(word), packed(landscape), tim2(PICTURE_W, page_h, page, p[ROWS].palette)]
+    sheet, campaign = Picture(file_of(iso, idx, SHEET), 0), file_of(iso, idx, CAMPAIGN)
+    if (sheet.w, sheet.h) != (256, 512):
+        raise SystemExit("the words of Empires' briefing are %d x %d, 256 x 512 expected" % (sheet.w, sheet.h))
+    entry, title = briefing_entry(sheet, Picture(campaign, CAMPAIGN_WORDS)), briefing_title(sheet, Picture(campaign, CAMPAIGN_TITLES))
+    entry, title = [k for r in entry for k in r], [k for r in title for k in r]
+
+    parts = [packed(label), packed(word), packed(landscape), tim2(PICTURE_W, page_h, page, p[ROWS].palette), packed(entry), packed(title)]
     header, at = [MAGIC, VERSION], 0x40
     blob = b''
     for part in parts:  # where each is in this file, and how long
@@ -482,6 +616,8 @@ def main():
         save(preview, 'emp_label', 320, 32, label, p[LABELS].palette)
         save(preview, 'emp_word', 256, 40, word, p[WORDS].palette)
         save(preview, 'emp_icon', 56, 48, landscape, p[ICONS].palette)
+        save(preview, 'emp_entry', ENTRY_W, ENTRY_H, entry, sheet.palette[:16])
+        save(preview, 'emp_title', TITLE_W, TITLE_H, title, sheet.palette[16:32])
         save(preview, 'emp_page', PICTURE_W, page_h, page, p[ROWS].palette)
 
 

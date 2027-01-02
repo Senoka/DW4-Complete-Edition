@@ -40,6 +40,7 @@ std::uint32_t bar_face(std::uint32_t face);
 std::uint32_t painting_from(std::uint32_t samurai);  // the sector at which the large painting of one of the 19 begins
 const std::vector<std::uint8_t> *painting(std::uint32_t face);
 void scene_rows(bool scene);  // the game's own two rows of moves are its own while a scene runs
+std::uint32_t in_scene(ps2::Cpu &c, std::uint32_t routine, std::uint32_t person, std::uint32_t record);  // but not for himself
 std::uint32_t row_picture();  // where the picture of the row Samurai lies, or 0
 bool weapons_shown(ps2::Cpu &c);
 void figure(ps2::Cpu &c, std::uint32_t record);

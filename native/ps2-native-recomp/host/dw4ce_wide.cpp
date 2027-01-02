@@ -136,6 +136,7 @@ struct Screen {
     bool faces = false;        // the page where an officer is chosen
     bool stages = false;       // the page where a stage of Musou Mode is chosen, on a map
     bool land = false;         // the page of Free Mode where a place on the map is chosen, and then one of its stages
+    bool heads = false;        // Empires' VS MODE: the page where a character is chosen, a field of small portraits between the panels of the two players
     bool forces = false;       // the page where a force is chosen: its emblems turn like a wheel, the officers' faces below them
 
     int top(int i) {
@@ -206,6 +207,9 @@ struct Screen {
     // Empires: the bright frame around the window one is in. It follows that window, whatever else it touches.
     bool outline(const Shape &s) const { return empires && !battle && s.texture == kFrames && s.textured && s.prim == 6 && s.u0 > 807 && s.u1 < 869 && s.v1 < 61; }
 
+    static bool head(const Shape &s) { return s.z == 0x31 && s.prim == 6 && s.texture == 0x23C0; }
+    static bool in_field(const Shape &s) { return s.z == 0x31 || s.z == 0x33 || s.z == 0x34 || (s.z == 0x32 && s.textured && (s.texture == 0x2F00 || s.texture == 0x2360)); }
+
     // The title of a page and the line that says what the buttons do are things of their own, whatever touches them
     int part(const Shape &s) const {
         if (battle && !paused && s.z == 0xFFC0)
@@ -213,6 +217,9 @@ struct Screen {
                 if (s.x0 >= b.x0 - 1 && s.x1 <= b.x1 + 1 && s.y0 >= b.y0 - 1 && s.y1 <= b.y1 + 1) return 15;
         if (battle) return 16 + static_cast<int>(paused && s.z == 0xFFC1 ? 0xFFC0 : s.z);    // each display has its depth
         if (outline(s)) return 6;
+        // The mark 1P hangs over the left edge of a head, and at the lowest one beside the field (Hanzo's, with the 19 of Samurai Warriors) it touches the panel: field and panel were one thing then and
+        // moved towards each other, up to 1.30.3
+        if (heads && in_field(s)) return 8;
         if (s.y0 >= 402 && s.y1 <= 442 && !(!empires && overlay == 4 && s.z > 2 && s.z < 0x80) && !(empires && help_z && s.z != help_z)) return 1;    // (Xtreme Mode has it at 80: what is before that is a panel on its way up)
         if (s.y1 - s.y0 >= 360) return 5;    // a pillar, or a picture beside the menu
         if (options && s.z == 3 && s.prim == 6 && s.x0 > 300 && s.y1 - s.y0 > 100) return 3;    // the big sign behind the rows
@@ -670,6 +677,16 @@ struct Screen {
         if (panels != 1 || (found_new == kNowhere && found_what == kNowhere)) found = kNowhere;
         if (panels > 1) found_new = found_what = kNowhere;
     }
+    // Empires' RESULT: a panel for each officer, three in a row at 22, 222 and 422 and up to two rows, which come in and go together (0x6A5D40). Each row had the place of what stands in it: a row of
+    // three in the middle, one panel alone at the left edge. All of them go by the first one now, as if they were three. The page is known by its two words below one another, TROOPS and POINTS
+    float officers = kNowhere;    // where the first panel is
+    void find_officers() {
+        const auto word = [&](const Shape &s, float v) { return s.z == 0x64 && s.prim == 6 && s.textured && s.texture == 0x27E0 && std::fabs(s.u0 - 120) < 1 && std::fabs(s.v0 - v) < 1 && s.x1 - s.x0 == 48; };
+        for (int i = 0; i < n && empires && !battle && overlay == 3 && officers == kNowhere; ++i)
+            if (word(shapes[i], 120))
+                for (int j = i + 1; j < n && officers == kNowhere; ++j)
+                    if (word(shapes[j], 140) && shapes[j].x0 == shapes[i].x0 && shapes[j].y0 == shapes[i].y0 + 20) officers = shapes[i].x0 - 10;
+    }
     static float on_its_way(float x, float rest, float width) {    // x: where a thing is that rests at `rest`
         return x >= rest ? kMiddle + kMiddle * std::min((x - rest) / (kWidth - rest), 1.0f) : kMiddle * std::max((x + width) / (rest + width), 0.0f);
     }
@@ -677,6 +694,7 @@ struct Screen {
     bool slides(int i) {
         const Shape &s = shapes[i];
         const auto put = [&](float b) { return places[i] = squeezed(b), true; };
+        if (officers != kNowhere && wide[i] < 0 && s.z == 0x64 && s.y0 >= 46) return put(on_its_way(officers, 22, 596));    // (the page's title is above)
         if (empires || battle || wide[i] >= 0) return false;
         const auto cut = [&](float u, float v) { return s.prim == 6 && s.textured && s.texture == kFrames && std::fabs(s.u0 - u) < 1 && std::fabs(s.v0 - v) < 1; };
         if (overlay == 4 && s.prim == 6 && s.textured && s.texture == 0x24E0) {    // "Mission" and its number: on their band, which they cross from the right to the left, and later in the corner
@@ -820,6 +838,7 @@ struct Screen {
             any |= wide[i] >= 0 && shapes[i].textured && boxes[wide[i]].y1 - boxes[wide[i]].y0 >= 300;
         }
         if (any) main_menu = modes = road = false, ground = 0;
+        find_officers();
         find_found();
         for (int i = 0; i < n; ++i) {
             const Shape &s = shapes[i];
@@ -849,6 +868,7 @@ struct Screen {
         else find_questions();
         scenario = !empires && ground == 2;
         faces = faces && !forces;
+        heads = empires && !battle && std::count_if(shapes.begin(), shapes.end(), head) >= 42;
         if (any) behind = {{}, main_menu, modes, road, ground}, behind.when.now();
         if (empires && overlay == 4) {
             Box b;
@@ -951,6 +971,53 @@ bool same(const Shown &a, const Shape &s) {
 std::vector<Shown> g_before, g_now;
 std::vector<Shown> g_dim_before, g_dim_now;    // the pieces that are there but cannot be seen: 2P PRESS START fades in and out where it stands
 
+// Which letters were there before is asked for a whole line, never for one letter: in another text there is nearly always the same letter near by. Until 1.30.3 each letter of a description
+// went on from where such a one had been and the others stood where the page comes to rest: whenever another row was chosen the words flew apart and out of their box (the owner's video).
+// A line was there when half of it or more was, all moved alike. Result: for each piece which one of `before` it was, or one of these:
+constexpr int kLooked = -1, kNewText = -2, kOtherText = -3;    // the piece is no letter; the letter was not there; and where it is another text stood
+std::vector<int> lines_before(const std::vector<Shape> &shapes, const std::vector<int> &pieces, const std::vector<Shown> &before) {
+    const auto letter = [](const Shape &s) { return s.textured && s.texture == kLetters; };
+    std::vector<int> was(pieces.size(), kLooked), text;
+    for (int i = 0; i < static_cast<int>(before.size()); ++i)
+        if (before[i].texture == kLetters) text.push_back(i);
+    struct Way { float dx, dy; std::size_t count; };
+    std::vector<Way> ways;
+    const auto there = [&](const Shape &a, const Shown &b) { return same(b, a) && std::fabs(b.x0 - a.x0) + std::fabs(b.y0 - a.y0) < 48; };
+    for (std::size_t k = 0, end = 0; k < pieces.size(); k = end) {
+        end = k + 1;
+        if (!letter(shapes[pieces[k]])) continue;
+        for (; end < pieces.size(); ++end) {    // one behind the other in one row; a letter and its shadow may take turns
+            const Shape &a = shapes[pieces[end - 1]], &b = shapes[pieces[end]];
+            if (!letter(b) || b.z != a.z || std::fabs(b.y0 - a.y0) > 2 || b.x0 - a.x1 > 24 || a.x0 - b.x0 > 20) break;
+        }
+        ways.clear();
+        for (std::size_t j = k; j < end; ++j)
+            for (const int t : text) {
+                const Shape &a = shapes[pieces[j]];
+                if (!there(a, before[t])) continue;
+                const float dx = before[t].x0 - a.x0, dy = before[t].y0 - a.y0;
+                const auto w = std::find_if(ways.begin(), ways.end(), [&](const Way &o) { return std::fabs(o.dx - dx) < 0.6f && std::fabs(o.dy - dy) < 0.6f; });
+                if (w != ways.end()) ++w->count;
+                else ways.push_back({dx, dy, 1});
+            }
+        const Way *best = nullptr;
+        for (const Way &w : ways)
+            if (!best || w.count > best->count || (w.count == best->count && std::fabs(w.dx) + std::fabs(w.dy) < std::fabs(best->dx) + std::fabs(best->dy))) best = &w;
+        const bool known = best && best->count * 2 >= end - k;
+        const Shape &first = shapes[pieces[k]];
+        const bool other = !known && std::any_of(text.begin(), text.end(), [&](int t) { return before[t].z == first.z && std::fabs(before[t].y0 - first.y0) < 1.2f && before[t].x1 > first.x0 && before[t].x0 < shapes[pieces[end - 1]].x1; });
+        for (std::size_t j = k; j < end; ++j) {
+            const Shape &a = shapes[pieces[j]];
+            was[j] = other ? kOtherText : kNewText;
+            for (std::size_t t = 0; known && t < text.size() && was[j] < 0; ++t) {
+                const Shown &b = before[text[t]];
+                if (there(a, b) && std::fabs(b.x0 - a.x0 - best->dx) < 0.6f && std::fabs(b.y0 - a.y0 - best->dy) < 0.6f) was[j] = text[t];
+            }
+        }
+    }
+    return was;
+}
+
 float glided(float from, float to) {
     const float way = to - from, step = std::clamp(way * 0.3f, -8.0f, 8.0f);
     return std::fabs(way) < 0.8f ? to : from + (std::fabs(step) < 0.8f ? std::copysign(0.8f, way) : step);
@@ -982,7 +1049,7 @@ void glide(Screen &s) {
     s.find_ends();
     constexpr float kNew = 1e9f;
     std::vector<float> from(static_cast<std::size_t>(s.n), kNew);
-    std::vector<char> sure(static_cast<std::size_t>(s.n)), calm(static_cast<std::size_t>(s.n));    // calm: it stands still, whatever the others do
+    std::vector<char> sure(static_cast<std::size_t>(s.n)), calm(static_cast<std::size_t>(s.n)), fresh(static_cast<std::size_t>(s.n));    // calm: it stands still, whatever the others do; fresh: a letter of a new text
     std::vector<int> pieces;
     std::size_t still = 0;
     // A battle's picture lies half a line higher at every other refresh, for the TV: a line of the pages of a paused one, whose heights are doubled
@@ -995,23 +1062,37 @@ void glide(Screen &s) {
             continue;
         }
         pieces.push_back(i);
+    }
+    const std::vector<int> lines = lines_before(s.shapes, pieces, g_before);
+    for (std::size_t k = 0; k < pieces.size(); ++k) {
+        const int i = pieces[k];
+        const Shape &a = s.shapes[i];
         const bool letter = a.textured && a.texture == kLetters;
         float least = letter ? 48.0f : 72.0f;
-        const Shown *last = nullptr;
+        const Shown *last = lines[k] >= 0 ? &g_before[static_cast<std::size_t>(lines[k])] : nullptr;
+        if (last) least = std::fabs(last->x0 - a.x0) + std::fabs(last->y0 - a.y0);
         for (const Shown &b : g_before) {
+            if (lines[k] != kLooked) break;
             const float dx = std::fabs(b.x0 - a.x0), dy = std::fabs(b.y0 - a.y0);
             if (dx + dy >= least || dy > (letter ? 6 : 48) || !same(b, a)) continue;
             least = dx + dy, last = &b;
         }
         if (!last) {    // one that fades in where it stood unseen has not moved
-            still += std::any_of(g_dim_before.begin(), g_dim_before.end(), [&](const Shown &b) { return same(b, a) && std::fabs(b.x0 - a.x0) + std::fabs(b.y0 - a.y0) < stands && std::fabs(b.x1 - a.x1) < 0.6f; });
+            const bool faded = std::any_of(g_dim_before.begin(), g_dim_before.end(), [&](const Shown &b) { return same(b, a) && std::fabs(b.x0 - a.x0) + std::fabs(b.y0 - a.y0) < stands && std::fabs(b.x1 - a.x1) < 0.6f; });
+            still += faded;
+            if (!faded && lines[k] != kLooked) fresh[i] = lines[k] == kOtherText ? 2 : 1;
             continue;
         }
         from[i] = last->bx, sure[i] = least <= (letter ? 24 : 24 + 24 * (std::fabs(last->x1 - last->x0 - (a.x1 - a.x0)) < 0.6f && std::fabs(last->y1 - last->y0 - (a.y1 - a.y0)) < 0.6f));
         calm[i] = least < stands && std::fabs(last->x1 - a.x1) < 0.6f && std::fabs(last->y1 - a.y1) < stands;
         still += calm[i];
     }
-    const bool rest = s.battle || cut || still * 10 >= pieces.size() * 9;
+    // Another text on a panel that stands still, or where there was one before, is no movement
+    std::vector<char> stands_still(static_cast<std::size_t>(s.n));
+    for (const int i : pieces)
+        if (calm[i] && !(s.shapes[i].textured && s.shapes[i].texture == kLetters)) stands_still[s.top(i)] = 1;
+    const auto written = [&](const std::vector<int> &all) { return static_cast<std::size_t>(std::count_if(all.begin(), all.end(), [&](int i) { return fresh[i] == 2 || (fresh[i] && stands_still[s.top(i)]); })); };
+    const bool rest = s.battle || cut || still * 10 >= (pieces.size() - written(pieces)) * 9;
     // What belongs together goes together
     const auto one = [&](int a, int b) {
         return s.top(a) == s.top(b) || (s.shapes[a].z == s.shapes[b].z && std::fabs(s.places[a].bx - s.places[b].bx) < 0.1f && std::fabs(s.ends[a] - s.ends[b]) < 0.1f);
@@ -1033,7 +1114,7 @@ void glide(Screen &s) {
             if (from[i] == kNew || (most != kNew && std::fabs(from[i] - most) < 2)) continue;
             if (const std::ptrdiff_t v = votes(from[i]); v > best) best = v, most = from[i];
         }
-        const bool old = known * 2 >= thing.size();    // else it has just appeared
+        const bool old = known && known * 2 >= thing.size() - written(thing);    // else it has just appeared. Another text goes along with the panel it is written on
         for (const int i : thing) {
             if (!s.ruled.empty() && s.ruled[i]) continue;
             const bool own = from[i] != kNew && (old ? sure[i] || votes(from[i]) * 4 >= static_cast<std::ptrdiff_t>(known) : sure[i] && (known * 4 >= thing.size() || s.shapes[i].texture != kLetters));

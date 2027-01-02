@@ -28,6 +28,7 @@
 #include "dw4ce_guest.hpp"
 #include "dw4ce_loot.hpp"
 
+#include "../runtime/src/gs/gif.hpp"
 #include "ps2/memory.hpp"
 #include "ps2/os.hpp"
 #include "ps2/system.hpp"
@@ -39,6 +40,7 @@
 #include <cstring>
 #include <map>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace dw4ce::force {
@@ -685,16 +687,51 @@ void plate(const Cpu &c, std::uint32_t at, int x, int y, int w, int h, std::uint
     pieces::put(c, at, 0x52);
 }
 
-// The word of our entry in the briefing, put together from the small letters of the sheet the words of that menu stand on
-void word(const Cpu &c, std::uint32_t at, std::uint32_t entry, int x, int y, std::uint32_t z, std::uint32_t alpha) {
-    struct Letter { int from, to, y; };
-    constexpr Letter B{89, 95, 377}, O{99, 106, 417}, D{47, 55, 397}, Y{174, 180, 377}, G{41, 48, 377}, U{97, 104, 377}, A{24, 31, 377}, R{33, 39, 377}, S{8, 13, 397};
-    draw::Packet p(at);
-    for (const Letter &l : {B, O, D, Y, G, U, A, R, D, S}) {
-        const int wide = l.to - l.from + 3;
-        draw::sprite(p, ld64(entry + 0xA88), {l.from - 1, l.y, wide, 18}, {x, y + 3, wide, 22}, alpha, z, true), x += wide;
+// The words of the briefing are ready pictures on one sheet, and the game draws an entry or a title by its number: that many times 28 or 36 lines down. Ours are made of the same letters when the
+// game is set up (menu_emp.bin, mods/build_menu_emp.py) and go to places of that sheet where nothing is. From there the game draws them itself, as its own: they grow, fade and light up with them.
+constexpr std::uint32_t kSheet = 0x3BC0, kTitle = 0x22B550, kTitleNow = 0x65EDD8, kOurTitle = 7, kMenuFile = 0x45344544, kMenuVersion = 29;  // the game has titles 0 to 5, 6 is none
+struct Spot {
+    std::uint32_t x, y, w, h;
+};
+constexpr Spot kEntrySpot{152, 252, 104, 28}, kTitleSpot{104, 216, 152, 36};
+std::uint64_t g_closed = 0;  // when our page was left: its title is still fading then
+
+void title(const Cpu &c, std::uint32_t what, std::uint32_t which) {  // what: 0 it comes, 2 it goes
+    Guest g(c);
+    g.arg(0, what), g.arg(1, which), g.call(kTitle);
+}
+
+// Both pictures as one packet for the card; empty when the file is not there
+const std::vector<std::uint8_t> &words() {
+    static std::vector<std::uint8_t> packet;
+    static bool asked = false;
+    if (std::exchange(asked, true)) return packet;
+    std::vector<std::uint8_t> file(0x20000);
+    std::FILE *f = os::open(g_options.game_dir + "/menu_emp.bin", "rb");
+    file.resize(f ? std::fread(file.data(), 1, file.size(), f) : 0);
+    if (f) std::fclose(f);
+    std::uint32_t head[14] = {};
+    if (file.size() >= sizeof head) std::memcpy(head, file.data(), sizeof head);
+    const auto fits = [&](int part, const Spot &s) { return head[3 + 2 * part] == s.w * s.h / 2 && head[2 + 2 * part] + std::size_t{head[3 + 2 * part]} <= file.size(); };
+    if (head[0] != kMenuFile || head[1] != kMenuVersion || !fits(4, kEntrySpot) || !fits(5, kTitleSpot)) {
+        std::fprintf(stderr, "[force] no menu_emp.bin of version %u: the entry of the bodyguards has no word\n", kMenuVersion);
+        return packet;
     }
-    pieces::put(c, p.start, p.close());
+    const auto add = [&](std::uint64_t low, std::uint64_t high) {
+        const std::uint64_t q[2] = {low, high};
+        packet.insert(packet.end(), reinterpret_cast<const std::uint8_t *>(q), reinterpret_cast<const std::uint8_t *>(q) + 16);
+    };
+    constexpr std::uint64_t kLast = 1ull << 15, kRegisters = 1ull << 60, kImage = 2ull << 58;
+    const auto picture = [&](int part, const Spot &s) {
+        add(4 | kRegisters, 0xE);
+        add(std::uint64_t{kSheet} << 32 | 4ull << 48 | 0x14ull << 56, 0x50);  // four bits each, 256 wide
+        add(std::uint64_t{s.x} << 32 | std::uint64_t{s.y} << 48, 0x51), add(s.w | std::uint64_t{s.h} << 32, 0x52), add(0, 0x53);
+        add(s.w * s.h / 32 | kImage, 0);
+        packet.insert(packet.end(), file.begin() + head[2 + 2 * part], file.begin() + head[2 + 2 * part] + s.w * s.h / 2);
+    };
+    picture(4, kEntrySpot), picture(5, kTitleSpot);
+    add(1 | kLast | kRegisters, 0xE), add(0, 0x3F);  // what was read of the old ones is forgotten
+    return packet;
 }
 
 void page_drawn(const Cpu &c, std::uint32_t mine) {
@@ -705,7 +742,6 @@ void page_drawn(const Cpu &c, std::uint32_t mine) {
     const int r = rank(), room = slots(r);
     const auto list = options();
     const int rows = std::min<int>(kRowsHere, static_cast<int>(list.size()) - p.top);
-    word(c, mine + 0x2A00, kEntries + kOurPlace * kEntry, kX + 14, 40, kZ, 0x80);  // the heading, at the depth of the page: in 16:9 they stay together
     window(c, mine, kX, kY, kWide, kTall + 40);
     window(c, mine + 0x800, kX, kY + kTall + 48, kWide, 62);
     window(c, mine + 0x1000, kRight, kY, kRightWide, kRowsHere * kLineHigh + 40);
@@ -755,7 +791,7 @@ std::uint32_t briefing_made(Cpu &) {
 // 0x21AA40, every picture: what was chosen in this menu (a0: 0 the briefing, 1 the pause)
 std::uint32_t asked(Cpu &c) {
     if (c.r[4].w[0] == 0 && ld32(kIds + kOurPlace * 4) == kOurId)
-        g_brief = true, st64(kEntries + kOurPlace * kEntry + 0xA90, 0xAull | 164ull << 4 | 251ull << 14 | 300ull << 24 | 327ull << 34);
+        g_brief = true;
     return pause::asked_empires(c);
 }
 
@@ -766,19 +802,32 @@ std::uint32_t page(Cpu &c) {
     if (!p.open) {
         p = {}, p.open = true, p.c = choice();
         bars::look(), hint(c);  // (is the place as empty as we think? said once)
+        title(c, 0, kOurTitle);
     } else if (ld32(kOver) || !buttons(c)) {
-        p.open = false;
+        p.open = false, title(c, 2, 0);
         return 0;
     }
     set(c.r[31], ENTER(0x2194B4));
     return ENTER(0x2190E0);
 }
 
-// 0x223E00: the entries of the briefing have been drawn (0x22A0E0). The word of ours comes right behind them: a question may lie before the page
-std::uint32_t entries_drawn(Cpu &c) {
-    if (const std::uint32_t entry = kEntries + kOurPlace * kEntry; g_brief && ld32(kIds + kOurPlace * 4) == kOurId && ld32(entry + 0xAC0) != 6)
-        word(c, kPackets + (ld32(draw::kBuffer) & 1) * kPacketRoom, entry, 44, 0x62 + static_cast<int>(kOurPlace) * 0x28, 0xFFFE, std::min<std::uint32_t>(ld8(entry + 0xA9B), 0x80));
+// 0x22B3EC: the title of a page is made ready. v0 how far down the sheet it lies, t2 how far to the right, t0 and the first word on the stack how wide it is
+std::uint32_t title_drawn(Cpu &c) {
+    if (ld32(kTitleNow) == kOurTitle) set(c.r[2], kTitleSpot.y), set(c.r[10], kTitleSpot.x), set(c.r[8], kTitleSpot.w), st64(c.r[29].w[0], kTitleSpot.w);
     return 0;
+}
+
+// Between two pictures: as long as our entry or its page is to be seen the words are sent, whatever else has been on the sheet meanwhile, and the entry is told where its own is
+void words_every_frame() {
+    if (running() != Game::Empires || !on() || ld32(kCount) != 5 || ld32(kIds + kOurPlace * 4) != kOurId) return;
+    const std::uint32_t entry = kEntries + kOurPlace * kEntry;
+    if (g_page.open) g_closed = frame_count();
+    if (ld32(entry + 0xAC0) == 6 && frame_count() - g_closed > 40) return;
+    if (const auto &packet = words(); !packet.empty()) gif::transfer(3, packet.data(), static_cast<std::uint32_t>(packet.size() / 16));
+    const auto corner = [](std::uint32_t x, std::uint32_t y) { return std::uint64_t{x * 16 + 8} | std::uint64_t{y * 16 + 8} << 16; };
+    constexpr Spot s = kEntrySpot;
+    st64(entry + 0xA90, 0xAull | std::uint64_t{s.x} << 4 | std::uint64_t{s.x + s.w - 1} << 14 | std::uint64_t{s.y} << 24 | std::uint64_t{s.y + s.h - 1} << 34);
+    st64(entry + 0xAA0, corner(s.x, s.y)), st64(entry + 0xAB0, corner(s.x + s.w, s.y + s.h));
 }
 
 // 0x1ABAB0: the last that is drawn, in the menus and in the battle

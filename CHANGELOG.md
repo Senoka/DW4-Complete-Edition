@@ -2,6 +2,18 @@
 
 What is new in each version, the newest first. The download is on the [releases page](../../releases/latest).
 
+## New in 1.30.4: scenes of the story with the characters of Samurai Warriors, and menus in widescreen
+
+**Fixed**
+
+- **Broken scenes of the story.** When you played one of the characters of Samurai Warriors in Xtreme Legends, the people in story scenes stood or ran with their arms spread, or sank into the ground. That began with 1.30.2.
+- **SELECT MODEL:** the characters of Samurai Warriors stood there with their arms spread.
+- **Empires, results of a battle (widescreen):** the officers' panels now stand in columns as in the original. A single panel in the second row stood far to the left.
+- **Empires, VS MODE (widescreen):** with Hanzo chosen, the panel with the name and the bars was in the wrong place, and so it was with Ina for the second player.
+- **The names of the characters of Samurai Warriors** are written in the same letters as all other names, in both games.
+- **GRAPHICS (widescreen):** the letters of a description flew apart for a moment when you went to another row.
+- **Empires, BODYGUARDS:** the word before a battle, and the title of its page, look like the game's own. In the options, BODYGUARD FORCE, MASS BATTLES and about 20 other names are no longer squeezed.
+
 ## New in 1.30.3: movies need far less of your processor
 
 **Fixed**

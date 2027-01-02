@@ -60,7 +60,7 @@ constexpr std::uint32_t kFirstSprite = 50, kSpriteRoom = 50;  // those of the bu
 constexpr std::uint32_t kPictures = 26, kLabels = 10, kWords = 14, kIcons = 15, kRowNames = 8, kChoices = 22, kChoicesLit = 23, kBar = 17, kBarLit = 18;
 
 // ---------------------------------------------------------------- ours: the file, then what has to stay with a saved state
-constexpr std::uint32_t kFile = 0x3E00000, kFileRoom = 0x20000, kMagic = 0x45344544, kVersion = 28;
+constexpr std::uint32_t kFile = 0x3E00000, kFileRoom = 0x20000, kMagic = 0x45344544, kVersion = 29;
 constexpr std::uint32_t kReady = kFile + kFileRoom, kPhase = kReady + 4, kStep = kReady + 8, kRow = kReady + 12, kTex0 = kReady + 16;
 constexpr std::uint32_t kGuests = kReady + 0x40, kGuestsPhase = kGuests + 4, kGuestsStep = kGuests + 8, kGuestsRow = kGuests + 12, kGuestsSay = kGuests + 16, kGuestsSet = kGuests + 20, kMiscWait = kGuests + 24;  // our rows on another page: which page; MISCELLANEOUS is opened from there: pictures until that page is gone, 0 it is not
 constexpr std::uint32_t kPageTexture = 0x3100;  // in video memory, between the background (its last page ends at 0x30CC) and the font (0x34C0): on the sheet of the weapons (weapon_sheet)
@@ -113,15 +113,19 @@ constexpr int kOwnH = 22;  // of a row in the page's picture: the card reads no 
 // The names in the page's picture, line by line (PAGE in build_menu_emp.py): from which column on, and how wide where two share a line (HALVES there). The picture is 192 wide, as the card
 // keeps it anyway; what stands alone in its line is 160
 constexpr struct Name { int row, line, at, w; } kNamesThere[] = {
-    {graphics::level_view, 0, 0, 160}, {graphics::troop_view, 1, 0, 160}, {graphics::soldiers, 2, 0, 80}, {graphics::ally_bars, 2, 80, 80}, {graphics::field_of_view, 3, 0, 160}, {graphics::camera_height, 4, 0, 160},
-    {graphics::turn_camera, 5, 0, 100}, {graphics::scene_bars, 5, 100, 92}, {graphics::center_camera, 6, 0, 160}, {graphics::attack_centering, 7, 0, 160}, {graphics::cpu_power, 8, 0, 72}, {graphics::health_bars, 8, 72, 88}, {graphics::fps_unlock, 9, 0, 90}, {graphics::full_view, 9, 90, 102},
-    {graphics::effects, 10, 0, 80}, {graphics::to_effects, 10, 0, 80}, {graphics::fx_shadows, 11, 0, 80}, {graphics::fx_shade, 12, 0, 160}, {graphics::fx_light, 13, 0, 62}, {graphics::battle_fixes, 13, 62, 98},
-    {graphics::fx_surfaces, 14, 0, 80}, {graphics::enemy_morale, 14, 80, 80}, {graphics::fx_glow, 15, 0, 42}, {graphics::fx_reach, 15, 42, 118}, {graphics::fx_sunbeams, 16, 0, 88}, {graphics::to_detail, 16, 88, 72},
-    {graphics::fx_lens, 17, 0, 160}, {graphics::fx_colors, 18, 0, 58}, {graphics::clash_shockwave, 18, 58, 134}, {graphics::fx_edges, 19, 0, 160}, {graphics::resolution, 20, 0, 90}, {graphics::to_system, 20, 90, 70},
-    {graphics::upscaling, 21, 0, 88}, {graphics::to_camera, 21, 88, 72}, {graphics::texture_filter, 22, 0, 160}, {graphics::detail_distance, 23, 0, 160}, {graphics::scenery_detail, 24, 0, 160}, {graphics::aspect, 25, 0, 160},
-    {graphics::sound_distance, 26, 0, 160}, {graphics::frame_skip, 27, 0, 84}, {graphics::clash_camera, 27, 84, 108}, {graphics::renderer, 28, 0, 76}, {graphics::turn_speed, 28, 76, 84}, {graphics::buttons, 29, 0, 80}, {graphics::vsync, 29, 80, 80},
-    {graphics::squad_size, 30, 0, 96}, {graphics::clash_bar, 30, 96, 96}, {graphics::mass_battles, 31, 0, 88}, {graphics::bodyguard_force, 31, 88, 104}, {graphics::unique_officers, 32, 0, 160}, {graphics::horse_whistle, 33, 0, 160}, {graphics::names_and_life, 34, 0, 160},
-    {graphics::musou_pause, 35, 0, 98}, {graphics::gate_walls, 35, 98, 94}, {graphics::charge_reward, 36, 0, 160}, {graphics::smarter_cpu, 37, 0, 84}, {graphics::to_misc, 37, 84, 108}, {graphics::sounds_at_once, 38, 0, 160}};
+    {graphics::level_view, 21, 0, 123}, {graphics::troop_view, 4, 0, 138}, {graphics::soldiers, 27, 114, 78}, {graphics::ally_bars, 33, 103, 89}, {graphics::field_of_view, 27, 0, 114},
+    {graphics::camera_height, 15, 0, 160}, {graphics::turn_camera, 25, 0, 115}, {graphics::scene_bars, 37, 0, 97}, {graphics::center_camera, 12, 0, 160},
+    {graphics::attack_centering, 9, 0, 134}, {graphics::cpu_power, 37, 97, 95}, {graphics::health_bars, 30, 0, 109}, {graphics::fps_unlock, 35, 0, 98}, {graphics::full_view, 32, 0, 103},
+    {graphics::effects, 10, 0, 80}, {graphics::to_effects, 10, 0, 80}, {graphics::fx_shadows, 11, 0, 80}, {graphics::fx_shade, 0, 0, 160}, {graphics::fx_light, 25, 115, 77},
+    {graphics::battle_fixes, 31, 0, 109}, {graphics::fx_surfaces, 31, 109, 83}, {graphics::enemy_morale, 21, 123, 69}, {graphics::fx_glow, 4, 138, 54}, {graphics::fx_reach, 3, 0, 160},
+    {graphics::fx_sunbeams, 38, 0, 160}, {graphics::to_detail, 9, 134, 58}, {graphics::fx_lens, 20, 0, 126}, {graphics::fx_colors, 20, 126, 66}, {graphics::clash_shockwave, 1, 0, 160},
+    {graphics::fx_edges, 23, 0, 121}, {graphics::resolution, 33, 0, 103}, {graphics::to_system, 23, 121, 71}, {graphics::upscaling, 34, 101, 91}, {graphics::to_camera, 22, 123, 69},
+    {graphics::texture_filter, 17, 0, 160}, {graphics::detail_distance, 18, 0, 160}, {graphics::scenery_detail, 14, 0, 160}, {graphics::aspect, 28, 0, 160},
+    {graphics::sound_distance, 5, 0, 160}, {graphics::frame_skip, 35, 98, 94}, {graphics::clash_camera, 22, 0, 123}, {graphics::renderer, 30, 109, 83}, {graphics::turn_speed, 36, 0, 98},
+    {graphics::buttons, 26, 115, 77}, {graphics::vsync, 8, 136, 56}, {graphics::squad_size, 36, 98, 94}, {graphics::clash_bar, 32, 103, 89}, {graphics::mass_battles, 24, 0, 160},
+    {graphics::bodyguard_force, 2, 0, 160}, {graphics::unique_officers, 6, 0, 160}, {graphics::horse_whistle, 19, 0, 160}, {graphics::names_and_life, 16, 0, 160},
+    {graphics::musou_pause, 26, 0, 115}, {graphics::gate_walls, 34, 0, 101}, {graphics::charge_reward, 8, 0, 136}, {graphics::smarter_cpu, 29, 0, 160}, {graphics::to_misc, 13, 0, 160},
+    {graphics::sounds_at_once, 7, 0, 160}};
 constexpr int kWordRow = 39;     // the line of that picture with LARGE and HUGE; six more pairs of words below
 constexpr int row_y(int row) {  // the last one stands apart
     const int page = graphics::page_of(row), at = row - graphics::first_of(page);

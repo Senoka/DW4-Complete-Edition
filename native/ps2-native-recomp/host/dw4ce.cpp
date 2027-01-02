@@ -791,8 +791,11 @@ constexpr Hook kHooks[] = {
     HOOK(0x189C30, painted::new_ground),
     HOOK(0x1C0EF0, swmoves::way),
     HOOK(0x1BC990, [](Cpu &c) { const std::uint32_t t = swmoves::struck(c); return t ? t : swslow::struck(c); }),
-    HOOK(0x12CBA0, [](Cpu &c) { dw5::scene_rows(ld32(here().flags) & 8); return swslow::begins(c); }),
-    HOOK(0x12D1F0, [](Cpu &c) { dw5::scene_rows(ld32(here().flags) & 8); return swslow::begins(c); }),
+    HOOK(0x12CBA0, [](Cpu &c) { dw5::scene_rows(false); return swslow::begins(c); }),
+    HOOK(0x12D1F0, [](Cpu &c) { dw5::scene_rows(false); return swslow::begins(c); }),
+    HOOK(0x12D2D0, [](Cpu &) { dw5::scene_rows(true); return 0u; }),  // (the pictures of a scene go this way, and only these: 0x12C500)
+    HOOK(0x1C7140, [](Cpu &c) { return dw5::in_scene(c, 0x1C7140, c.r[4].w[0], c.r[5].w[0]); }),
+    HOOK(0x2099C0, [](Cpu &c) { const std::uint32_t who = ld16(c.r[4].w[0] + 2); return dw5::in_scene(c, 0x2099C0, who, ld32(ld32(here().characters) + who * here().character_size + 0x19C)); }),
     HOOK(0x1C0190, swslow::goes_on),
     HOOK(0x1C54B0, swslow::sounds),
     HOOK(0x1DBEF0, swslow::steps),

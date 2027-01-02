@@ -398,7 +398,7 @@ constexpr Hook kHooks[] = {
     HOOK(0x1404E0, force::empires::leader_of),
     HOOK(0x1456B0, force::empires::cleared),
     HOOK(0x218EBC, force::empires::briefing_made),
-    HOOK(0x223E00, force::empires::entries_drawn),
+    HOOK(0x22B3EC, force::empires::title_drawn),
     HOOK(0x146844, force::empires::briefing_over),
     HOOK(0x15EDE0, force::empires::every_picture),
     HOOK(0x15DEE0, force::may_enter),
@@ -430,6 +430,7 @@ void every_frame() {
     if (complete_edition()) set_ee_speed(ee_percent(film_plays() ? 1 : settings().power));
     limits_every_frame();
     sheet_every_frame();
+    force::empires::words_every_frame();
 }
 
 }  // namespace dw4ce::empires

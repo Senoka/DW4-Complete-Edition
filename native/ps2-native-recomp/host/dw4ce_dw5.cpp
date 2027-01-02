@@ -302,6 +302,7 @@ void style(std::uint32_t k, std::uint32_t row) {
 // Xtreme Legends: the two rows are the game's own (66 and 67, the last of its table, without a move of their own). Up to 1.30 one of them was written over at every start, and with the disc of Samurai Warriors the two
 // people of a duel's scene fell, ran away or were not there, whoever they were. So ours stand in them only while one of the 19 plays, and never while a scene runs
 std::uint32_t g_row_of[2] = {kNobody, kNobody};  // whose is to stand in each of them
+bool g_scene_rows = false;                       // a scene runs: they are the game's own now
 void rows_as_the_game() {
     for (const std::uint32_t row : kStyle) {
         const std::uint32_t at = game().styles + row * kStyleSize;
@@ -536,7 +537,7 @@ namespace {
 void battle() {
     swfx::clear();
     for (Swing &s : g_swings) s = {};
-    g_row_of[0] = g_row_of[1] = kNobody;
+    g_row_of[0] = g_row_of[1] = kNobody, g_scene_rows = false;
     if (!empires() && on()) rows_as_the_game();
     for (std::uint32_t player = 0; player < 2; ++player) {
         const std::uint32_t k = plays(player), row = kStyle[player && plays(0) != kNobody && plays(0) != k];
@@ -549,11 +550,29 @@ void battle() {
 
 // Every picture of a battle
 void scene_rows(bool scene) {
-    static bool was = false;
-    if (empires() || !on() || (g_row_of[0] == kNobody && g_row_of[1] == kNobody) || std::exchange(was, scene) == scene) return;
+    if (empires() || !on() || (g_row_of[0] == kNobody && g_row_of[1] == kNobody) || std::exchange(g_scene_rows, scene) == scene) return;
     if (scene) return rows_as_the_game();
     for (std::uint32_t i = 0; i < 2; ++i)
         if (g_row_of[i] != kNobody) style(g_row_of[i], kStyle[i]);
+}
+// One of them comes into a scene himself (0x1C7140), or is asked there for the moves of his own (0x2099C0, a step of its script): for that his row is his, else he had the body of somebody else. And he has the
+// number of the character he is made after as the one of his moves, or the scene would take him for somebody who has its motions already
+std::uint32_t in_scene(Cpu &c, std::uint32_t routine, std::uint32_t person, std::uint32_t record) {
+    static bool inside = false;
+    if (!g_scene_rows || inside || record - first_player() >= 2) return 0;
+    const std::uint32_t row = ld8(record_at(record) + kRecordStyle), k = row == kStyle[0] ? g_row_of[0] : row == kStyle[1] ? g_row_of[1] : kNobody;
+    if (k == kNobody) return 0;
+    const std::uint32_t moves = ld32(here().characters) + person * here().character_size + 0x191, as = man(k).head.duel;
+    inside = true;
+    for (std::uint32_t i = 0; i < 2; ++i)
+        if (g_row_of[i] != kNobody) style(g_row_of[i], kStyle[i]);
+    st8(moves, static_cast<std::uint8_t>(as));
+    Guest g(c);
+    c.r[2] = (g.call(routine), g.w.r[2]);
+    st8(moves, static_cast<std::uint8_t>(as));
+    rows_as_the_game();
+    inside = false;
+    return c.r[31].w[0] | kReturn;
 }
 
 void figure_of(Cpu &c, std::uint32_t k) {
@@ -569,6 +588,7 @@ void figure(Cpu &c, std::uint32_t record) {
     const std::uint32_t k = of_record(record);
     if (k == kNobody) return;
     files(), swing(k, costume(record)), style(k, kStyle[0]), st8(own(k) + kRecordStyle, kStyle[0]);
+    if (!empires()) st8(c.r[19].w[0] + kRecordStyle, kStyle[0]);  // the record of the figure is a copy, made before this (with the table of moves as the disc has it, they stood there with their arms out: 1.30.2 and 1.30.3)
     no_weapons();
     load_weapon(c, 0, k, empires() ? 0 : weapon_of(level_of(c, k)));
 }
@@ -942,12 +962,63 @@ std::uint32_t names_loaded(Cpu &c) {
 // as the large picture has them. For the game they are names of the large picture 36 places on, and where the picture is is put right afterwards
 constexpr std::uint32_t kNamesAt = 0x38C0, kNamesAs = 72;
 static_assert(kNamesAs + kOfSw1 + kLentNames <= 96);
+// The game paints names with the letters it writes texts with, which are larger and heavier than those in its picture of all names: beside the names of its own characters theirs stood out, a line
+// higher and a line lower (the owner saw it at Hanzo's, in Empires' VS MODE). So they are put together from the letters of that picture, which has each of them somewhere: in which name, from which column
+// on and how wide (the same in both games); and, in hundredths of a dot, how much is free before and behind a letter, worked out from the gaps in all names of the game
+struct Cut { char letter; std::uint16_t name; std::uint8_t x, wide; std::int16_t before, behind; };
+constexpr Cut kCuts[] = {
+    {'G', 1, 0, 13, 120, 102}, {'H', 20, 1, 11, 120, 181}, {'I', 316, 1, 2, 120, 184}, {'K', 57, 0, 11, 120, 87}, {'M', 19, 1, 14, 120, 179}, {'N', 89, 1, 11, 120, 176},
+    {'O', 338, 61, 13, 120, 102}, {'R', 36, 44, 11, 120, 101}, {'S', 15, 0, 11, 120, 121}, {'T', 189, 0, 11, 120, 64}, {'Y', 41, 0, 12, 120, -3}, {'a', 1, 27, 10, 94, 34},
+    {'b', 302, 54, 10, 138, 94}, {'c', 300, 23, 9, 58, 82}, {'d', 306, 24, 10, 60, 117}, {'e', 30, 24, 10, 54, 117}, {'g', 10, 37, 10, 64, 110}, {'h', 3, 31, 9, 109, 158},
+    {'i', 14, 62, 2, 157, 171}, {'j', 92, 106, 5, -171, 146}, {'k', 121, 72, 9, 21, 47}, {'m', 23, 19, 14, 135, 132}, {'n', 1, 38, 10, 116, 149}, {'o', 11, 68, 11, 69, 79},
+    {'r', 94, 86, 6, 116, 42}, {'s', 292, 39, 9, 57, 86}, {'t', 307, 89, 6, 26, 79}, {'u', 1, 15, 9, 111, 150}, {'y', 306, 35, 10, 25, 47}, {'z', 312, 43, 9, 68, 35}};
+bool cut_name(const char *text, std::uint8_t *ink) {  // 128 x 20, 0 to 3 each. False when a letter is not there or the picture is not: then it is painted as the game does
+    constexpr std::uint32_t kWide = 512, kHigh = 896, kHead = 0x40, kSize = kHead + kWide * kHigh / 2;
+    static std::vector<std::uint8_t> pictures[2];
+    static bool asked[2];
+    std::vector<std::uint8_t> &picture = pictures[empires()];
+    if (!std::exchange(asked[empires()], true)) {
+        const std::uint32_t at = game().files + (empires() ? 7 : 0) * 8, size = ld32(at + 4);
+        picture.resize((std::max(size, kSize + 0u) + disc::kSector - 1) / disc::kSector * disc::kSector);
+        const bool good = size >= kSize && size < 0x100000 && disc::read(ld32(at), static_cast<std::uint32_t>(picture.size() / disc::kSector), picture.data()) && !std::memcmp(picture.data(), "TIM2", 4) &&
+                          picture[0x24] + picture[0x25] * 256u == kWide && picture[0x26] + picture[0x27] * 256u == kHigh;
+        std::fprintf(stderr, good ? "[dw5] their names are written with the letters of the picture of all names\n" : "[dw5] the picture of all names was not found: names are painted with the letters of texts\n");
+        if (!good) picture.clear();
+    }
+    const auto of = [](char c) { return std::find_if(std::begin(kCuts), std::end(kCuts), [&](const Cut &k) { return k.letter == c; }); };
+    std::memset(ink, 0, 128 * 20);
+    if (picture.empty()) return false;
+    std::int32_t along = 0;
+    for (const char *s = text; *s; ++s) {
+        const Cut *const k = of(*s);
+        if (k == std::end(kCuts)) return false;
+        if (s != text) along += (of(s[-1])->behind + k->before + 50) / 100;  // (never below 0 together)
+        else along = std::strchr("HIMNR", *s) ? 1 : 0;  // as the names of the game begin
+        if (along + k->wide > 128) return false;
+        const std::uint32_t cell = k->name / 2u;
+        for (std::uint32_t y = 0; y < 20; ++y)
+            for (std::uint32_t x = 0; x < k->wide; ++x) {
+                const std::uint32_t dot = (cell / 4 * 20 + y) * kWide + cell % 4 * 128 + k->x + x;
+                std::uint8_t &to = ink[y * 128 + static_cast<std::uint32_t>(along) + x];
+                to = std::max(to, static_cast<std::uint8_t>(picture[kHead + dot / 2] >> ((dot & 1) * 4 + (k->name & 1) * 2) & 3));
+            }
+        along += k->wide;
+    }
+    return true;
+}
 void paint_names(const Cpu &c, std::uint32_t first, const char *one, const char *other) {
     const std::uint32_t kLetters = game().letters, kWidths = game().widths, kRoom = game().name_room;
     for (std::uint32_t i = 0; i < 0x500; i += 4) st32(kRoom + i, 0);
     for (std::uint32_t half = 0; half < 2; ++half) {
+        const char *const text = half ? other : one;
+        static std::uint8_t cut[128 * 20];
+        if (text && cut_name(text, cut)) {
+            for (std::uint32_t i = 0; i < sizeof cut; ++i)
+                if (cut[i]) st8(kRoom + i / 2, static_cast<std::uint8_t>(ld8(kRoom + i / 2) | cut[i] << ((i & 1) * 4 + half * 2)));
+            continue;
+        }
         std::uint32_t along = 0;
-        for (const char *s = half ? other : one; s && *s && along <= 112; ++s) {
+        for (const char *s = text; s && *s && along <= 112; ++s) {
             const std::uint32_t letter = static_cast<std::uint8_t>(*s) - 32u;
             for (std::uint32_t i = 0; i < 320; ++i) {
                 const std::uint32_t x = along + i % 16, two = ld8(kLetters + letter * 160 + i / 2), ink = std::min<std::uint32_t>(i & 1 ? two >> 4 : two & 15, 3), at = kRoom + i / 16 * 64 + x / 2;
