@@ -80,6 +80,7 @@ void lead(std::uint32_t record, std::uint32_t squad, std::uint32_t kind, std::ui
 std::uint32_t leads();                              // how many do
 void no_leads();                                    // a battle is set up. (Not in battle(): with UNIQUE OFFICERS on that runs once more behind the leaders, and they stood there without a weapon)
 std::uint32_t slots();                              // as many slots may have somebody
+std::uint32_t body_of_moves(std::uint32_t person);  // Xtreme Legends: who carries a weapon of one of Dynasty Warriors 5 or Samurai Warriors has the moves of this body; 0: nobody's
 std::uint32_t person_in(std::uint32_t slot);         // his number on the field; ~0: he is not there
 std::uint32_t slot_of(std::uint32_t person);        // whose rules those of somebody in the battle are (where he stands in the memory)
 std::uint32_t carried_by(std::uint32_t record);      // Empires: whose weapon of the 19 the officer with this record has (0 to 18, kOfSw1: none of theirs): each of them his own, a created officer whom he has chosen

@@ -2,6 +2,13 @@
 
 What is new in each version, the newest first. The download is on the [releases page](../../releases/latest).
 
+## New in 1.31.1: a hotfix for created officers in Empires, and for short characters with long weapons
+
+**Fixed**
+
+- **Empires, officer editor:** in SELECT MOTION, the page OTHER said "Zhao Yun" in every row, and gave you his weapon and moves. It happened with the disc of Samurai Warriors, from the second time you opened the editor on. That began with 1.31. An officer you gave the wrong moves that way keeps them until you choose MOTION again.
+- **WEAPON LOOT:** Xiao Qiao and Da Qiao could not finish their attacks with the weapons of the tallest characters (Lu Bu, Guan Yu and Meng Huo). They broke off in the middle and began again with the first blow, and a taunt ended in a short hop.
+
 ## New in 1.31: orders for your officers, and the weapons and soldiers of Samurai Warriors
 
 **COMMAND: orders for your officers**

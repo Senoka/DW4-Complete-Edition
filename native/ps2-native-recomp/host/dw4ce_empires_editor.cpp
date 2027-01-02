@@ -79,14 +79,15 @@ void begins() {
     for (std::uint32_t i = 0; i < dw5::kOfEditorSize; i += 4) st32(kList + i, 0);
 }
 
-// The fourth list with the 19 behind it, once the page's code is there
+// The fourth list with the 19 behind it, once the page's code is there. That code stays when the editor is left, its table still names our list the next time, and begins() has emptied that
 void offer() {
-    if (!here_now() || ld32(kLists + kOthers * 8) != kOfOthers || ld32(kLists + kOthers * 8 + 4) != kTheirs) return;
+    constexpr std::uint32_t kCount = kLists + kOthers * 8, kAt = kCount + 4;
+    if (!here_now() || !(ld32(kAt) == kTheirs ? ld32(kCount) == kOfOthers : ld32(kAt) == kList && !ld16(kList + (ld32(kCount) - 1) * 2))) return;
     std::uint32_t n = 0;
     for (; n < kOfOthers; ++n) st16(kList + n * 2, ld16(kTheirs + n * 2));
     for (std::uint32_t k = 0; k < dw5::kOfSw1; ++k)
         if (there(k + 1)) st16(kList + n++ * 2, static_cast<std::uint16_t>(kMovesOf19 + k));
-    if (n > kOfOthers) st32(kLists + kOthers * 8 + 4, kList), st32(kLists + kOthers * 8, n);
+    st32(kAt, n > kOfOthers ? kList : kTheirs), st32(kCount, n);
 }
 
 // 0x130460, 0x130C80: file a0 is asked for. While something is chosen in the editor it is read at once

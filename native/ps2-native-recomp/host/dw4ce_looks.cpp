@@ -519,11 +519,22 @@ std::uint32_t model_of(std::uint32_t record) {
         if (whose(i) == record) return kinds::kFirstFigure + looks()[ld8(kWho + i)].figure;
     return 0;
 }
+// How long the legs of a body are: whoever's hips are more than 30 above that in most blows is taken to fall (0x1D832C). Moves put the hips as high as the legs of their owner need it, and
+// Xiao Qiao's are 33 shorter than Lu Bu's: with his weapon she broke off in the third blow. In the game's own pairs of body and moves the difference is 23 at most, those stay as they are
+float legs(std::uint32_t body) { return std::bit_cast<float>(ld32(ld32(0x36A2F0 - 0x77F8) + (body < 44 ? body * 3 : body + 0x58) * 0x90 + 0x80)); }
+std::uint32_t falls_as(std::uint32_t person, std::uint32_t body) {
+    constexpr float kOurs = 24;
+    const std::uint32_t of = dw5::body_of_moves(person), moves = of ? of : ld8(record_at(ld32(person + 0x19C)) + 6);
+    return (of || moves < 42) && moves != body && legs(moves) - legs(body) > kOurs ? moves : body;
+}
 // 0x1C8AD0 says which body somebody on the field (a0) has. For his model, how tall he is and how his clothes swing it is the one of his figure
 std::uint32_t model_asked(Cpu &c) {
-    constexpr std::uint32_t kForModels[] = {0x1CB8D8, 0x1CEAFC, 0x1D76D8, 0x1D7764, 0x1D82F0, 0x1E1DC0}, kPeople = 0x36A2F0 - 0x7F30;
+    constexpr std::uint32_t kForModels[] = {0x1CB8D8, 0x1CEAFC, 0x1D76D8, 0x1D7764, 0x1D82F0, 0x1E1DC0}, kPeople = 0x36A2F0 - 0x7F30, kFalls = 0x1D82F0;
     if (std::find(std::begin(kForModels), std::end(kForModels), c.r[31].w[0]) == std::end(kForModels)) return 0;
-    const std::uint32_t body = model_of(ld32(ld32(kPeople) + c.r[4].w[0] * 0x230 + 0x19C));
+    const std::uint32_t person = ld32(kPeople) + c.r[4].w[0] * 0x230;
+    std::uint32_t body = model_of(ld32(person + 0x19C));
+    if (c.r[31].w[0] == kFalls)
+        if (const std::uint32_t own = body ? body : ld8(person + 0x192), as = falls_as(person, own); as != own) body = as;
     if (!body) return 0;
     c.r[2].sd[0] = static_cast<std::int32_t>(body);
     return c.r[31].w[0] | 1u;

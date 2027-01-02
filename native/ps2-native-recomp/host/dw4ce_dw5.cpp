@@ -675,6 +675,10 @@ void lead(std::uint32_t record, std::uint32_t squad, std::uint32_t kind, std::ui
 std::uint32_t leads() { return led(); }
 void no_leads() { if (!empires()) st8(kLeadCount, 0); }
 std::uint32_t slots() { return empires() ? kSlots : 2 + led(); }
+std::uint32_t body_of_moves(std::uint32_t person) {
+    const std::uint32_t k = on() ? armed_as(person) : kNobody;
+    return k == kNobody ? 0 : kBody + k;
+}
 std::uint32_t person_in(std::uint32_t slot) {
     const std::uint32_t is = slot < 2 ? first_player() + slot : empires() ? record_in_slot(slot) : slot < 2 + led() ? ld16(kLeadRecord + (slot - 2) * 2) : kNobody;
     for (std::uint32_t who = 0; is != kNobody && who < (slot < 2 ? 64u : people()); ++who)
