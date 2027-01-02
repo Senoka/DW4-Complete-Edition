@@ -38,7 +38,8 @@ void local_copy(const State &s);
 void load_clut(std::uint64_t tex0, std::uint64_t texclut);
 void flush();
 void texflush();
-void depth_view(const State &s, std::uint64_t id);  // ps2/depth_view.hpp
+void depth_view(const State &s, std::uint64_t id);
+std::uint32_t steady_fog(std::uint64_t id);  // kSteadyFogRegister (ps2/enhance.hpp): the number its place has in the set-ups, 0 none  // ps2/depth_view.hpp
 void enhance_view(const State &s, std::uint64_t id);  // ps2/enhance.hpp
 void enhance_left_out();  // shapes over the finished scene were left out (kNoShapesRegister): the effects come here all the same
 void wait_idle();

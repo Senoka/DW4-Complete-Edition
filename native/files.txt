@@ -159,6 +159,8 @@ native/ps2-native-recomp/host/dw4ce_painted.hpp
 native/ps2-native-recomp/host/dw4ce_pause.cpp
 native/ps2-native-recomp/host/dw4ce_playlog.cpp
 native/ps2-native-recomp/host/dw4ce_screens.hpp
+native/ps2-native-recomp/host/dw4ce_silent.cpp
+native/ps2-native-recomp/host/dw4ce_silent.hpp
 native/ps2-native-recomp/host/dw4ce_squads.cpp
 native/ps2-native-recomp/host/dw4ce_stage.cpp
 native/ps2-native-recomp/host/dw4ce_swfx.cpp

@@ -185,13 +185,18 @@ struct Screen {
                     if (s.prim == 6 && s.textured && s.x1 > s.x0) {
                         // one bar for a squad (dw4ce_bars.cpp) begins with the left end of the metal frame, and P is the middle of it. What follows is hung on the same P
                         if (s.texture == kFrames && s.x1 - s.x0 < 8.1f && std::fabs(s.u0 - 73.5f) < 1.1f && std::fabs(s.v0 - 192.5f) < 1.1f && s.u1 - s.u0 < 2) {
-                            if (!panel || std::fabs(s.x0 + bars::kPanel / 2 - point) > 0.5f) point = s.x0 + bars::kPanel / 2, begun = panel = true;
+                            const float middle = s.x0 + bars::kPanel / 2 * (s.x1 - s.x0) / 8;  // (smaller far away with BARS BY DISTANCE: the piece is 8 wide at its full size)
+                            if (!panel || std::fabs(middle - point) > 0.5f) point = middle, begun = panel = true;
                         }
                         // that of one person (DW2) begins with the same piece, taken from four lines lower: there P is where the life begins, 2 behind it
-                        if (s.texture == kFrames && s.x1 - s.x0 < 8.1f && std::fabs(s.u0 - 73.5f) < 1.1f && std::fabs(s.v0 - 196.5f) < 1.1f && s.u1 - s.u0 < 2) point = s.x0 + 2, begun = panel = true;
+                        if (s.texture == kFrames && s.x1 - s.x0 < 8.1f && std::fabs(s.u0 - 73.5f) < 1.1f && std::fabs(s.v0 - 196.5f) < 1.1f && s.u1 - s.u0 < 2) point = s.x0 + (s.x1 - s.x0) / 4, begun = panel = true;
                         if (s.texture != kFrames) panel = false;
                         const bool end = !panel && s.texture == kFrames && std::fabs(s.x1 - s.x0 - 8) < 0.1f && k + 1 < j && std::fabs(shapes[k + 1].x0 - s.x1) < 0.1f;
-                        if (!panel && (end || s.texture != kFrames || !begun)) point = s.x0 + (s.texture == kFrames ? 8.0f : 2.0f), begun = true;
+                        // with BARS BY DISTANCE both are smaller far away, and so is what lies between where they begin and P
+                        const float wide = s.x1 - s.x0;
+                        if (!panel && s.texture == kFrames && wide < 7.95f && std::fabs(s.u0 - (empires ? 48.5f : 64.5f)) < 0.1f && std::fabs(s.v0 - (empires ? 128.5f : 176.5f)) < 0.1f && k + 1 < j && std::fabs(shapes[k + 1].x0 - s.x1) < 0.1f) point = s.x1, begun = true;
+                        else if (s.texture != kFrames && wide < 131.9f && std::fabs(s.u1 - s.u0 - 128) < 0.1f && std::fabs(s.v1 - s.v0 - 20) < 0.1f && std::fabs(wide / 11 - s.y1 + s.y0) < 0.2f) point = s.x0 + wide / 66, begun = true;
+                        else if (!panel && (end || s.texture != kFrames || !begun)) point = s.x0 + (s.texture == kFrames ? 8.0f : 2.0f), begun = true;
                     }
                     if (begun) places[k] = squeezed((1 - kSmaller) * point);
                 }
@@ -737,11 +742,12 @@ struct Screen {
         return false;
     }
 
-    // Xtreme Legends: the rings of light when the camera looks into the sun. They come at the depth where the displays begin, but they stand in the world: each
-    // is round around its place. Taken for displays they dragged along whatever they touched, the caption of a battle's opening from edge to edge.
+    // The rings of light when the camera looks into the sun. They come at the depth where the displays begin, but they stand in the world: each is round around its
+    // place. Taken for displays they dragged along whatever they touched, in Xtreme Legends the caption of a battle's opening from edge to edge, in Empires (up to
+    // 1.31.1) the frame around the player's life, which lies at that depth there and is made of other pieces.
     bool glare(int i) {
         const Shape &s = shapes[i];
-        if (empires || wide[i] >= 0 || s.z != kDisplays || s.prim != 4 || !s.textured) return false;
+        if (wide[i] >= 0 || s.z != kDisplays || s.prim != 4 || !s.textured || (empires && (!battle || s.texture == kFrames))) return false;
         places[i] = squeezed((1 - kSmaller) * (s.x0 + s.x1) / 2);
         return true;
     }
@@ -751,6 +757,11 @@ struct Screen {
     bool by_itself(int i, bool main_menu, bool modes, bool road, std::uint32_t ground) {
         const Shape &s = shapes[i];
         if (empires && grid(s)) return places[i] = gridded(), stays = true;    // before a battle. (Up to 1.20 in the middle, with a bare strip at each side)
+        // The page SAMURAI WARRIORS of Xtreme Legends has so few rows that the first and DEFAULT do not hang together, and each went its own way: both where the rows of the long pages stand
+        if (options && graphics::samurai_page() && s.y0 >= 80 && s.y1 <= 396 && s.y1 - s.y0 <= 60 && (s.x0 < 285 || s.y0 < 300) && s.x1 <= 580) return places[i] = squeezed(4), stays = true;
+        // SAMURAI WARRIORS in the list of OPTIONS (dw4ce_empires_menu.cpp, its second picture) reaches into the large word behind the list, which would take the list along to the middle: at the left, like the others
+        if (empires && s.prim == 6 && s.texture == 0x3400 && s.x1 - s.x0 == 320) return places[i] = squeezed(moved(12, 380)), stays = true;
+        if (empires && overlay == 4 && s.prim == 6 && s.x0 == 12 && s.x1 == 68 && s.y1 - s.y0 == 48 && s.v0 < 2 && s.y0 > 60) return places[i] = squeezed(moved(12, 380)), stays = true;    // and its icon
         if (strips && s.y0 <= 0 && s.y1 >= 448 && s.z <= 1) return places[i] = {Place::move, 0.8f, 64, 0.8f / kSmaller, 224 * (1 - 0.8f / kSmaller)}, true;    // the game draws them from -80 to 720
         if (strips && s.z == 0xA && s.y0 > 270 && s.y1 < 402) return places[i] = squeezed(82), true;     // the name on the chosen one
         if (!empires && s.z <= editor::kFrontDepth && s.z + 4 >= editor::kFrontDepth && editor::on()) return places[i] = squeezed(0), true;    // the officer editor's page, also with a question over it

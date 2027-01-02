@@ -310,6 +310,7 @@ fn quick_pixel(in: QuickCorner) -> CardPixel {
     }
     // (a hair more before what the card interpolated is cut to whole numbers: a value that is the same at every corner must not become the one below)
     let c = in.color + 0.002;
+    steady_at = vec3<f32>((in.at.xy - 0.5) / f32(SCALE), in.z);
     plot_quick(s, 0, 0, 0u, Attr(c.x, c.y, c.z, c.w, in.tex.x, in.tex.y, in.tex.z, in.tex.w + 0.002, 0u));
     if (!card_hit) {
         discard;

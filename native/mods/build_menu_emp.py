@@ -16,11 +16,12 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from build_menu import Picture, cross, from_art, k_of, linkdata_start, narrower, save, y_of
 
-MAGIC, VERSION = 0x45344544, 30  # "DE4E"
+MAGIC, VERSION = 0x45344544, 32  # "DE4E"
 ARCHIVE, SECTOR = 38, 2048
 LABELS, WORDS, ICONS, ROWS, CHOICES = 10, 14, 15, 8, 22  # pictures of the archive: the list, the words behind it, its icons, the rows of the pages, their choices
 ROW_W, ROW_H, CELL_W = 160, 24, 80
 PICTURE_W = 192  # of the page's picture: the card keeps 160 as 192 anyway
+MORE_W, MORE_NAMES, MORE = 384, 72, ['SKIP SILENT SCENES', 'STEADY FOG', 'ANIMATION DETAIL', 'BARS BY DISTANCE']  # the second picture
 ROW_KEPT = range(1, 23)  # of the 24 lines of a row of the page: the first and the last are empty
 # The names of the pages, as they are drawn: what shares a line (192 wide) was chosen so that nothing has to be drawn together, BODYGUARD FORCE was the worst of it until 1.30.3.
 # kNamesThere in dw4ce_empires_menu.cpp has the same places. EXCLUSIVE and NAMED are no names but words to choose, 80 wide and at 80.
@@ -164,6 +165,21 @@ def list_label(pic):
     h = s.h(stem, 0, 83, (11, 21), 16)
     word = [game[0], controls[4], screen[6], previews[4], h, stem, controls[0], controls[7]]  # G R A P H I C S
     return s.row(s.compose(word, [3, 1, 2, 2, 4, 2, 2], left=10))
+
+
+def samurai_label(pic):
+    s = Sheet(pic, 32, lambda c: c[0] / 255 if c[3] > 80 else 0.0, 0.2, 25)
+    game, controls, sound, previews, stem = s.letters(0), s.letters(1), s.letters(2), s.letters(5), s.letters(6)[0]
+    a, r = game[1], controls[4]
+    word = [controls[7], a, game[2], sound[2], r, a, stem, previews[10], a, r, r, stem, controls[1], r, controls[7]]  # S A M U R A I  W A R R I O R S
+    return s.row(s.compose(word, [1, 2, 4, 4, 1, 2, 13, 1, 2, 3, 4, 3, 3, 2], left=10))
+
+
+def samurai_word(pic):
+    s = Sheet(pic, 40, lambda c: c[3] / 118, 0.26, 34, True)
+    setting, controls, save_load, previews = s.letters(0), s.letters(1), s.letters(4), s.letters(5)
+    a, r = save_load[1], previews[1]
+    return s.row(s.compose([previews[6], a, r, r, setting[4], controls[1], r, controls[7]], [1, 1, 3, 4, 3, 3, 1], right=247))  # W A R R I O R S
 
 
 def back_word(pic):
@@ -599,6 +615,18 @@ def main():
             for cell in cells:
                 page += cell[y * CELL_W:(y + 1) * CELL_W]
             page += [empty] * (PICTURE_W - 2 * CELL_W)
+    # A second picture, 384 wide, which the program sends itself (send_more there): the label and the large word of SAMURAI WARRIORS, each in the colours of its own kind, and from line MORE_NAMES on
+    # names of rows that the first has no room for. Two of 160 fit side by side; it may be as high as 256
+    more = [empty] * (MORE_W * (MORE_NAMES + (len(MORE) + 1) // 2 * len(ROW_KEPT)))
+    def lay(pixels, w, x, y):
+        for k in range(len(pixels) // w):
+            more[(y + k) * MORE_W + x:(y + k) * MORE_W + x + w] = pixels[k * w:(k + 1) * w]
+    lay(samurai_label(p[LABELS]), 320, 0, 0)
+    lay(samurai_word(p[WORDS]), 256, 0, 32)
+    for i, text in enumerate(MORE):
+        name = painted(line_of(alphabet, text, ROW_W), p[ROWS].palette, 204)
+        lay(name[ROW_KEPT[0] * ROW_W:(ROW_KEPT[-1] + 1) * ROW_W], ROW_W, i % 2 * ROW_W, MORE_NAMES + i // 2 * len(ROW_KEPT))
+    assert len(more) // MORE_W <= 256
     page_h = len(page) // PICTURE_W
     assert page_h <= 1024  # further down the card does not read
 
@@ -608,7 +636,7 @@ def main():
     flat = lambda rows: [k for r in rows for k in r]
     (entry, command), (title, heading) = [[flat(w) for w in words] for words in (briefing_entry(sheet, Picture(campaign, CAMPAIGN_WORDS)), briefing_title(sheet, Picture(campaign, CAMPAIGN_TITLES)))]
 
-    parts = [packed(label), packed(word), packed(landscape), tim2(PICTURE_W, page_h, page, p[ROWS].palette), packed(entry), packed(title), packed(command), packed(heading)]  # the last two: COMMAND in the pause (dw4ce_command.cpp)
+    parts = [packed(label), packed(word), packed(landscape), tim2(PICTURE_W, page_h, page, p[ROWS].palette), packed(entry), packed(title), packed(command), packed(heading), packed(more)]  # the last two: COMMAND in the pause (dw4ce_command.cpp); then the second picture
     header, at = [MAGIC, VERSION], HEADER
     blob = b''
     for part in parts:  # where each is in this file, and how long
@@ -620,6 +648,7 @@ def main():
     if preview:
         save(preview, 'emp_label', 320, 32, label, p[LABELS].palette)
         save(preview, 'emp_word', 256, 40, word, p[WORDS].palette)
+        save(preview, 'emp_more', MORE_W, len(more) // MORE_W, more, p[LABELS].palette)
         save(preview, 'emp_icon', 56, 48, landscape, p[ICONS].palette)
         save(preview, 'emp_entry', ENTRY_W, ENTRY_H, entry, sheet.palette[:16])
         save(preview, 'emp_title', TITLE_W, TITLE_H, title, sheet.palette[16:32])

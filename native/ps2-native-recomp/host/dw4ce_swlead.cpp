@@ -120,14 +120,17 @@ bool file(std::uint32_t &number) {
     return true;
 }
 
-// 0x1F3214, v0 the number of somebody's kind of moves, v1 four times that: from how far the computer strikes with them (see swguards::reach_asked, whose numbers for the 19 these are)
+// 0x1F3214 (Empires 0x1F072C), v0 the number of somebody's kind of moves, v1 four times that: from how far the computer strikes with them (see swguards::reach_asked, whose numbers for the 19 these are).
+// Empires has no such leaders, but there the computer plays the 19 themselves, and their moves, 69 to 87, are behind its table too: with the 0 there they ran into everybody without a blow.
+// Samurai Warriors adds 50 to its number, how wide a man is (file 2192, +0x88), this game 20 (0x1F06EC): the 30 between them are added. The leaders in Xtreme Legends hit no more with them (one fight), theirs stay
 std::uint32_t reach_asked(Cpu &c) {
-    constexpr std::uint32_t kReachTable = 0x31B3A0;
     constexpr std::uint16_t kFrom[dw5::kOfSw1] = {250, 270, 170, 170, 250, 170, 170, 170, 130, 130, 130, 150, 130, 130, 190, 250, 130, 250, 130};  // Yukimura to Ina
-    const std::uint32_t k = c.r[2].w[0] - kFirstStyle;
-    if (k >= dw5::kOfSw1 || running() != Game::Xl) return 0;
-    st32(kReaches + 4 * k, std::bit_cast<std::uint32_t>(static_cast<float>(kFrom[k])));
-    c.r[3].sd[0] = static_cast<std::int32_t>(kReaches + 4 * k - kReachTable);
+    const std::uint32_t k = c.r[2].w[0] - (running() == Game::Empires ? dw5::kFirstMovesInEmpires : kFirstStyle);
+    if (k >= dw5::kOfSw1 || running() == Game::Other) return 0;
+    const bool xl = running() == Game::Xl;
+    const std::uint32_t at = (xl ? kReaches : own::kReachesOfEmpires + 4 * dw5::kFirstMovesInEmpires) + 4 * k;
+    st32(at, std::bit_cast<std::uint32_t>(static_cast<float>(kFrom[k] + (xl ? 0 : 30))));
+    c.r[3].sd[0] = static_cast<std::int32_t>(at - (xl ? 0x31B3A0 : 0x37E7C0));
     return 0;
 }
 

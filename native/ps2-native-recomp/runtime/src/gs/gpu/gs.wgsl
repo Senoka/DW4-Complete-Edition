@@ -1339,6 +1339,25 @@ fn early(s: Setup, x: i32, y: i32, k: u32, zin: u32) -> bool {
     return true;
 }
 
+// Fog by the real distance (ps2/enhance.hpp, SteadyFog; gpu.cpp, g_steady): the sample's place in the picture and its depth, which shade_at and quick_pixel put here
+var<private> steady_at: vec3<f32>;
+
+fn steady(s: Setup, f: i32) -> i32 {
+    let table = prm(34u);
+    if (table == 0u) {
+        return f;
+    }
+    let t = table - 1u + (s.fogcol >> 24u) * 12u;
+    let near = (steady_at.z - fat(t + 4u)) * fat(t + 5u);  // one through its depth
+    if (near < 1.0e-6) {
+        return f;
+    }
+    let w = 1.0 / near;
+    let place = vec3<f32>((steady_at.xy - vec2<f32>(fat(t), fat(t + 1u))) * vec2<f32>(fat(t + 2u), fat(t + 3u)) * w, w);
+    let away = length(place - vec3<f32>(fat(t + 6u), fat(t + 7u), fat(t + 8u))) + fat(t + 11u);
+    return i32(clamp(fat(t + 9u) + fat(t + 10u) / max(away, 1.0), 0.0, 255.0));
+}
+
 fn plot(s: Setup, x: i32, y: i32, k: u32, at: Attr) {
     let ux = u32(x);
     let uy = u32(y);
@@ -1493,7 +1512,10 @@ fn plot(s: Setup, x: i32, y: i32, k: u32, at: Attr) {
         }
     }
     if (has(s, F_FGE)) {
-        let f = i32(at.f);
+        var f = i32(at.f);
+        if ((s.fogcol >> 24u) != 0u) {
+            f = steady(s, f);
+        }
         let fr = i32(s.fogcol & 0xFFu);
         let fg = i32((s.fogcol >> 8u) & 0xFFu);
         let fb = i32((s.fogcol >> 16u) & 0xFFu);
@@ -1872,6 +1894,7 @@ fn shade_at(p: u32, s: Setup, x: i32, y: i32, k: u32, px: f32, py: f32) {
             let w0 = cross2(x1 - qx, y2 - qy, x2 - qx, y1 - qy) * inv;
             let w1 = cross2(x2 - qx, y0 - qy, x0 - qx, y2 - qy) * inv;
             let w2 = 1.0 - w0 - w1;
+            steady_at = vec3<f32>(px, py, f32(data[p + 24u]) + part_of(p, 0u) + (fat(p + 25u) + part_of(p, 1u) - part_of(p, 0u)) * w1 + (fat(p + 26u) + part_of(p, 2u) - part_of(p, 0u)) * w2);
             var tz = z_at(p, sum2(fat(p + 25u), fat(p + 26u), w1, w2));
             if (finer(s)) {
                 let f0 = part_of(p, 0u);
@@ -1995,6 +2018,7 @@ fn shade_at(p: u32, s: Setup, x: i32, y: i32, k: u32, px: f32, py: f32) {
                 ty = (uy - y0) / dy;
             }
             let c = vertex_attr(p, 1u);
+            steady_at = vec3<f32>(px, py, f32(data[p + 24u]));
             at = Attr(c.x, c.y, c.z, c.w, lerp1(a.x, b.x, tx), lerp1(a.y, b.y, ty), b.z, b.w, depth_of(s, data[p + 24u]));
         }
         case 2u {

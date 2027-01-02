@@ -42,6 +42,8 @@ std::mutex g_mutex;
 Settings g_settings;
 bool g_distances = false;
 std::array<View, 64> g_views;
+std::array<std::pair<std::uint64_t, SteadyFog>, 32> g_fogs;
+std::uint64_t g_next_fog = 1;
 std::uint64_t g_next = 1;
 }
 std::atomic<bool> g_working{false};
@@ -67,6 +69,19 @@ std::uint64_t view(const View &v) {
     w = v;
     w.id = id;
     return id;
+}
+std::uint64_t steady_fog(const SteadyFog &f) {
+    const std::lock_guard lock(g_mutex);
+    const std::uint64_t id = g_next_fog++;
+    g_fogs[id % g_fogs.size()] = {id, f};
+    return id;
+}
+bool steady_fog_of(std::uint64_t id, SteadyFog &f) {
+    const std::lock_guard lock(g_mutex);
+    const auto &[own, fog] = g_fogs[id % g_fogs.size()];
+    if (!id || own != id) return false;
+    f = fog;
+    return true;
 }
 bool view_of(std::uint64_t id, View &v) {
     const std::lock_guard lock(g_mutex);
@@ -101,7 +116,7 @@ struct Uniform {  // EnhanceView in enhance.wgsl
         glow[4], tone[4], finish[4], sun_at[4], light_more[4];
     float maps[4][16];
     float map_side[4], map_over[4], map_area[4][4], map_move[4][4];
-    float field[4], field_x[4], field_y[4], lens[4];
+    float field[4], field_x[4], field_y[4], lens[4], steady[4], steady_by[4];
 };
 static_assert(sizeof(Uniform) % 16 == 0);
 
@@ -301,6 +316,8 @@ void fill(Uniform &u, const Job &j, std::uint32_t serial) {
     u.size[0] = static_cast<std::uint32_t>(j.x1 + 1) * scale, u.size[1] = static_cast<std::uint32_t>(j.y1 + 1) * scale, u.size[2] = j.first, u.size[3] = j.shapes;
     u.area[0] = static_cast<std::uint32_t>(j.x0) * scale, u.area[1] = static_cast<std::uint32_t>(j.y0) * scale, u.area[2] = u.size[0], u.area[3] = u.size[1];
     for (int i = 0; i < 4; ++i) u.frame[i] = j.frame[i];
+    for (int i = 0; i < 3; ++i) u.steady[i] = j.view.fog_from[i];
+    u.steady[3] = j.view.fog_add, u.steady_by[0] = j.view.fog_by, u.steady_by[1] = j.view.fog_more, u.steady_by[2] = u.steady_by[3] = 0;
     u.more[0] = j.frame[4], u.more[1] = serial & 0xFFu, u.more[2] = static_cast<std::uint32_t>(std::max(g_shown, 0)), u.more[3] = static_cast<std::uint32_t>(g_pictures);
     const Eye e = take_apart(j);
     const auto &m = j.view.to;

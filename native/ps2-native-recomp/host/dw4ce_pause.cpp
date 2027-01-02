@@ -43,15 +43,16 @@ struct Row {
 using namespace graphics;
 constexpr Row kList[] = {
     {resolution, "Resolution"}, {upscaling, "Upscaling"}, {vsync, "Vsync"}, {fps_unlock, "FPS Unlock"}, {fps_display, "FPS Display"}, {frame_skip, "Frame Skip"}, {full_view, "Full Screen"}, {cpu_power, "CPU Power"},
-    {level_view, "View Distance"}, {troop_view, "Troop Distance"}, {detail_distance, "Soldier Detail"}, {scenery_detail, "Scenery Detail"}, {texture_filter, "Texture Filter"},
+    {level_view, "View Distance"}, {troop_view, "Troop Distance"}, {steady_fog, "Steady Fog"}, {detail_distance, "Soldier Detail"}, {animation_detail, "Animation Detail"}, {scenery_detail, "Scenery Detail"}, {texture_filter, "Texture Filter"},
     {effects, "Effects"}, {fx_shadows, "Shadows"}, {fx_reach, "Shadow Distance"}, {fx_shade, "Ambient Occlusion"}, {fx_light, "Lighting"}, {fx_surfaces, "Surfaces"}, {fx_glow, "Glow"},
     {fx_sunbeams, "Sunbeams"}, {fx_lens, "Depth of Field"}, {fx_colors, "Colors"}, {fx_edges, "Anti-Aliasing"},
     {field_of_view, "Field of View"}, {camera_height, "Camera Height"}, {turn_camera, "Turn Camera"}, {turn_speed, "Turn Speed"}, {center_camera, "Center Camera"}, {attack_centering, "Attack Camera"}, {scene_bars, "Scene Bars"},
-    {names_and_life, "Names and Life"}, {health_bars, "Health Bars"}, {ally_bars, "Ally Bars"}, {enemy_morale, "Morale"}, {turn_lock, "Turn Lock"}, {defeat_scenes, "Defeat Scenes"}, {horse_whistle, "Horse Whistle"}, {gate_walls, "Gate Walls"},
+    {names_and_life, "Names and Life"}, {health_bars, "Health Bars"}, {ally_bars, "Ally Bars"}, {bars_by_distance, "Bars by Distance"}, {enemy_morale, "Morale"}, {turn_lock, "Turn Lock"}, {defeat_scenes, "Defeat Scenes"}, {horse_whistle, "Horse Whistle"}, {gate_walls, "Gate Walls"},
     {clash_bar, "Clash Bar"}, {clash_camera, "Clash Camera"}, {clash_shockwave, "Clash Shockwave"}, {charge_reward, "Charge Reward"}, {smarter_cpu, "Smarter CPU"}, {sounds_at_once, "Sounds at Once"}, {sound_distance, "Sound Distance"}, {buttons, "Buttons"},
+    {skip_silent_scenes, "Skip Silent Scenes"},  // the last one: only there with the characters of Samurai Warriors
 };
 constexpr int kAll = static_cast<int>(std::size(kList));
-int count() { return draw::empires() ? kAll - 2 : kAll; }
+int count() { return kAll - (draw::empires() ? 2 : 0) - (samurai_section() ? 0 : 1); }
 const Row &row(int i) {  // Empires has neither TURN LOCK nor DEFEAT SCENES
     if (!draw::empires()) return kList[i];
     static const int without = static_cast<int>(std::find_if(std::begin(kList), std::end(kList), [](const Row &r) { return r.is == turn_lock; }) - std::begin(kList));
@@ -76,6 +77,10 @@ std::string value(int row) {
     case cpu_power: return times(s.power);
     case level_view: return times(s.level_view);
     case troop_view: return times(s.troop_view);
+    case animation_detail: {
+        static constexpr const char *kSteps[] = {"Lowest", "Low", "Medium", "Normal", "Full"};
+        return kSteps[animation_step()];
+    }
     case detail_distance: return s.detail >= 5 ? "Everywhere" : times(s.detail);
     case scenery_detail: return s.objects <= 0 ? "Original" : s.objects == 1 ? "Soft" : s.objects >= 5 ? "Everywhere" : std::to_string(s.objects) + "x";
     case texture_filter: return s.filter <= 0 ? "Original" : s.filter == 1 ? "Trilinear" : std::to_string(filter_places(s.filter)) + "x";
@@ -92,7 +97,7 @@ std::string value(int row) {
     case sounds_at_once: return times(s.sounds);
     case sound_distance: return times(s.reach);
     case buttons: return s.xbox ? "Xbox" : "PS2";
-    case fps_display: case ally_bars: case turn_lock: case charge_reward: case smarter_cpu: case defeat_scenes: case clash_bar: case clash_camera: case clash_shockwave: case scene_bars: case gate_walls: return on(switched_on(row));
+    case fps_display: case ally_bars: case bars_by_distance: case steady_fog: case turn_lock: case charge_reward: case smarter_cpu: case defeat_scenes: case clash_bar: case clash_camera: case clash_shockwave: case scene_bars: case gate_walls: case skip_silent_scenes: return on(switched_on(row));
     default: break;
     }
     const int l = fx_level(row);

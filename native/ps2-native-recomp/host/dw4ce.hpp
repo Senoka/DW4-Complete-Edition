@@ -19,8 +19,10 @@ namespace dw4ce {
 constexpr int kMostSounds = 8, kMostReach = 4;
 struct Settings {
     int level_view = 1;    // how far the level and the fog reach, 1 to 5 times the original distance
+    bool steady_fog = false;  // fog, land and people go by the real distance from the player, not by how deep they lie along the camera's way (dw4ce_enhance.cpp, steady)
     int troop_view = 1;    // how far soldiers are drawn and squads are made, 1 to 5 times
     int detail = 1;        // up to where people far away keep all of their triangles, 1 to 4 times the distance dw4ce_models.cpp begins at, 5: everywhere
+    int animation = 0;     // ANIMATION DETAIL, how often the pose of a soldier far away is worked out (dw4ce_far.cpp): 0 the usual, 1 to 3 less and less often and from nearer on, 4 in every picture
     int objects = 0;       // objects of the land with a simpler model: 0 they change at once and where the original does, 1 there but softly, 2 to 4 times as far away, 5: never
     int troops = 24;       // soldiers drawn at once, 24 to 384
     int squad = 0;         // people in a squad, leader included; 0: the original 4 to 6
@@ -36,10 +38,12 @@ struct Settings {
     bool turn_lock = true; // an attack turns to the one it hits, whatever the stick says. Off: as in Empires, where the stick comes first (Xtreme Legends only)
     int upscaling = 0;     // how a picture smaller than the screen is enlarged: 0 plainly, 1 with AMD's FSR 1 (ps2/video.hpp)
     bool samurai = true;   // the characters of Samurai Warriors, when their files are there (dw4ce_dw5.cpp)
+    bool skip_silent = true;  // SKIP SILENT SCENES: a scene with one of them in which he has no voice goes by as with START (dw4ce_silent.cpp)
     int whistle = 1;       // HORSE WHISTLE: the player's horse comes (dw4ce_whistle.cpp). 0 off, 1 with L3, 2 with up on the D-pad
     // from the lists of players (dw4ce_fixes.cpp)
     int names = 0;         // NAMES AND LIFE: 0 they come and go, 1 always, 2 always over those with a name (officers, captains, messengers), over the others when the player has them on (L2)
     bool ally_bars = false;  // ALLY BARS (dw4ce_bars.cpp): allied soldiers have life bars too
+    bool bars_by_distance = false;  // names and life bars get smaller beyond the distance at which the original shows people, as the people do
     bool fps_shown = false;  // FPS DISPLAY: pictures a second and the longest of them, at the top
     bool locked = false;     // LOCKED CHARACTERS (dw4ce_unlock.cpp): earned as in Dynasty Warriors 4. A switch of the launcher
     bool morale_row = false; // MORALE: the stars beside the enemy's name at the top in one row with a line below, as in Dynasty Warriors 2
@@ -241,24 +245,27 @@ constexpr int ee_percent(int power) { return power >= 4 ? 1600 : power * 100; }
 namespace graphics {
 enum Row { to_camera, to_detail, to_effects, to_system,                                                                                              // GRAPHICS opens with these: Cross opens the page
            field_of_view, camera_height, turn_camera, turn_speed, center_camera, attack_centering, scene_bars, camera_defaults,                                      // the camera
-           level_view, troop_view, soldiers, detail_distance, scenery_detail, texture_filter, detail_defaults,                                           // how much there is to see
+           level_view, troop_view, steady_fog, soldiers, detail_distance, animation_detail, scenery_detail, texture_filter, detail_defaults,                                           // how much there is to see
            effects, fx_shadows, fx_reach, fx_shade, fx_light, fx_surfaces, fx_glow, fx_sunbeams, fx_lens, fx_colors, fx_edges, fx_defaults,              // the effects
            resolution, upscaling, aspect, full_view, vsync, fps_unlock, frame_skip, renderer, cpu_power, buttons, screen_defaults,                       // the screen and the PC
            gate_walls, horse_whistle, musou_pause, charge_reward, battle_fixes, clash_bar, clash_camera, clash_shockwave,                                // MISCELLANEOUS, which a row of SETTINGS opens
            turn_lock, defeat_scenes, misc_defaults,                                                                                                      // (the first two in Xtreme Legends only)
+           skip_silent_scenes, samurai_defaults,                                                                                                         // SAMURAI WARRIORS, a row of OPTION when its disc is there
            squad_size, mass_battles, unique_officers, smarter_cpu, to_misc,                                                                              // the battle, on the games' own pages
-           names_and_life, health_bars, ally_bars, enemy_morale,
+           names_and_life, health_bars, ally_bars, bars_by_distance, enemy_morale,
            weapon_loot, rare_weapon_loot, stage_difficulty, bodyguard_force,                                                                             // in Xtreme Legends only
            sounds_at_once, sound_distance,
            fps_display, last_row = fps_display };  // only on the page in the pause (dw4ce_pause.cpp), OPTION has no row left
-constexpr int kFirst[] = {to_camera, field_of_view, level_view, effects, resolution, gate_walls, squad_size}, kPages = 5, kMisc = 5, kAllRows = squad_size, kMostRows = resolution - effects;  // where each page begins; the pages of GRAPHICS, and the one beside them; the longest one
-constexpr int page_of(int row) { return row >= gate_walls ? kMisc : row >= resolution ? 4 : row >= effects ? 3 : row >= level_view ? 2 : row >= field_of_view ? 1 : 0; }
+constexpr int kFirst[] = {to_camera, field_of_view, level_view, effects, resolution, gate_walls, skip_silent_scenes, squad_size}, kPages = 5, kMisc = 5, kSamurai = 6, kAllRows = squad_size, kMostRows = resolution - effects;  // where each page begins; the pages of GRAPHICS, and the two beside them; the longest one
+constexpr int page_of(int row) { return row >= skip_silent_scenes ? kSamurai : row >= gate_walls ? kMisc : row >= resolution ? 4 : row >= effects ? 3 : row >= level_view ? 2 : row >= field_of_view ? 1 : 0; }
 constexpr int first_of(int page) { return kFirst[page]; }
 constexpr int rows_of(int page) { return kFirst[page + 1] - kFirst[page]; }    // the last is DEFAULT, but not on the first page
-static_assert(kMostRows >= rows_of(1) && kMostRows >= rows_of(2) && kMostRows >= rows_of(4) && kMostRows >= rows_of(kMisc));
+static_assert(kMostRows >= rows_of(1) && kMostRows >= rows_of(2) && kMostRows >= rows_of(4) && kMostRows >= rows_of(kMisc) && kMostRows >= rows_of(kSamurai));
 bool absent(int row);  // Empires has no such row
+bool samurai_section();  // the page SAMURAI WARRIORS: at least one of them is there
+bool samurai_page();     // Xtreme Legends: it is on the screen
 constexpr bool leads(int row) { return row <= to_system; }                     // it opens a page
-constexpr bool resets(int row) { return row == camera_defaults || row == detail_defaults || row == fx_defaults || row == screen_defaults || row == misc_defaults; }
+constexpr bool resets(int row) { return row == camera_defaults || row == detail_defaults || row == fx_defaults || row == screen_defaults || row == misc_defaults || row == samurai_defaults; }
 inline int next_row(int row, int way) {                                        // the one below (1) or above (-1), round the page
     const int page = page_of(row), rows = rows_of(page);
     do row = first_of(page) + (row - first_of(page) + way + rows) % rows;
@@ -267,11 +274,11 @@ inline int next_row(int row, int way) {                                        /
 }
 constexpr int other_page(int row, int way) {                                   // the row beside it on the next one (1) or the one before (-1); the first page is not among them
     const int from = page_of(row);
-    if (!from || from == kMisc) return row;
+    if (!from || from >= kMisc) return row;
     const int to = (from - 1 + way + kPages - 1) % (kPages - 1) + 1, at = row - first_of(from), last = rows_of(to) - 1;
     return first_of(to) + (resets(row) || at > last ? last : at == last ? last - 1 : at);
 }
-constexpr const char *kPageNames[] = {"", "Camera", "Detail", "Effects", "System", ""};
+constexpr const char *kPageNames[] = {"", "Camera", "Detail", "Effects", "System", "", ""};
 constexpr int kTurnSpeeds[] = {50, 75, 100, 150, 200, 300}, kTurnSteps = 6;     // TURN SPEED in percent; 100 is what it was before there was a choice
 int turn_step();
 constexpr int kFilters = 5;       // steps of the texture filter above the original's: blended levels, then 2, 4, 8 and 16 places along a slant
@@ -286,6 +293,7 @@ int smooth_edges_were(Settings s);
 std::string effects_text();       // for the log
 constexpr int kHeights = 3;       // how many steps the camera can go up
 constexpr int kFov = 45, kFovStep = 5, kFovMost = 90;
+int animation_step();             // ANIMATION DETAIL from the least (0) to the most (4): the numbers in the file have another order, 0 is the usual
 int troop_step(), troop_steps(), fov_step(), fov_steps(), squad_step(), scale();  // where the settings stand
 bool wide();                      // the picture is 16:9
 bool off(int row);                // DW4_ORIGINAL=1 (tests) and the row has no say: drawn in grey
@@ -303,7 +311,7 @@ namespace camera {
 void input(const ps2::Cpu &c, std::uint32_t man, bool guard_begins, bool guards, std::uint32_t pad);  // a player's character gets his (CENTER CAMERA, TURN CAMERA)
 void raise(const ps2::Cpu &c, std::uint32_t view);      // the matrices of a view are about to be made
 void view_made(const ps2::Cpu &c, std::uint32_t view);  // they have been made
-void land(std::uint32_t clip, std::uint32_t to_screen);  // the land got its copy of them
+void land(std::uint32_t view, std::uint32_t clip, std::uint32_t to_screen);  // the land got its copy of them
 std::uint32_t angle_wanted(ps2::Cpu &), follows(ps2::Cpu &), follows_attack(ps2::Cpu &), ending_view(ps2::Cpu &);
 std::uint32_t scene_lines(ps2::Cpu &);  // SCENE BARS: a hook
 bool clash_before(std::uint32_t view, bool going);  // CLASH CAMERA: the game is about to move this view's camera, which gets its own place back; whether there is anything to do behind that
@@ -321,6 +329,14 @@ namespace enhanced {
 void every_frame();
 bool on();
 std::uint64_t view_number(std::uint32_t view);  // what the drawing list says where the land of a view is drawn and its people begin
+}
+
+// STEADY FOG (dw4ce_enhance.cpp): how foggy a place is and who is drawn does not change when the camera only turns
+namespace steady {
+bool fog(std::uint32_t view, float (&from)[3], float &add, float &by, float &more);  // whether it is on in a view: the place, and add + by / (distance + more)
+void view_begins(std::uint32_t view);                                      // the fog of a view is about to be made, and nothing of it is drawn yet
+bool land_far(std::uint32_t view, float &far);                             // how far along the camera's way pieces of the land are wanted; false: as ever
+bool person_far(ps2::Cpu &c, std::uint32_t view, std::uint32_t where, bool stays);  // the same for somebody: f21 how deep he is becomes how far, f0 up to where people are. `where`: his place in memory; stays: he is drawn already
 }
 
 // The flat pictures of a 16:9 picture: menus and displays (dw4ce_wide.cpp)
@@ -417,6 +433,7 @@ void every_frame();
 void view_begins(std::uint32_t view);
 void report();       // for DW4_COUNT
 std::uint32_t model_drawn(ps2::Cpu &);
+void weapon_drawn(ps2::Cpu &);  // in front of his weapons: s1 the one in the right hand, s0 in the left, 0: none
 }
 
 // People behind walls (dw4ce_hidden.cpp)
@@ -427,6 +444,7 @@ void report();  // for DW4_COUNT
 void totals(std::uint64_t &drawn, std::uint64_t &left_out);  // models since the start
 bool from_everyone(std::uint32_t record);  // the person of a drawing record is hidden in every view he is in
 std::uint32_t people_begin(ps2::Cpu &), person_listed(ps2::Cpu &), sun_asked(ps2::Cpu &), sun_laid(ps2::Cpu &);
+void tell(const std::pair<std::uint32_t, std::uint64_t> *writes, std::uint32_t count);  // registers of our own, into the drawing list
 }
 
 // Which squads are on the field, and where their people appear (dw4ce_squads.cpp)

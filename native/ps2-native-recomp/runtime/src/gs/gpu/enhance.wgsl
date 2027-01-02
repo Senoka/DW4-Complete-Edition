@@ -40,6 +40,8 @@ struct EnhanceView {
     field_x: vec4<f32>,      // its sides in the world; w: how much of the sun the grass takes, and of the sky
     field_y: vec4<f32>,
     lens: vec4<f32>,         // depth of field: from how far away on; the largest spot, in rows of dots; how much wider than high a dot is; places looked at
+    steady: vec4<f32>,       // fog by the real distance (gs.wgsl, steady): from where in the world, and w + steady_by.x / (distance + steady_by.y) is the curve; steady_by.x 0: the corners' own fog
+    steady_by: vec4<f32>,
 }
 
 @group(0) @binding(8) var<storage, read_write> e_marks: array<u32>;         // see "//G" in gs.wgsl
@@ -457,7 +459,10 @@ fn e_surfaces(@builtin(global_invocation_id) gid: vec3<u32>) {
     n = normalize(n + own * 1.0e-4);
     let to_eye = e.eye.xyz - e_place(px, py, 1.0 / one);
     let fogs = data[p + 11u];
-    let fog = clamp(dot(vec3<f32>(f32(fogs & 0xFFu), f32((fogs >> 8u) & 0xFFu), f32((fogs >> 16u) & 0xFFu)), w) / 255.0, 0.0, 1.0);
+    var fog = clamp(dot(vec3<f32>(f32(fogs & 0xFFu), f32((fogs >> 8u) & 0xFFu), f32((fogs >> 16u) & 0xFFu)), w) / 255.0, 0.0, 1.0);
+    if (e.steady_by.x != 0.0) {
+        fog = clamp((e.steady.w + e.steady_by.x / max(distance(e_place(px, py, 1.0 / one), e.steady.xyz) + e.steady_by.y, 1.0)) / 255.0, 0.0, 1.0);
+    }
     var info = fog;
     if ((data[p + 1u] & E_PEOPLE) != 0u) {
         info = info + 2.0;

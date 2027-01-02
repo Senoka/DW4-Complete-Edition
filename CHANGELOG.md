@@ -2,6 +2,27 @@
 
 What is new in each version, the newest first. The download is on the [releases page](../../releases/latest).
 
+## New in 1.32: steadier picture, and the characters of Samurai Warriors fight back in Empires
+
+**Fixed**
+
+- **Empires: the characters of Samurai Warriors did not attack** when the computer played them. They ran into you, blocked, and at most used their first charge attack. They fight with all their attacks now.
+- **Empires, scenes before a duel:** six of them stood there with their arms spread, and two were missing, with only their horse in the picture.
+- **Empires (widescreen): the frame of your life bar slid away to the right** while the camera looked towards the sun.
+- **FPS UNLOCK: land, hills and trees were missing at the edge of the picture** for a moment when the camera turned fast.
+- **FPS UNLOCK: the marks on the small map flickered.**
+
+**New settings, all off at first** (GRAPHICS and SETTINGS in both games, and SETTINGS in the pause of a battle)
+
+- (OPTIONAL) **STEADY FOG:** fog and soldiers go by their real distance from you. When you only turn the camera, nothing gets foggier or clearer, and far fewer soldiers come and go at the edge of what you can see. The sides of the picture are a little foggier than in the original.
+- (OPTIONAL) **ANIMATION DETAIL:** soldiers far away move in fewer steps and carry simpler weapons, for more speed in large battles (measured: 5 to 10 % on a fast PC). The highest step does the opposite: everybody moves as smoothly as can be.
+- (OPTIONAL) **BARS BY DISTANCE:** names and life bars of people far away get smaller.
+
+**With your disc of Samurai Warriors: Xtreme Legends (optional)**
+
+- **A page of its own in the options: SAMURAI WARRIORS.** It is only there when you have set the game up with that disc.
+- (OPTIONAL) **SKIP SILENT SCENES,** on that page: scenes in which one of its characters stands and has no voice go by on their own, and the game goes on after them as usual. This one is on at first. Switch it off to see them all.
+
 ## New in 1.31.1: a hotfix for created officers in Empires, and for short characters with long weapons
 
 **Fixed**

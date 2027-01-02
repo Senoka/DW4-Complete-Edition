@@ -214,6 +214,11 @@ struct {
 std::uint32_t far_asked(Cpu &c) {
     const std::uint32_t back = c.r[31].w[0];
     const bool soldiers = back == 0x1CB098 || back == 0x1CB208;
+    if (float far; back == 0x188D8C && steady::land_far(c.r[4].w[0], far)) return c.f[0] = std::bit_cast<std::uint32_t>(far), kReturn | back;
+    if (soldiers) {  // who is drawn already stays longer than somebody new comes: 0x1CC9B8 to 0x1CCB3C ask for the new ones
+        const std::uint32_t stack = c.r[29].w[0], asked = ld32(stack + 0x30);
+        if (back == 0x1CB098 ? steady::person_far(c, c.r[4].w[0], stack + 0x50, true) : steady::person_far(c, c.r[4].w[0], stack + 0x40, asked < 0x1CC980 || asked > 0x1CCB80)) return kReturn | back;
+    }
     const bool level = back == 0x188D8C || back == 0x190FA4 || back == 0x21AF24 || back == 0x21B004 || back == 0x21B270 || back == 0x21BF98;
     const float more = soldiers ? static_cast<float>(people_view()) : level ? level_view() : 1.0f;
     if (more <= 1.0f) return 0;
@@ -222,6 +227,9 @@ std::uint32_t far_asked(Cpu &c) {
 }
 // 0x1565A0, called by 0x12CCD4 only: the fog of the view a0 is made
 std::uint32_t fog_begins(Cpu &c) {
+    if (static const char *end = std::getenv("DW4_FOG_END"); end && ldf(kFog + c.r[4].w[0] * kFogSize) > static_cast<float>(std::atof(end)))  // tests: the fog is complete there already
+        stf(kFog + c.r[4].w[0] * kFogSize - 4, static_cast<float>(std::atof(end)) * 0.27f), stf(kFog + c.r[4].w[0] * kFogSize, static_cast<float>(std::atof(end)));
+    steady::view_begins(c.r[4].w[0]);
     if (level_view() <= 1.0f) return 0;
     g_fog.at = kFog + c.r[4].w[0] * kFogSize, g_fog.begins = ld32(g_fog.at - 4), g_fog.ends = ld32(g_fog.at);
     stf(g_fog.at - 4, ldf(g_fog.at - 4) * level_view()), stf(g_fog.at, ldf(g_fog.at) * level_view());
@@ -233,7 +241,7 @@ std::uint32_t fog_ends(Cpu &) {  // 0x12CCDC, behind that call
 }
 // 0x188B98: the matrices of the view s1 have been copied for drawing the level
 std::uint32_t level_matrices(Cpu &c) {
-    camera::land(kDrawn2, 0x565C80);
+    camera::land(c.r[17].w[0], kDrawn2, 0x565C80);
     if (level_view() <= 1.0f) return 0;
     const Depth depth(c.r[17].w[0]);
     depth.plain(kDrawn), depth.plain(kDrawn2);

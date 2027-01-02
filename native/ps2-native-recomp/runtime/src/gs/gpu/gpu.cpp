@@ -1128,6 +1128,7 @@ std::uint32_t f2u(float f) {
     return v;
 }
 
+std::uint32_t steady_table(const std::uint32_t *setups, std::size_t count);  // (below, behind make_setup)
 std::uint32_t push_params(const std::initializer_list<std::uint32_t> values) {
     std::array<std::uint32_t, kParamStride / 4> record{};
     std::size_t i = 0;
@@ -4167,8 +4168,10 @@ void flush_batch() {
             alias_serial = serial;
         }
     }
+    const std::uint32_t steady = steady_table(b.setups.data(), b.setups.size() / kSetupWords);
     const std::uint32_t param = push_params({tile_offset, prim_offset, setup_offset, lists.tiles, list_offset, snapshot_lo, snapshot_hi, snapshot_stride, snapshot_run, mip_offset,
                                              alias_list, alias_serial, alias_x, alias_y, alias_w, alias_h});
+    g_param_records[param][34] = steady;
     g_param_records[param][24] = means.lo, g_param_records[param][25] = means.hi, g_param_records[param][26] = means.at;
     note_raster(prims, lists.tiles, lists.total, snapshot);
     if (stat::g_on) {
@@ -5968,6 +5971,32 @@ void fmt_words(std::uint32_t psm, std::uint32_t bp, std::uint32_t bw, std::uint3
     out[4] = mask;
 }
 
+// Fog by the real distance (kSteadyFogRegister): the views of the last pictures, 1 to 7 in turns, as gs.wgsl's steady() reads them
+constexpr std::uint32_t kSteadyWords = 12, kSteadyPlaces = 8;
+struct Steady {
+    std::uint32_t words[kSteadyWords] = {};
+    std::uint64_t id = 0;
+    bool placed = false;
+} g_steady[kSteadyPlaces];
+
+void steady_place(std::uint32_t which, std::uint64_t xyoffset) {  // what the GS takes away from a corner's place is only known when something is drawn
+    Steady &k = g_steady[which % kSteadyPlaces];
+    if (k.placed) return;
+    k.placed = true;
+    k.words[0] = f2u(std::bit_cast<float>(k.words[0]) - static_cast<float>(xyoffset & 0xFFFFu) / 16.0f);
+    k.words[1] = f2u(std::bit_cast<float>(k.words[1]) - static_cast<float>((xyoffset >> 32) & 0xFFFFu) / 16.0f);
+}
+
+// Behind the set-ups of a batch, when one of them wants it: where the table lies in the data buffer, and 1 more. 0: none does
+std::uint32_t steady_table(const std::uint32_t *setups, std::size_t count) {
+    bool any = false;
+    for (std::size_t i = 0; i < count && !any; ++i) any = setups[i * kSetupWords + 21] >> 24;
+    if (!any) return 0;
+    std::uint32_t table[kSteadyWords * kSteadyPlaces];
+    for (std::uint32_t i = 0; i < kSteadyPlaces; ++i) std::memcpy(table + i * kSteadyWords, g_steady[i].words, sizeof g_steady[i].words);
+    return arena_append(table, sizeof table) + 1;
+}
+
 std::uint32_t make_setup(const State &st, std::uint64_t attr, std::uint32_t *w) {
     const Context &c = st.ctx[(attr >> 9) & 1u];
     std::uint32_t flags = 0;
@@ -6012,7 +6041,8 @@ std::uint32_t make_setup(const State &st, std::uint64_t attr, std::uint32_t *w) 
     w[18] = (static_cast<std::uint32_t>(c.clamp >> 4) & 0x3FFu) | ((static_cast<std::uint32_t>(c.clamp >> 14) & 0x3FFu) << 16);
     w[19] = (static_cast<std::uint32_t>(c.clamp >> 24) & 0x3FFu) | ((static_cast<std::uint32_t>(c.clamp >> 34) & 0x3FFu) << 16);
     w[20] = (static_cast<std::uint32_t>(st.texa) & 0xFFu) | ((static_cast<std::uint32_t>(st.texa >> 32) & 0xFFu) << 8);
-    w[21] = static_cast<std::uint32_t>(st.fogcol) & 0xFFFFFFu;
+    w[21] = static_cast<std::uint32_t>(st.fogcol);  // (the top byte: which of g_steady, 0 none)
+    if (w[21] >> 24) steady_place(w[21] >> 24, c.xyoffset);
     w[22] = g_clut_slot;
     w[23] = z_max(zpsm);
     w[24] = 0xFFFFFFFFu;
@@ -7476,6 +7506,18 @@ void load_clut(std::uint64_t tex0, std::uint64_t texclut) {
 }
 
 void texflush() { ++g_texflushes; }
+
+std::uint32_t steady_fog(std::uint64_t id) {
+    ps2::enhance::SteadyFog f;
+    if (!ps2::enhance::steady_fog_of(id, f) || !(f.z_near > 0) || !(f.scale[0] > 0) || !(f.scale[1] > 0)) return 0;
+    const std::uint32_t which = 1 + static_cast<std::uint32_t>(id % (kSteadyPlaces - 1));
+    if (Steady &k = g_steady[which]; k.id != id) {
+        k.id = id, k.placed = false;
+        const float all[kSteadyWords] = {f.middle[0], f.middle[1], 1 / f.scale[0], 1 / f.scale[1], f.z_far, 1 / f.z_near, f.from[0], f.from[1], f.from[2], f.add, f.by, f.more};
+        for (std::uint32_t i = 0; i < kSteadyWords; ++i) k.words[i] = f2u(all[i]);
+    }
+    return which;
+}
 
 void depth_view(const State &s, std::uint64_t id) {
     if (g_leaving_out) return;

@@ -13,7 +13,7 @@
 // horse hang together and are one job. The players, and whoever hangs on something else, stay with the loop. The cycles a pose costs are
 // taken from the main processor when the loop comes to it, as if it had been worked out there: the game's clock does not notice.
 //
-// Tests: DW4_CREW=0 no helpers, DW4_CREW_CHECK=<frame> tells what each pose writes outside its own memory. DW4_FAR=0 switches it off, DW4_FAR=all does it for everybody but the players; DW4_COUNT prints how many there are.
+// Tests: DW4_CREW=0 no helpers, DW4_CREW_CHECK=<frame> tells what each pose writes outside its own memory. DW4_FAR=0 switches it off, DW4_FAR=all does it for everybody but the players, DW4_FAR=none works out nobody's pose but the players' and riders' (what the poses cost); DW4_ANIMATION=<animation_detail>; DW4_COUNT prints how many there are.
 
 #include "dw4ce.hpp"
 #include "dw4ce_addresses.hpp"
@@ -23,11 +23,13 @@
 #include "ps2/memory.hpp"
 #include "ps2/side.hpp"
 #include "ps2/system.hpp"
+#include "ps2/video.hpp"
 
 #include <algorithm>
 #include <array>
 #include <atomic>
 #include <bit>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -59,7 +61,7 @@ void count(std::atomic<std::uint32_t> &n) {
 }
 
 int mode() {
-    static const int m = [] { const char *v = std::getenv("DW4_FAR"); return !v ? 1 : *v == 'a' ? 2 : std::atoi(v) != 0 ? 1 : 0; }();
+    static const int m = [] { const char *v = std::getenv("DW4_FAR"); return !v ? 1 : *v == 'a' ? 2 : *v == 'n' ? 3 : std::atoi(v) != 0 ? 1 : 0; }();
     return m;
 }
 
@@ -69,8 +71,48 @@ struct Matrix { float m[4][4]; };
 Matrix load(std::uint32_t at) { Matrix x; std::memcpy(&x, g_ram + at, sizeof x); return x; }
 void store(std::uint32_t at, const Matrix &x) { std::memcpy(g_ram + at, &x, sizeof x); }
 
+// ANIMATION DETAIL. How large somebody looks decides, not how far he is from the end of the view: his distance, longer with a wide field of view, shorter with a high
+// resolution (by its root: twice the lines do not make a step twice as easy to see). Medium, low and lowest: from where on his pose is worked out at every second, third, fourth and sixth frame.
+// His height in the picture is about 146,000 lines (of 448) divided by this, so 2,600 is an eighth of the picture
+constexpr float kFrom[3][4] = {{2600, 5200, 9000, 1e9f}, {1700, 3200, 5200, 9000}, {1000, 2000, 3200, 6000}};
+constexpr std::uint32_t kEvery[4] = {2, 3, 4, 6};
+constexpr float kNearPlayer = 800;              // whoever is this close to a player may strike him or be struck: in every frame
+constexpr std::uint32_t kFirstAttack = 150;     // (+0x40, his move) whoever strikes as well, however far: his weapon's way from picture to picture decides whom he hits. Without this rule 65 men fell in 20 seconds of one large battle at the lowest step, 156 at the usual one; with it 119 to 188
+constexpr std::uint32_t kFirstWithoutName = 0x132;  // (+0x19C of a character) officers with a name keep their steps twice as far
+constexpr std::uint32_t kHeld = 0x10 | 0xE20 | 0x8;  // of the battle's flags: a scene, or nobody plays just now
+
+float g_looks = 1;                              // what a distance is multiplied with in this frame
+float g_players[2][2];                          // x and z
+std::uint32_t g_players_there = 0;
+int g_detail = 0;                               // the setting, 0 in scenes
+
+void look_at_setting() {
+    const Settings &s = settings();
+    g_detail = s.animation && !(ld32(here().flags) & kHeld) ? s.animation : 0;
+    if (!g_detail) return;
+    g_looks = std::tan(static_cast<float>(s.fov) * 0.00872665f) / 0.41421356f * std::sqrt(2.0f / static_cast<float>(std::max<std::uint32_t>(video_scale(), 1)));
+    g_players_there = two_players() ? 2 : 1;
+    for (std::uint32_t i = 0; i < g_players_there; ++i) {
+        const std::uint32_t who = character_of(ld32(here().players + i * 4)), man = character(who < kMost ? who : i);
+        g_players[i][0] = ldf(man), g_players[i][1] = ldf(man + 8);
+    }
+}
+
+std::uint32_t seldom(std::uint32_t man, float away) {
+    if (ld16(man + 0x40) >= kFirstAttack) return 1;
+    const float x = ldf(man), z = ldf(man + 8);
+    for (std::uint32_t i = 0; i < g_players_there; ++i)
+        if (std::hypot(x - g_players[i][0], z - g_players[i][1]) < kNearPlayer) return 1;
+    away *= g_looks;
+    if (const std::uint32_t kind = ld32(man + 0x19C); kind < kFirstWithoutName || (kind >= 0x200 && running() == Game::Empires)) away *= 0.5f;
+    std::uint32_t frames = 1;
+    for (int k = 0; k < 4; ++k)
+        if (away > kFrom[g_detail - 1][k]) frames = kEvery[k];
+    return frames;
+}
+
 // At every how many frames his pose is worked out
-std::uint32_t frames_for(std::uint32_t record) {
+std::uint32_t frames_for(std::uint32_t record, std::uint32_t man) {
     float nearest = 1e9f, view = 0;
     for (std::uint32_t player = 0; player < 2; ++player) {
         const std::uint32_t place = ld32(record + player * 4);
@@ -81,8 +123,11 @@ std::uint32_t frames_for(std::uint32_t record) {
     }
     if (view <= 0) return 1;
     const float share = nearest / view;
-    if (settings().troops <= 192) return share < 2.0f ? 1 : 2;  // these cost half a millisecond a frame, and fewer steps are seen on a large screen
-    return share < 0.9f ? 1 : share < 1.6f ? 2 : share < 2.6f ? 3 : 4;
+    if (mode() == 3) return 1u << 30;
+    if (g_detail == 4) return 1;
+    const std::uint32_t set = g_detail ? seldom(man, nearest) : 1;
+    if (settings().troops <= 192) return std::max(set, share < 2.0f ? 1u : 2u);  // these cost half a millisecond a frame, and fewer steps are seen on a large screen
+    return std::max(set, share < 0.9f ? 1u : share < 1.6f ? 2u : share < 2.6f ? 3u : 4u);
 }
 
 }  // namespace
@@ -211,6 +256,7 @@ void forget() {
 // The poses of a frame begin
 std::uint32_t new_turn(Cpu &) {
     ++g_turn;
+    look_at_setting();
     hidden::look();
     far_models::every_frame();
     objects::every_frame();
@@ -230,8 +276,8 @@ std::uint32_t pose_wanted(Cpu &c) {
     Pose &p = g_poses[index];
     const bool unseen = hidden::from_everyone(record), back = p.hidden && !unseen;  // who comes into sight gets a fresh pose at once
     p.hidden = unseen;
-    const std::uint32_t frames = mode() == 2 || unseen ? 4 : back ? 1 : frames_for(record);
-    count(g_steps[frames]);
+    const std::uint32_t frames = mode() == 2 || unseen ? 4 : back ? 1 : frames_for(record, man);
+    count(g_steps[std::min(frames, 4u)]);
     const bool rides = ld8_wide(man + 0x1AF) != kNobody;  // his bones hang on those of his horse
     if (owner < 2 || rides || frames < 2 || !p.there || p.owner != owner || !ld8(record + 0x2C + before) || (g_turn + index) % frames == 0) return 0;
     c.r[here().pose_man].sd[0] = static_cast<std::int32_t>(man);
@@ -280,7 +326,7 @@ std::uint32_t pose_next(Cpu &c) {
 }
 
 void report() {
-    std::fprintf(stderr, "[far] poses worked out %u, carried along %u; people at every frame %u, 2nd %u, 3rd %u, 4th %u\n", g_full.load(), g_kept.load(), g_steps[1].load(), g_steps[2].load(), g_steps[3].load(), g_steps[4].load());
+    std::fprintf(stderr, "[far] poses worked out %u, carried along %u; people at every frame %u, 2nd %u, 3rd %u, 4th or 6th %u\n", g_full.load(), g_kept.load(), g_steps[1].load(), g_steps[2].load(), g_steps[3].load(), g_steps[4].load());
     g_full = g_kept = 0;
     for (auto &n : g_steps) n = 0;
 }

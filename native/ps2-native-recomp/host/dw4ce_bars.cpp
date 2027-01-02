@@ -13,6 +13,7 @@
 #include "dw4ce_draw.hpp"
 #include "dw4ce_empires.hpp"
 #include "dw4ce_force.hpp"
+#include "dw4ce_guest.hpp"
 
 #include "ps2/memory.hpp"
 #include "ps2/system.hpp"
@@ -137,10 +138,90 @@ void first_look() {
 struct Place {
     std::int32_t x, y;     // sixteenths of a dot across, of a half line down
     std::uint32_t z;
+    float size = 1;        // of what hangs on it
 };
+std::int32_t sized(int sixteenths, float size) { return size == 1 ? sixteenths : static_cast<std::int32_t>(std::lround(static_cast<float>(sixteenths) * size)); }
+
+// BARS BY DISTANCE. How large the name and the bar of the person who is drawn now are: worked out with the point over his head (point_of), used by the two routines right behind it
+// So far the original shows people: to where the fog of the view ends, each stage has its own (XL 0x1CC9F4, Empires 0x156580; TROOP DISTANCE goes beyond it), and where that is far off, as far as
+// it has soldiers around the player: seen from the camera they end at about 4,500, and with TROOP DISTANCE 3 at three times that (measured in the Yellow Turban Menace, 2027-01-02). The view is known by its matrix, which
+// the routine for names and bars has copied. Views have 64 bytes there, 36 for the fog
+// (Small ones begin somewhat nearer than that: a crowd at 3,500 is what hides the picture.)
+constexpr float kSoldiersEnd = 3000;
+float shown(std::uint32_t m) {
+    const bool empires = running() == Game::Empires;
+    for (std::uint32_t view = 0; view < 8; ++view) {
+        const std::uint32_t at = (empires ? 0x4C0970u : 0x45B6E0u) + view * 64;
+        std::uint32_t i = 0;
+        while (i < 64 && ld32(at + i) == ld32(m + i)) i += 4;
+        if (i == 64) return std::min(ldf((empires ? 0x508F1Cu : 0x490C1Cu) + view * 36), kSoldiersEnd);
+    }
+    return 0;
+}
+constexpr float kZoom = 355.78f, kZoomOfTwo = 223.33f;  // how strongly the original's view of 45 degrees enlarges, with one player and with two (half the height)
+constexpr float kSmallest = 1 / 3.0f, kSmallestName = 0.5f;  // at half its size a name can just be read: it stays so, and from there on the bar alone gets smaller
+float g_size = 1, g_name = 1;
+bool g_inside = false;             // the game's own routine is at work for us
+
+// `m`: the matrix from the world to the picture. What somebody measures in the picture is how strongly it enlarges by how far before the camera he stands
+float size_at(std::uint32_t m, float x, float y, float z) {
+    if (!settings().bars_by_distance) return 1;
+    std::array<float, 4> down{}, away{};
+    for (std::uint32_t i = 0; i < 4; ++i) down[i] = ldf(m + 4 + i * 16), away[i] = ldf(m + 12 + i * 16);
+    const float w = away[0] * x + away[1] * y + away[2] * z + away[3];
+    const float ends = shown(m);
+    if (w <= 0 || ends <= 0) return 1;
+    // the row for "down" holds the middle of the picture as well, along the direction of sight
+    const float along = down[0] * away[0] + down[1] * away[1] + down[2] * away[2];
+    const float zoom = std::hypot(down[0] - along * away[0], down[1] - along * away[1], down[2] - along * away[2]);
+    if (static const bool log = std::getenv("DW4_BAR_SIZES") != nullptr; log) std::fprintf(stderr, "[size] %llu away %.0f zoom %.2f of %.0f\n", static_cast<unsigned long long>(frame_count()), w, zoom, ends);
+    return std::clamp(zoom / (two_players() ? kZoomOfTwo : kZoom) * ends / w, kSmallest, 1.0f);
+}
+
+// A packet of the game's, just written for the point (x, y): every corner in it is brought nearer to that point. The game writes all of them anew for each picture
+void shrink(std::uint32_t at, std::uint32_t quads, std::int32_t x, std::int32_t y, float size) {
+    const auto corner = [&](std::uint32_t to) {
+        st16(to, static_cast<std::uint16_t>(x + sized(static_cast<std::int16_t>(ld16(to) - x), size)));
+        st16(to + 2, static_cast<std::uint16_t>(y + sized(static_cast<std::int16_t>(ld16(to + 2) - y), size)));
+    };
+    const std::uint32_t end = at + quads * 16;
+    while (at + 16 <= end) {
+        const std::uint64_t tag = ld64(at), regs = ld64(at + 8);
+        const std::uint32_t loops = tag & 0x7FFF, how = tag >> 58 & 3, many = (tag >> 60 & 15) ? tag >> 60 & 15 : 16;
+        at += 16;
+        if (how > 1) return;
+        for (std::uint32_t i = 0; i < loops * many && at + 8 <= end; ++i, at += how ? 8 : 16) {
+            const std::uint32_t reg = regs >> (i % many) * 4 & 15;
+            if (how ? reg == 4 || reg == 5 : reg == 14 && (ld32(at + 8) == 4 || ld32(at + 8) == 5)) corner(at);
+        }
+        at = (at + 15) & ~15u;
+    }
+}
+
+// The game's routine for a bar or a name does its work with a drawing list of ours, then what it made is shrunk and goes into the real one
+std::uint32_t shrunk(Cpu &c, std::uint32_t routine, std::uint32_t point, float size) {
+    const std::uint32_t list = c.r[4].w[0] & 0xFFFFFFF, to = ld32(list);
+    if (ld32(list + 8) || (to & 15)) return 0;
+    Guest g(c);
+    for (std::uint32_t i = 0; i < 0x40; i += 4) st32(g.scratch + i, 0);
+    st32(g.scratch, g.scratch + 0x20), g.arg(0, g.scratch);
+    g_inside = true, g.call(routine), g_inside = false;
+    const std::uint32_t sent = g.scratch + 0x20, quads = ld32(sent) & 0xFFFF, from = ld32(sent + 4);
+    if (static const bool log = std::getenv("DW4_BAR_PACKET") != nullptr; log) {
+        static int left = 6;
+        if (left-- > 0) {
+            std::fprintf(stderr, "[packet] of %X at %X, point %X %X, list %08X %08X %08X %08X moved %d\n", routine, from, ld32(point), ld32(point + 4), ld32(sent), ld32(sent + 4), ld32(sent + 8), ld32(sent + 12), static_cast<int>(ld32(g.scratch) - sent));
+            for (std::uint32_t i = 0; i < quads * 16; i += 16) std::fprintf(stderr, "[packet] %03X %016llX %016llX\n", i, static_cast<unsigned long long>(ld64(from + i)), static_cast<unsigned long long>(ld64(from + i + 8)));
+        }
+    }
+    shrink(from, quads, static_cast<std::int32_t>(ld32(point)), static_cast<std::int32_t>(ld32(point + 4)), size);
+    for (std::uint32_t i = 0; i < 16; i += 4) st32(to + i, ld32(sent + i));
+    st32(list, to + 16);
+    return c.r[31].w[0] | kReturn;
+}
 void put(Packet &p, std::uint32_t reg, std::uint64_t v) { p.two(v, reg); }
 std::uint64_t corner(const Place &o, int x, int y) {  // x in dots, y in lines of the whole picture
-    return static_cast<std::uint64_t>(o.z) << 32 | static_cast<std::uint64_t>(static_cast<std::uint32_t>(o.y + y * 8) & 0xFFFF) << 16 | (static_cast<std::uint32_t>(o.x + x * 16) & 0xFFFF);
+    return static_cast<std::uint64_t>(o.z) << 32 | static_cast<std::uint64_t>(static_cast<std::uint32_t>(o.y + sized(y * 8, o.size)) & 0xFFFF) << 16 | (static_cast<std::uint32_t>(o.x + sized(x * 16, o.size)) & 0xFFFF);
 }
 std::uint64_t dot(int u, int v) { return static_cast<std::uint64_t>(v * 16 + 8) << 16 | static_cast<std::uint64_t>(u * 16 + 8); }
 std::uint64_t colour(std::uint32_t rgb, std::uint32_t alpha) { return 0x3F80000000000000ull | static_cast<std::uint64_t>(alpha) << 24 | rgb; }
@@ -162,7 +243,7 @@ void field(Packet &p, const Place &o, int x, int y, int wide, int high, std::uin
 
 // A block of the strip, from a to b in sixteenths of a dot
 void block(Packet &p, const Place &o, int a, int b, int y, int high, std::uint32_t rgb, std::uint32_t alpha) {
-    const auto at = [&](int x, int line) { return static_cast<std::uint64_t>(o.z) << 32 | static_cast<std::uint64_t>(static_cast<std::uint32_t>(o.y + line * 8) & 0xFFFF) << 16 | (static_cast<std::uint32_t>(o.x + x) & 0xFFFF); };
+    const auto at = [&](int x, int line) { return static_cast<std::uint64_t>(o.z) << 32 | static_cast<std::uint64_t>(static_cast<std::uint32_t>(o.y + sized(line * 8, o.size)) & 0xFFFF) << 16 | (static_cast<std::uint32_t>(o.x + sized(x, o.size)) & 0xFFFF); };
     put(p, 0x00, 0x44), put(p, 0x01, colour(rgb, alpha));
     put(p, 0x05, at(a, y)), put(p, 0x05, at(b, y)), put(p, 0x05, at(a, y + high)), put(p, 0x05, at(b, y + high));
 }
@@ -201,7 +282,7 @@ std::uint32_t asked_empires(Cpu &c) {
 }
 
 // The point over the head of the person who is drawn (sp + 0x250) is ready and about to be brought onto the picture: XL 0x19AC40, Empires 0x195BB4. For a squad it is the one its bar floats at
-std::uint32_t point_of(Cpu &c, std::uint32_t who) {
+std::uint32_t squad_point(Cpu &c, std::uint32_t who) {
     if (settings().bars != 1) return 0;
     const Squad *s = squad_shown_by(who);
     const auto it = s ? g_floats.find(s->at) : g_floats.end();
@@ -220,6 +301,14 @@ std::uint32_t point_of(Cpu &c, std::uint32_t who) {
     return 0;
 }
 
+std::uint32_t point_of(Cpu &c, std::uint32_t who) {
+    squad_point(c, who);
+    const std::uint32_t at = c.r[29].w[0] + 0x250;
+    g_size = size_at(c.r[29].w[0] + 0x1C0, ldf(at), ldf(at + 4), ldf(at + 8));
+    g_name = std::max(g_size, kSmallestName);
+    return 0;
+}
+
 // The nearer a squad is, the higher its bar stands, up to the upper edge of the picture: else it would hang right before the player (the owner, 2026-12-29). Those near keep some of their
 // distance to one another. In sixteenths of a half line, 0x8000 is the middle of the picture
 std::int32_t risen(std::int32_t y, std::uint32_t squad) {
@@ -232,8 +321,9 @@ std::int32_t risen(std::int32_t y, std::uint32_t squad) {
 
 // The routine for a bar: a1 its packet, a2 the most and a3 the life he has, t0 the side (0 the player's), t1 how clear, t2 the point over his head. The person is the caller's.
 std::uint32_t draw_bar(Cpu &c, std::uint32_t who) {
+    if (g_inside) return 0;
     const bool squads = settings().bars == 1;
-    if (!settings().bars) return 0;
+    if (!settings().bars) return g_size < 1 ? shrunk(c, running() == Game::Empires ? 0x195E90 : 0x19AEA0, c.r[10].w[0], g_size) : 0;
     const Squad *s = squads ? squad_shown_by(who) : nullptr;
     if (squads && !s) return 0;
     const std::uint32_t buffer = ld32(0x70003FF0) & 1, clear = std::min(c.r[9].w[0] & 0xFF, 0x80u), point = c.r[10].w[0];
@@ -248,9 +338,9 @@ std::uint32_t draw_bar(Cpu &c, std::uint32_t who) {
     const int life = squads ? (static_cast<std::int16_t>(ld16(man + 0x1DE)) + 15) >> 4 : static_cast<int>(static_cast<std::int32_t>(c.r[7].w[0])), full = std::max<int>(squads ? ld16(man + 0x1DC) : static_cast<int>(c.r[6].w[0]), 1);
     const int kWide = squads ? kPanel : std::clamp(full / 4, 10, 100) + 2 * kIn;  // a person's is as long as in the games: a dot for four of the life he can have
     const int high = height(most), below = high - kHigh;  // what stands below the bar
-    Place o{static_cast<std::int32_t>(ld32(point) & ~15u), static_cast<std::int32_t>(ld32(point + 4) & ~7u), ld32(point + 8)};
-    if (!squads) o.x -= kIn * 16;  // it begins where the game's does
-    else o.y = risen(o.y, s->at), o.x -= kWide / 2 * 16, o.y -= (high + 6) * 8;  // in the middle over him, the lower edge a little above the point where the old bar began
+    Place o{static_cast<std::int32_t>(ld32(point) & ~15u), static_cast<std::int32_t>(ld32(point + 4) & ~7u), ld32(point + 8), g_size};
+    if (!squads) o.x -= sized(kIn * 16, o.size);  // it begins where the game's does
+    else o.y = risen(o.y, s->at), o.x -= sized(kWide / 2 * 16, o.size), o.y -= sized((high + 6) * 8, o.size);  // in the middle over him, the lower edge a little above the point where the old bar began
     const std::uint32_t rgb = force::is_mine(who) ? 0x30A838u : c.r[8].w[0] ? 0x2D14B8u : 0xD87A24u;  // green his own, red the enemy, blue the others of his side, as on the map
     Packet p(kOurs + buffer * kRoom + g_used);
     const std::uint32_t tag = p.at;
@@ -284,9 +374,11 @@ std::uint32_t draw_bar(Cpu &c, std::uint32_t who) {
 
 // The routine for a name: a2 whose, t1 the point. With our bar the name stands in the middle above it
 std::uint32_t draw_name(Cpu &c, std::uint32_t who) {
-    if (settings().bars != 1) return 0;
+    if (g_inside) return 0;
+    const auto made = [&] { return g_name < 1 ? shrunk(c, running() == Game::Empires ? 0x196060 : 0x19B080, c.r[9].w[0], g_name) : 0; };
+    if (settings().bars != 1) return made();
     const Squad *s = squad_shown_by(who);
-    if (!s) return 0;
+    if (!s) return made();
     int wide = 0;
     // (the names of bodyguards have numbers from 356 on and are in no table, only in the picture with all names: about 60 dots wide)
     const std::uint32_t text = c.r[6].w[0] < 356 ? ld32(here().names + c.r[6].w[0] * 4) : 0, widths = running() == Game::Empires ? 0x374C60u : draw::kFontWidths;
@@ -297,9 +389,9 @@ std::uint32_t draw_name(Cpu &c, std::uint32_t who) {
     const std::uint32_t from = c.r[9].w[0], to = kOurs + 2 * kRoom + next++ % 256 * 16;
     for (std::uint32_t i = 0; i < 16; i += 4) st32(to + i, ld32(from + i));
     const int high = height(std::clamp(g_most[s->at], 1, kLeast));
-    st32(to, ld32(to) - static_cast<std::uint32_t>(wide * 8)), st32(to + 4, static_cast<std::uint32_t>(risen(static_cast<std::int32_t>(ld32(to + 4)), s->at) - (high + 6) * 8));
+    st32(to, ld32(to) - static_cast<std::uint32_t>(sized(wide * 8, g_name))), st32(to + 4, static_cast<std::uint32_t>(risen(static_cast<std::int32_t>(ld32(to + 4)), s->at) - sized((high + 6) * 8, g_size)));
     c.r[9].sd[0] = static_cast<std::int32_t>(to);
-    return 0;
+    return made();
 }
 
 // MORALE. Beside the name of the enemy at the top both games show the morale of his army, a star for each hundred, up to eight, in two short rows (XL 0x1882B0, Empires 0x1831A0). In Dynasty

@@ -18,6 +18,7 @@
 #include "dw4ce_force.hpp"
 #include "dw4ce_addresses.hpp"
 #include "dw4ce_swguards.hpp"
+#include "dw4ce_silent.hpp"
 #include "dw4ce_swlead.hpp"
 #include "dw4ce_bars.hpp"
 #include "dw4ce_clash.hpp"
@@ -625,9 +626,12 @@ std::uint32_t attack_turns(Cpu &c) {
     return ENTER(0x1C00D0);
 }
 
-std::uint32_t fog_far(Cpu &) { return g_applied.level ? 0xFA000u : 0u; }
+std::uint32_t fog_far(Cpu &c) {
+    if (float far; c.r[31].w[0] == 0x18E0DC && steady::land_far(c.r[4].w[0], far)) return c.f[0] = std::bit_cast<std::uint32_t>(far), 1u | 0x18E0DC;
+    return g_applied.level ? 0xFA000u : 0u;
+}
 std::uint32_t level_matrices(Cpu &c) {
-    camera::land(0x4EA9A0, 0x4EA920);
+    camera::land(c.r[16].w[0], 0x4EA9A0, 0x4EA920);
     if (!g_applied.level) return 0;
     set(c, 4, c.r[4].w[0] - 0x56A0u);
     return enter(c, 0x18DEC8, 0xFA2D8);
@@ -640,6 +644,7 @@ std::uint32_t camera_matrices(Cpu &c) {
 }
 std::uint32_t camera_made(Cpu &c) { return camera::view_made(c, c.r[16].w[0]), 0; }  // 0x13924C, behind that call
 std::uint32_t fog_curve_menu(Cpu &c) {
+    steady::view_begins(3);
     if (!g_applied.level) return 0;
     set(c, 4, 3);
     return enter(c, 0x12C95C, 0xFA12C);
@@ -662,6 +667,7 @@ void tell_fog(std::uint32_t view) {  // DW4_FOG=1: whenever it changes, for test
 }
 std::uint32_t fog_curve_view(Cpu &c) {
     tell_fog(c.r[4].w[0] < 8 ? c.r[16].w[0] : 0);
+    steady::view_begins(c.r[16].w[0]);
     if (!g_applied.level) return 0;
     c.r[4].d[0] = c.r[16].d[0];
     return enter(c, 0x12CAA4, 0xFA12C);
@@ -679,13 +685,17 @@ void tell_beyond(Cpu &c, std::uint32_t view) {  // DW4_FOG=1: how many are drawn
     const float away = std::bit_cast<float>(c.f[21]), ends = ldf(kFog + view * kFogSize + 12) * static_cast<float>(settings().level_view), x = std::bit_cast<float>(ld32(c.r[16].w[0]));
     if (away > ends && away < ends * static_cast<float>(settings().troop_view) && std::fabs(x) < std::bit_cast<float>(c.f[23])) ++n, most = std::max(most, away);
 }
+// Behind a question for somebody who is drawn already the game comes back to one of these; the others ask for somebody who could be
+bool stays(std::uint32_t back) { return back < 0x1CE400 || back > 0x1CE640; }
 std::uint32_t troop_far_a(Cpu &c) {
+    if (steady::person_far(c, c.r[18].w[0], c.r[29].w[0] + 0x50, true)) return ENTER(0x1CC9FC);
     if (!g_applied.troop) return 0;
     tell_beyond(c, c.r[18].w[0]);
     c.r[4].d[0] = c.r[18].d[0];
     return enter(c, 0x1CC9F4, 0xFA800);
 }
 std::uint32_t troop_far_b(Cpu &c) {
+    if (steady::person_far(c, c.r[17].w[0], c.r[29].w[0] + 0x40, stays(ld32(c.r[29].w[0] + 0x30)))) return ENTER(0x1CCB64);
     if (!g_applied.troop) return 0;
     tell_beyond(c, c.r[17].w[0]);
     c.r[4].d[0] = c.r[17].d[0];
@@ -801,6 +811,7 @@ constexpr Hook kHooks[] = {
     HOOK(0x12CBA0, [](Cpu &c) { dw5::scene_rows(false); return swslow::begins(c); }),
     HOOK(0x12D1F0, [](Cpu &c) { dw5::scene_rows(false); return swslow::begins(c); }),
     HOOK(0x12D2D0, [](Cpu &) { dw5::scene_rows(true); return 0u; }),  // (the pictures of a scene go this way, and only these: 0x12C500)
+    HOOK(0x20BAF0, silent::scene_xl),
     HOOK(0x1C7140, [](Cpu &c) { return dw5::in_scene(c, 0x1C7140, c.r[4].w[0], c.r[5].w[0]); }),
     HOOK(0x2099C0, [](Cpu &c) { const std::uint32_t who = ld16(c.r[4].w[0] + 2); return dw5::in_scene(c, 0x2099C0, who, ld32(ld32(here().characters) + who * here().character_size + 0x19C)); }),
     HOOK(0x1C0190, swslow::goes_on),
@@ -881,7 +892,7 @@ constexpr Hook kHooks[] = {
     HOOK(0x1E37F8, swguards::bolt_drawn),
     HOOK(0x1CF0BC, [](Cpu &c) { swguards::weapon_given(c); return dw5::weapon_given(c); }),
     HOOK(0x1DE1C0, [](Cpu &c) { const std::uint32_t to = swguards::weapon_of_whom(c); return to ? to : dw5::weapon_of_whom(c); }),
-    HOOK(0x1DE410, dw5::weapon_drawn),
+    HOOK(0x1DE410, [](Cpu &c) { const std::uint32_t to = dw5::weapon_drawn(c); far_models::weapon_drawn(c); return to; }),
     HOOK(0x1DE728, dw5::weapon_was_drawn),
     HOOK(0x145CF0, dw5::weapon_named),
     HOOK(0x130B70, dw5::weapon_picture),
@@ -1269,7 +1280,7 @@ const Settings &settings() {
         o.unique = false;
         o.whistle = 0;
         o.fixes = false;
-        o.samurai = false;
+        o.samurai = o.skip_silent = false;
         o.clash_bar = o.clash_camera = o.clash_wave = false;
         o.scene_bars = o.gate_walls = true;
         return o;
@@ -1281,7 +1292,7 @@ const Settings &settings() {
 void settings_from_environment() {
     const auto number = [](const char *name, int &value) { if (const char *v = std::getenv(name)) value = std::atoi(v); };
     Settings &s = chosen();
-    number("DW4_HEIGHT", s.height), number("DW4_LEVEL_VIEW", s.level_view), number("DW4_TROOP_VIEW", s.troop_view), number("DW4_DETAIL", s.detail), number("DW4_SCENERY", s.objects), number("DW4_TROOPS", s.troops), number("DW4_SQUAD", s.squad), number("DW4_POWER", s.power), number("DW4_SOUNDS", s.sounds), number("DW4_SOUND_DISTANCE", s.reach), number("DW4_FOV", s.fov);
+    number("DW4_HEIGHT", s.height), number("DW4_LEVEL_VIEW", s.level_view), number("DW4_TROOP_VIEW", s.troop_view), number("DW4_DETAIL", s.detail), number("DW4_ANIMATION", s.animation), number("DW4_SCENERY", s.objects), number("DW4_TROOPS", s.troops), number("DW4_SQUAD", s.squad), number("DW4_POWER", s.power), number("DW4_SOUNDS", s.sounds), number("DW4_SOUND_DISTANCE", s.reach), number("DW4_FOV", s.fov);
     if (on("DW4_CROWDED")) s.crowded = true;
     if (on("DW4_ORIGINAL")) s.original = true, hold_widescreen(true);  // to compare with: nothing of ours, whatever the settings say. A row of the menus up to 1.13
 }

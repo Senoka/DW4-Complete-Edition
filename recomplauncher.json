@@ -160,6 +160,14 @@
       "defaults": {"ally_bars": "0"}
     },
     {
+      "id": "bars_by_distance",
+      "label": "Bars by Distance",
+      "group": "Game",
+      "help": "Names and life bars over people far away get smaller, as the people do. Off: all have one size, as in the original.",
+      "choices": [{"label": "On", "set": {"bars_by_distance": "1"}}, {"label": "Off", "set": {"bars_by_distance": "0"}}],
+      "defaults": {"bars_by_distance": "0"}
+    },
+    {
       "id": "health_bars",
       "label": "Health Bars",
       "group": "Game",
@@ -246,6 +254,14 @@
       "help": "You do not get through the gates that reinforcements come from, as in the original. Off: you can go through them, on foot and on a horse. Nobody else changes.",
       "choices": [{"label": "On", "set": {"gate_walls": "1"}}, {"label": "Off", "set": {"gate_walls": "0"}}],
       "defaults": {"gate_walls": "1"}
+    },
+    {
+      "id": "skip_silent_scenes",
+      "label": "Skip Silent Scenes",
+      "group": "Game",
+      "help": "Only with the disc of Samurai Warriors. A scene of the story with one of its characters in it, in which he has no voice, goes by as if you had pressed START. Off: every scene is played.",
+      "choices": [{"label": "On", "set": {"skip_silent_scenes": "1"}}, {"label": "Off", "set": {"skip_silent_scenes": "0"}}],
+      "defaults": {"skip_silent_scenes": "1"}
     },
     {
       "id": "weapon_loot",
@@ -445,6 +461,14 @@
       "defaults": {"troop_distance": "1"}
     },
     {
+      "id": "steady_fog",
+      "label": "Steady Fog",
+      "group": "Picture",
+      "help": "Turning the camera changes neither the fog nor who is drawn. Off: both go by the camera, as in the original.",
+      "choices": [{"label": "On", "set": {"steady_fog": "1"}}, {"label": "Off", "set": {"steady_fog": "0"}}],
+      "defaults": {"steady_fog": "0"}
+    },
+    {
       "id": "detail_distance",
       "label": "Soldier Detail",
       "group": "Picture",
@@ -457,6 +481,20 @@
         {"label": "Everywhere", "set": {"detail_distance": "5"}}
       ],
       "defaults": {"detail_distance": "1"}
+    },
+    {
+      "id": "animation_detail",
+      "label": "Animation Detail",
+      "group": "Picture",
+      "help": "How smoothly distant soldiers move. Medium and below: less often and with simpler weapons, which is faster. Full: everybody in every picture, which is slower.",
+      "choices": [
+        {"label": "Lowest", "set": {"animation_detail": "3"}},
+        {"label": "Low", "set": {"animation_detail": "2"}},
+        {"label": "Medium", "set": {"animation_detail": "1"}},
+        {"label": "Normal", "set": {"animation_detail": "0"}},
+        {"label": "Full", "set": {"animation_detail": "4"}}
+      ],
+      "defaults": {"animation_detail": "0"}
     },
     {
       "id": "scenery_detail",

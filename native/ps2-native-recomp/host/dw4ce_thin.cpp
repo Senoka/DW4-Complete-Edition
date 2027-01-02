@@ -70,6 +70,7 @@ struct Model {
     std::vector<std::array<Quad, 4>> materials;  // the first four quadwords of a batch
     std::uint32_t most_quads = 0, most_corners = 0, unpack = 0, mscal = 0;
     int alive = 0;
+    bool rigid = false;
 };
 
 float as_float(std::uint32_t w) { float f; std::memcpy(&f, &w, 4); return f; }
@@ -187,6 +188,25 @@ bool read(const Source &source, Model &m) {
     for (int t = 0; t < m.alive; ++t)
         for (int c : m.triangles[t].c) m.points[m.corners[c].point].triangles.push_back(t);
     return m.alive > 0;
+}
+
+// A weapon's batches (the mark of a corner that ends no triangle stands behind its normal) in the order a body has them, everything on bone 0; false when they are not as expected
+bool as_body(std::vector<std::uint32_t> &part) {
+    std::vector<std::uint32_t> to = part;
+    if (!batches(part, [&](const Quad *q, std::uint32_t n, std::uint32_t, std::uint32_t) {
+            const std::uint32_t count = q[3][0] & 0x7FFFu;
+            if (n < 7 || n != 4 + count * 3) return false;
+            auto *out = reinterpret_cast<Quad *>(to.data() + (reinterpret_cast<const std::uint32_t *>(q) - part.data()));
+            for (std::uint32_t i = 0; i < count; ++i) {
+                const std::uint32_t mark = q[4 + count + i * 2][3];
+                if (q[4 + i][2] || q[4 + i][3] || (mark & ~0x8000u)) return false;
+                out[4 + i * 3] = q[4 + i], out[5 + i * 3] = q[4 + count + i * 2], out[6 + i * 3] = q[5 + count + i * 2];
+                out[4 + i * 3][2] = mark, out[4 + i * 3][3] = 1, out[5 + i * 3][3] = 0;
+            }
+            return true;
+        })) return false;
+    part = std::move(to);
+    return true;
 }
 
 struct Thinner {
@@ -395,6 +415,18 @@ Thin write(const Model &m) {
             head[3][0] = 0x8000u | static_cast<std::uint32_t>(batch.size());
             const auto put = [&](const Quad &q) { out.words.insert(out.words.end(), q.begin(), q.end()); };
             for (const Quad &q : head) put(q);
+            if (m.rigid) {
+                for (int c : batch) {
+                    Quad first = m.corners[c & 0x7FFFFFFF].q[0];
+                    first[2] = first[3] = 0;
+                    put(first);
+                }
+                for (int c : batch) {
+                    Quad normal = m.corners[c & 0x7FFFFFFF].q[1];
+                    normal[3] = c < 0 ? 0x8000u : 0u;
+                    put(normal), put(m.corners[c & 0x7FFFFFFF].q[2]);
+                }
+            } else
             for (int c : batch) {
                 const Corner &k = m.corners[c & 0x7FFFFFFF];
                 Quad first = k.q[0];
@@ -455,13 +487,25 @@ Thin write(const Model &m) {
 
 std::uint32_t triangles_of(const Source &source) {
     Model m;
+    if (source.rigid) {
+        Source body = source;
+        for (auto &part : body.parts)
+            if (!as_body(part)) return 0;
+        return read(body, m) ? static_cast<std::uint32_t>(m.alive) : 0;
+    }
     return read(source, m) ? static_cast<std::uint32_t>(m.alive) : 0;
 }
 
 std::vector<Thin> make(const Source &source, std::span<const float> shares) {
     Model m;
     std::vector<Thin> out;
-    if (!read(source, m)) return out;
+    if (source.rigid) {
+        Source body = source;
+        for (auto &part : body.parts)
+            if (!as_body(part)) return out;
+        m.rigid = true;
+        if (!read(body, m)) return out;
+    } else if (!read(source, m)) return out;
     const int all = m.alive;
     Thinner thinner(m);
     thinner.begin();

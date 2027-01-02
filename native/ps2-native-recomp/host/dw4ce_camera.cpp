@@ -43,6 +43,11 @@ enum Kind { to_screen = 0, clip_copy = 2, cull = 3, clip = 4, screen = 5 };  // 
 constexpr float kNarrow = 0.75f;        // 4:3 in 16:9
 // so much more of the land with pictures in between, whose camera stands a little elsewhere (DW4_BESIDE=1: none, for tests)
 const float kBeside = std::getenv("DW4_BESIDE") ? static_cast<float>(std::atof(std::getenv("DW4_BESIDE"))) : 1.25f;
+// A picture in between sees the land as it was cut for the next one, from where the camera looked up to a whole step before: the faster it turns the more has to be there beside the picture (a player's clip,
+// 2027-01-02: white wedges at the edge while the camera swung round). How far each view turned in the last step, in radians
+struct Turned { float across = 0, down = 0, by = 0, by_down = 0; std::uint64_t when = 0; };
+std::array<Turned, 3> g_turned;
+struct Wider { float across = 1, down = 1; };
 
 constexpr std::uint32_t kPitch = 0x20, kTurn = 0x24, kPlace = 0x30, kLooksAt = 0x70, kLines = 0xDC;  // looking down is a pitch below 0, and y grows downwards
 constexpr float kDegree = std::numbers::pi_v<float> / 180.0f;
@@ -110,6 +115,14 @@ void around(const Cpu &c, std::uint32_t at, std::uint32_t man, float step, bool 
 void turns(const Cpu &c, std::uint32_t at, std::uint32_t player) {
     Turning &t = g_turn[player];
     if (t.read + 4 < frame_count() || t.read > frame_count()) return;
+    static const float spin = std::getenv("DW4_SPIN") ? static_cast<float>(std::atof(std::getenv("DW4_SPIN"))) : 0;  // for tests: so many degrees in every picture, whatever stands there
+    if (spin != 0) {  // and he stays where he was
+        static std::array<float, 3> was{};
+        static std::uint32_t whose = 0;
+        for (std::uint32_t i = 0; i < 3; ++i) whose == t.man ? stf(t.man + i * 4, was[i]) : void(was[i] = ldf(t.man + i * 4));
+        whose = t.man;
+        return around(c, at, t.man, spin * kDegree, false);
+    }
     if (t.across != 0) return around(c, at, t.man, t.across * kAcross * kDegree, true);
     if (t.left <= 0) return;
     --t.left;
@@ -410,8 +423,37 @@ void raise(const Cpu &c, std::uint32_t view) {
                      r.below, r.by, h.x, h.y, h.z);
 }
 
+// Half the picture, across and down, as far as it is seen without any of this
+std::array<float, 2> half_seen(std::uint32_t view) {
+    const std::uint32_t at = record(view);
+    const float half = std::tan((ldf(at + kAngle) + ldf(at + kAngleMore)) * std::numbers::pi_v<float> / 360.0f);
+    return {std::atan(g_options.widescreen ? half / kNarrow : half), std::atan(half * 0.75f * static_cast<float>(ld32(at + kLines)) / 224.0f)};
+}
+Wider beside(std::uint32_t view) {
+    if (!between::on()) return {};
+    if (view >= g_turned.size() || !(kBeside > 1.0f)) return {kBeside, kBeside};
+    const Turned &t = g_turned[view];
+    if (t.by + t.by_down < 0.02f) return {kBeside, kBeside};
+    constexpr float kMost = 1.4f, kSpare = 1.1f, kWidest = 5.0f;  // no further than 80 degrees to a side
+    const auto [x, y] = half_seen(view);
+    const float to = std::min(x + t.by, kMost), across = std::tan(to) / std::tan(x) * kSpare, rise = std::cos(x) / std::cos(to), down = rise * std::tan(std::min(y + t.by_down, kMost)) / std::tan(y) * kSpare;
+    return {std::clamp(across, kBeside, kWidest), std::clamp(down, kBeside, kWidest)};
+}
+void turned(std::uint32_t view) {
+    if (view >= g_turned.size()) return;
+    constexpr float kCut = 0.45f;  // more than that in one step is taken for another camera (between.inl, `same_way`), and nothing is put in between
+    Turned &t = g_turned[view];
+    const std::uint32_t at = record(view);
+    const std::uint64_t now = frame_count();
+    if (now == t.when) return;
+    const float across = ldf(at + kTurn), down = ldf(at + kPitch), by = std::fabs(std::remainder(across - t.across, 2 * std::numbers::pi_v<float>)), by_down = std::fabs(std::remainder(down - t.down, 2 * std::numbers::pi_v<float>));
+    const bool follows = t.when + 8 >= now && by < kCut && by_down < kCut;
+    t = {across, down, follows ? by : 0.0f, follows ? by_down : 0.0f, now};
+}
+
 void view_made(const Cpu &c, std::uint32_t view) {
     trace(view);
+    turned(view);
     // DW4_TRACE_VIEW: where the first view stands in every picture, and where the player does (y grows downwards)
     static const bool where = std::getenv("DW4_TRACE_VIEW") != nullptr;
     if (where && view == 0 && ld32(here().characters)) {
@@ -438,16 +480,18 @@ void view_made(const Cpu &c, std::uint32_t view) {
 // The land's own copy of the matrices, just made. What reaches far out of the picture close to the camera is cut there, exactly at the picture's edge
 // (what does not is left to the scissor): a picture in between would show nothing beyond it. So it is cut further out, and the step from there to the
 // screen makes up for it: every place stays the same.
-void land(std::uint32_t clip, std::uint32_t to_screen) {
+void land(std::uint32_t view, std::uint32_t clip, std::uint32_t to_screen) {
     if (!between::on()) return;
-    for (std::uint32_t row = 0; row < 64; row += 16)
-        for (std::uint32_t n = 0; n < 8; n += 4) stf(clip + row + n, ldf(clip + row + n) / kBeside);
-    for (const std::uint32_t n : {0x00u, 0x14u}) stf(to_screen + n, ldf(to_screen + n) * kBeside);
+    const Wider by = beside(view);
+    for (std::uint32_t row = 0; row < 64; row += 16) stf(clip + row, ldf(clip + row) / by.across), stf(clip + row + 4, ldf(clip + row + 4) / by.down);
+    stf(to_screen, ldf(to_screen) * by.across), stf(to_screen + 0x14, ldf(to_screen + 0x14) * by.down);
+    static const bool tell = std::getenv("DW4_TRACE_BESIDE") != nullptr;
+    if (tell) std::fprintf(stderr, "[beside] %llu: view %u turned %.3f %.3f, cut at %.2f %.2f\n", static_cast<unsigned long long>(frame_count()), view, view < 3 ? g_turned[view].by : 0.0f, view < 3 ? g_turned[view].by_down : 0.0f, by.across, by.down);
 }
 
 // How wide the view a0 is, in radians: which pieces of the level are drawn is found out by it
 std::uint32_t angle_wanted(Cpu &c) {
-    const float across = (g_options.widescreen ? 1 / kNarrow : 1.0f) * (between::on() ? kBeside : 1.0f);
+    const float across = (g_options.widescreen ? 1 / kNarrow : 1.0f) * beside(c.r[4].w[0]).across;
     if (across == 1.0f) return 0;
     const std::uint32_t at = record(c.r[4].w[0]);
     const float half = (ldf(at + kAngle) + ldf(at + kAngleMore)) * std::numbers::pi_v<float> / 360.0f;

@@ -131,6 +131,7 @@ struct Camera {
 };
 struct Message { std::uint32_t type, bytes, arg0, arg1; std::size_t at; std::uint32_t strips, strips_to; std::int32_t kept; };
 struct Group { std::uint32_t who, from, to; };
+struct Leap { std::uint32_t corner; float went[2]; };  // one piece of a flat strip that was not taken along: its first corner, and how far it is from its place in the picture before, dots
 
 struct Take {
     std::unique_ptr<std::uint8_t[]> bytes;
@@ -142,6 +143,7 @@ struct Take {
     std::vector<Four> from;            // x w, y w, z w, w in the picture before
     std::vector<Camera> cameras;
     std::vector<Group> people;         // sorted by who
+    std::vector<Leap> leaps;           // in the order of the corners
     std::vector<std::int32_t> head;
     std::vector<ui::Kept> kept;        // where the flat shapes of a 16:9 picture go: decided once
     std::size_t kept_used = 0;
@@ -156,7 +158,7 @@ struct Take {
 
     void clear() {
         used = 0, kept_used = 0;
-        messages.clear(), reads.clear(), strips.clear(), corners.clear(), cameras.clear(), people.clear();
+        messages.clear(), reads.clear(), strips.clear(), corners.clear(), cameras.clear(), people.clear(), leaps.clear();
         once = placed = copies_first = looks_back = all_lines = false;
         number = moving = 0, started = 0;
     }
@@ -506,10 +508,39 @@ float apart(const Take &now, const Strip &s, const Take &before, const Strip &b,
     return far;
 }
 
+// Many flat pieces in one strip: the marks of the small map, one for each squad. They need not be in the same order as in the picture before: the game exchanges two of them, or gives
+// the place of one that is gone to another. Halfway between the two places there is nothing, and there both were drawn. And the glow round a commander's mark grows, fades out and begins
+// small and bright again, every three seconds: halfway it was large AND bright, a blot for one picture (flickering marks, up to 1.31.1). Each
+// piece that leaps while most of the strip rests is only shown at its new place, as a flat strip of its own is; one that was on its way already moves on.
+void leaps(Take &now, const Strip &s, const Take &before, const Strip &b) {
+    if ((s.prim & 7u) != 6 || s.corners < 4 || s.depth) return;
+    const Corner *const c = now.corners.data() + s.first, *const d = before.corners.data() + b.first;
+    const auto went = [&](std::uint32_t i, int a) { return (static_cast<float>(a ? c[i].y : c[i].x) - static_cast<float>(a ? d[i].y : d[i].x)) * 0.0625f; };
+    const auto far = [&](std::uint32_t i) { return std::max({std::fabs(went(i, 0)), std::fabs(went(i, 1)), std::fabs(went(i + 1, 0)), std::fabs(went(i + 1, 1))}) > 3.0f; };
+    std::uint32_t moved = 0;
+    for (std::uint32_t i = 0; i + 1 < s.corners; i += 2) moved += far(i);
+    if (!moved || moved * 4 > s.corners) return;  // a page or a panel on its way
+    for (std::uint32_t i = 0; i + 1 < s.corners; i += 2) {
+        if (!far(i)) continue;
+        const float way[2] = {went(i, 0), went(i, 1)};
+        float last[2] = {};
+        const auto l = std::lower_bound(before.leaps.begin(), before.leaps.end(), b.first + i, [](const Leap &x, std::uint32_t at) { return x.corner < at; });
+        if (l != before.leaps.end() && l->corner == b.first + i) last[0] = l->went[0], last[1] = l->went[1];
+        else if (b.moves) {
+            const Four &f = before.from[b.first + i];
+            last[0] = static_cast<float>(d[i].x) * 0.0625f - f[0], last[1] = static_cast<float>(d[i].y) * 0.0625f - f[1];
+        }
+        if (std::fabs(way[0] - last[0]) <= 2.0f + 0.6f * std::fabs(way[0]) && std::fabs(way[1] - last[1]) <= 2.0f + 0.6f * std::fabs(way[1])) continue;
+        now.leaps.push_back({s.first + i, {way[0], way[1]}});
+        now.from[s.first + i] = full(c[i]), now.from[s.first + i + 1] = full(c[i + 1]);
+    }
+}
+
 Found compare(Take &now, Take *before) {
     Found f;
     const std::uint64_t began = now_ns();
     now.from.resize(now.corners.size());
+    now.leaps.clear();
     now.moving = 0;
     if (!before) {
         for (Strip &s : now.strips) s.moves = 0, s.how = kNone;
@@ -634,7 +665,10 @@ Found compare(Take &now, Take *before) {
                 end(s, kJump, false);
                 continue;
             }
-            if (goes(d, in_order ? kOrder : kNear)) continue;
+            if (goes(d, in_order ? kOrder : kNear)) {
+                if (!cam && s.moves) leaps(now, s, *before, b);
+                continue;
+            }
         } else if (expected < static_cast<std::int32_t>(before->strips.size()) && alike(s, before->strips[static_cast<std::size_t>(expected)])) {
             ++expected;  // it was this one's turn: the next has its own
         }

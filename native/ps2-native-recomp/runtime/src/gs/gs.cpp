@@ -1232,7 +1232,7 @@ void write(std::uint32_t reg, std::uint64_t value) {
     case 0x34: case 0x35: s.ctx[reg - 0x34].miptbp1 = value; break;
     case 0x36: case 0x37: s.ctx[reg - 0x36].miptbp2 = value; break;
     case 0x3B: s.texa = value; break;
-    case 0x3D: s.fogcol = value; break;
+    case 0x3D: s.fogcol = (value & 0xFFFFFFu) | (s.fogcol & 0xFF000000u); break;  // (the top byte: kSteadyFogRegister)
     case 0x3F:
 #ifdef PS2_GPU
         if (gpu_on()) gpu::texflush();
@@ -1293,6 +1293,9 @@ void write(std::uint32_t reg, std::uint64_t value) {
     case 0x65:  // ours: kNoShapesRegister (ps2/depth_view.hpp)
         g_no_shapes = value != 0;
         if (gpu_on() && g_no_shapes) gpu::enhance_left_out();
+        break;
+    case 0x67:  // ours: kSteadyFogRegister (ps2/enhance.hpp)
+        s.fogcol = (s.fogcol & 0xFFFFFFu) | static_cast<std::uint64_t>(gpu_on() ? gpu::steady_fog(value) : 0u) << 24;
         break;
     case 0x64:  // ours: kViewRegister (ps2/enhance.hpp)
         if (gpu_on()) gpu::enhance_view(s, value);
@@ -2639,6 +2642,7 @@ void render_state(ps2::state::Stream &s) {
 #endif
     }
     s.pod(g_state);
+    if (s.loading()) g_state.fogcol &= 0xFFFFFFu;  // (kSteadyFogRegister's place is of another run)
     ++g_setup_generation;
     s.pod(g_pmode);
     s.pod(g_smode1);

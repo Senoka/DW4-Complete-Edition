@@ -6,6 +6,9 @@
 // GRAPHICS takes its place. The pictures come from native/mods/build_menu_emp.py (menu_emp.bin in the game's folder); without that file the
 // menu stays as it is.
 //
+// SAMURAI WARRIORS is an eighth row below it, when something from that disc is there. The game's list has room for seven, so its seventh row is one or the other (`seventh`): that on which the cursor
+// stands, and the game moves it, opens it and lets it slide as its own. The other one of the two is drawn here beside it.
+//
 // The game draws the menu out of five tables: frames, boxes, the glow of the chosen row, pictures and lines of text. The page is written into
 // entries that are free while it is open, so everything on it is drawn by the game's own code. What the rows mean is in dw4ce_menu.cpp.
 //
@@ -60,17 +63,22 @@ constexpr std::uint32_t kFirstSprite = 50, kSpriteRoom = 50;  // those of the bu
 constexpr std::uint32_t kPictures = 26, kLabels = 10, kWords = 14, kIcons = 15, kRowNames = 8, kChoices = 22, kChoicesLit = 23, kBar = 17, kBarLit = 18;
 
 // ---------------------------------------------------------------- ours: the file, then what has to stay with a saved state
-constexpr std::uint32_t kFile = 0x3E00000, kFileRoom = 0x20000, kMagic = 0x45344544, kVersion = 30;
+constexpr std::uint32_t kFile = 0x3E00000, kFileRoom = 0x20000, kMagic = 0x45344544, kVersion = 32;
 constexpr std::uint32_t kReady = kFile + kFileRoom, kPhase = kReady + 4, kStep = kReady + 8, kRow = kReady + 12, kTex0 = kReady + 16;
 constexpr std::uint32_t kGuests = kReady + 0x40, kGuestsPhase = kGuests + 4, kGuestsStep = kGuests + 8, kGuestsRow = kGuests + 12, kGuestsSay = kGuests + 16, kGuestsSet = kGuests + 20, kMiscWait = kGuests + 24;  // our rows on another page: which page; MISCELLANEOUS is opened from there: pictures until that page is gone, 0 it is not
+constexpr std::uint32_t kEighth = kGuests + 28, kOtherStep = kGuests + 32;  // the seventh row of the list is SAMURAI WARRIORS; since how many pictures the list goes away
 constexpr std::uint32_t kPageTexture = 0x3100;  // in video memory, between the background (its last page ends at 0x30CC) and the font (0x34C0): on the sheet of the weapons (weapon_sheet)
-constexpr std::uint32_t kOwnTexture = 0x80;     // numbers of pictures from here on are ours: the page's, its words in grey and in yellow
+constexpr std::uint32_t kOwnTexture = 0x80;     // numbers of pictures from here on are ours: the page's, its words in grey and in yellow; then the second picture in the colours of the names in the list, the large words behind it and the names of the page
+constexpr std::uint32_t kOwnTextures = 6, kMoreTexture = 0x3400, kMoreWide = 384, kMoreHigh = 256;  // the second picture, in video memory behind the page's: 384 wide, as high as it has lines
+enum More { in_list = 3, behind_list, in_page };
+static_assert(kTex0 + kOwnTextures * 8 <= kGuests);
 enum Phase : std::uint32_t { closed, open, closing };
 constexpr std::uint32_t kOpened = 29, kClosed = 12;  // frames
 
 bool here_now() { return ld32(0x6A5450) == 0x27BDFF40u && ld32(0x6A79E0) == 0x8F838970u && ld32(0x6A7C10) == 0x27BDFF30u; }
 bool ready() { return here_now() && ld32(kReady) == kMagic && ld32(kFile + 4) == kVersion; }
 
+bool load_more();
 bool load_file() {
     std::FILE *f = os::open(g_options.game_dir + "/menu_emp.bin", "rb");
     if (!f) return false;
@@ -85,7 +93,18 @@ bool load_file() {
         std::memcpy(&v, data.data() + i, 4);
         st32(kFile + i, v);
     }
-    return true;
+    return load_more();
+}
+std::vector<std::uint8_t> g_more;  // the second picture, half a byte a dot. It is sent from here (send_more), the console's memory has no room for it
+bool load_more() {
+    std::FILE *f = os::open(g_options.game_dir + "/menu_emp.bin", "rb");
+    if (!f) return false;
+    const std::uint32_t at = ld32(kFile + 8 + 8 * 8), size = std::min(ld32(kFile + 12 + 8 * 8), kMoreWide * kMoreHigh / 2);
+    g_more.assign(size & ~15u, 0);
+    std::fseek(f, static_cast<long>(at), SEEK_SET);
+    const bool all = !g_more.empty() && std::fread(g_more.data(), 1, g_more.size(), f) == g_more.size();
+    std::fclose(f);
+    return all;
 }
 std::uint32_t part(int i) { return kFile + ld32(kFile + 8 + 8 * i); }
 std::uint32_t part_size(int i) { return ld32(kFile + 12 + 8 * i); }
@@ -138,6 +157,9 @@ constexpr int name_row(int row) {  // the line its name is in
 }
 
 void put(std::uint32_t at, Box b) { st16(at, static_cast<std::uint16_t>(b.x)), st16(at + 2, static_cast<std::uint16_t>(b.y)), st16(at + 4, static_cast<std::uint16_t>(b.w)), st16(at + 6, static_cast<std::uint16_t>(b.h)); }
+
+// What of the names stands in the second picture (MORE in build_menu_emp.py): from which column and line on; as wide as the others
+constexpr struct { int row, at, line; } kNamesInMore[] = {{graphics::skip_silent_scenes, 0, 72}, {graphics::steady_fog, 160, 72}, {graphics::animation_detail, 0, 94}, {graphics::bars_by_distance, 160, 94}};
 
 // A frame or a box, `grown` from 0 to 1 out of its middle
 void box(std::uint32_t entry, Box b, float grown) {
@@ -205,6 +227,8 @@ void on_or_off(Sprites &p, int x, int y, bool on) { word(p, x, y, false, 0, 48, 
 void name(Sprites &p, int x, int y, int row) {
     for (const Name &n : kNamesThere)
         if (n.row == row) return p.add(kOwnTexture, {x + (kNameW - n.w) / 2, y + p.middle - kOwnH / 2, n.w, kOwnH}, n.at, kOwnH * n.line);
+    for (const auto &n : kNamesInMore)
+        if (n.row == row) return p.add(kOwnTexture + in_page, {x, y + p.middle - kOwnH / 2, kNameW, kOwnH}, n.at, n.line);
 }
 
 void page_number(int page, int of, std::uint32_t alpha) {
@@ -215,7 +239,7 @@ void page_number(int page, int of, std::uint32_t alpha) {
 
 void page_name(int page, std::uint32_t alpha) {
     std::string which = std::string(settings().xbox ? "LB RB  " : "L1 R1  ") + graphics::kPageNames[page];
-    if (!page || page == graphics::kMisc) alpha = 0;
+    if (!page || page >= graphics::kMisc) alpha = 0;
     st8(kShortLine, alpha != 0), st8(kShortLine + 1, static_cast<std::uint8_t>(alpha)), st16(kShortLine + 2, 424), st16(kShortLine + 4, 70);
     for (std::uint32_t i = 0; i <= which.size(); ++i) st8(kShortLine + 6 + i, i < which.size() ? static_cast<std::uint8_t>(which[i]) : 0);
 }
@@ -274,7 +298,8 @@ void show(const Cpu &c) {
             }
         } else if (page == 2) {
             bar_of(level_view, s.level_view, 5), bar_of(troop_view, s.troop_view, 5), bar_of(soldiers, troop_step() + 1, troop_steps());
-            bar_of(texture_filter, s.filter + 1, kFilters + 1), bar_of(detail_distance, s.detail, 5), bar_of(scenery_detail, s.objects + 1, 6);
+            bar_of(texture_filter, s.filter + 1, kFilters + 1), bar_of(detail_distance, s.detail, 5), bar_of(animation_detail, animation_step() + 1, 5), bar_of(scenery_detail, s.objects + 1, 6);
+            p.grey = off(steady_fog), on_or_off(p, 244, row_y(steady_fog), s.steady_fog);
         }
     }
     if (alpha && page == 1) {
@@ -284,7 +309,7 @@ void show(const Cpu &c) {
         word(p, 244, row_y(turn_camera), false, 0, 48, s.turn == 1), word(p, 328, row_y(turn_camera), true, 0, kOwnH * (kWordRow + 3), s.turn == 2), word(p, 412, row_y(turn_camera), false, 0, 72, !s.turn);
         on_or_off(p, 244, row_y(center_camera), s.center), on_or_off(p, 244, row_y(attack_centering), s.center_attack), on_or_off(p, 244, row_y(scene_bars), s.scene_bars);
     }
-    if (alpha && page == kMisc)
+    if (alpha && page >= kMisc)
         for (int r = first; r < last; ++r) {
             if (absent(r)) continue;
             p.grey = off(r);
@@ -347,7 +372,7 @@ void buttons(const Cpu &c) {
     if ((pressed & 0x1000) && page_of(row) == kMisc) {  // back to GAME SETTINGS, once this page is gone (option_frame)
         save(), play(c, kBack);
         st32(kPhase, closing), st32(kStep, 0);
-    } else if ((pressed & 0x1000) && page_of(row)) {  // back to the names
+    } else if ((pressed & 0x1000) && page_of(row) && page_of(row) != kSamurai) {  // back to the names
         save();
         row = page_of(row) - 1;
         st32(kRow, static_cast<std::uint32_t>(row));
@@ -390,7 +415,7 @@ struct Guests {
     bool says;
 };
 constexpr Guests kGuestRows[] = {
-    {0, 0x6AE064, 1, 2, {{graphics::squad_size, graphics::mass_battles, graphics::bodyguard_force}, {graphics::unique_officers, graphics::smarter_cpu, graphics::to_misc}, {graphics::names_and_life, graphics::health_bars, -1}, {graphics::ally_bars, graphics::enemy_morale, -1}}, {214, 253, 292}, 3, 4, {60, 0, 160, 28}, {232, 0, 358, 28}, 5, 5, 0, true},
+    {0, 0x6AE064, 1, 2, {{graphics::squad_size, graphics::mass_battles, graphics::bodyguard_force}, {graphics::unique_officers, graphics::smarter_cpu, graphics::to_misc}, {graphics::names_and_life, graphics::health_bars, -1}, {graphics::ally_bars, graphics::bars_by_distance, graphics::enemy_morale}}, {214, 253, 292}, 3, 4, {60, 0, 160, 28}, {232, 0, 358, 28}, 5, 5, 0, true},
     {2, 0x6AE07C, 2, 4, {{graphics::sounds_at_once, graphics::sound_distance}}, {233, 267}, 2, 1, {50, 0, 160, 28}, {222, 0, 368, 28}, 0, 0, 9, false},
 };
 int row_of(const Guests &g, int i) { return g.rows[ld32(kGuestsSet) % static_cast<std::uint32_t>(g.sets)][i]; }
@@ -550,6 +575,26 @@ void guests(const Cpu &c, std::uint32_t state) {
     show_guests(c, g);
 }
 
+// The second picture goes to video memory as it is
+void send_more() {
+    static std::vector<std::uint8_t> packet;
+    if (packet.empty()) {
+        const auto add = [&](std::uint64_t low, std::uint64_t high) {
+            const std::uint64_t q[2] = {low, high};
+            packet.insert(packet.end(), reinterpret_cast<const std::uint8_t *>(q), reinterpret_cast<const std::uint8_t *>(q + 1) + 8);
+        };
+        constexpr std::uint64_t kLast = 1ull << 15, kRegisters = 1ull << 60, kImage = 2ull << 58;
+        const std::uint64_t lines = g_more.size() * 2 / kMoreWide;
+        add(4 | kRegisters, 0xE);
+        add(std::uint64_t{kMoreTexture} << 32 | std::uint64_t{kMoreWide / 64} << 48 | 0x14ull << 56, 0x50);  // to where, four bits each
+        add(0, 0x51), add(kMoreWide | lines << 32, 0x52), add(0, 0x53);
+        add(g_more.size() / 16 | kImage, 0);
+        packet.insert(packet.end(), g_more.begin(), g_more.end());
+        add(1 | kLast | kRegisters, 0xE), add(0, 0x3F);  // what was read of the old one is forgotten
+    }
+    gif::transfer(3, packet.data(), static_cast<std::uint32_t>(packet.size() / 16));
+}
+
 // The page's own picture has the palette of the other pages' names, which is written over with the same colours
 void send_picture(const Cpu &c) {
     constexpr std::uint64_t kPalette = std::uint64_t{0x3FFF} << 37;
@@ -558,6 +603,11 @@ void send_picture(const Cpu &c) {
     g.arg(0, part(3)), g.arg(1, kPageTexture), g.arg(2, static_cast<std::uint32_t>(palette_of(kRowNames) >> 37)), g.arg(3, g.scratch), g.arg(4, g.scratch + 4);
     g.call(kSendPicture);
     const std::uint64_t tex0 = static_cast<std::uint64_t>(g.w.r[2].sd[0]);
+    constexpr std::uint64_t kPlace = (std::uint64_t{1} << 34) - 1;  // where a picture is, how wide, of which kind and how large
+    const std::uint64_t more = (tex0 & ~kPlace & ~kPalette) | kMoreTexture | std::uint64_t{kMoreWide / 64} << 14 | std::uint64_t{0x14} << 20 | std::uint64_t{9} << 26 | std::uint64_t{8} << 30;
+    const auto shown_in = [&](More which, std::uint32_t like) { st64(kTex0 + which * 8, more | palette_of(like)); };
+    shown_in(in_list, kLabels), shown_in(behind_list, kWords), shown_in(in_page, kRowNames);
+    send_more();
     st64(kTex0, tex0), st64(kTex0 + 8, (tex0 & ~kPalette) | palette_of(kChoices)), st64(kTex0 + 16, (tex0 & ~kPalette) | palette_of(kChoicesLit));
 }
 
@@ -594,12 +644,77 @@ void weapon_sheet() {
     gif::transfer(3, packet.data(), static_cast<std::uint32_t>(packet.size() / 16));
 }
 
+// ---------------------------------------------------------------- the eighth row of the list
+constexpr std::uint32_t kListRow = 0x6AE060, kListBars = 7, kListNames = 14, kListIcons = 21;   // the row of the cursor; the first of each kind of entry of the list, seven of each, and 0 to 6 the large words
+constexpr std::uint32_t kOthers = 95;       // three entries for the other row: the last of the button setup, whose page comes up later
+constexpr int kRowHigh = 40;                 // from one row to the next
+std::uint32_t entry(std::uint32_t k) { return kSprites + k * kSpriteSize; }
+std::uint32_t kind(std::uint32_t k) { return kSpriteKinds + k * kKindSize; }
+
+// What the seventh row is from now on. Only its name, icon and large word are others, and it stands a row lower
+void seventh(bool samurai) {
+    if ((ld32(kEighth) != 0) == samurai) return;
+    st32(kEighth, samurai);
+    const int by = samurai ? kRowHigh : -kRowHigh;
+    for (const std::uint32_t k : {kListBars + 6, kListNames + 6, kListIcons + 6})
+        for (const std::uint32_t y : {kind(k) + 4, entry(k) + 6}) st16(y, static_cast<std::uint16_t>(ld16(y) + by));
+    const auto shows = [&](std::uint32_t k, std::uint32_t own, int line) {  // its own picture, or that of the game's seventh row
+        st8(entry(k) + 2, static_cast<std::uint8_t>(samurai ? kOwnTexture + own : ld8(kind(k)))), st16(entry(k) + 14, static_cast<std::uint16_t>(samurai ? line : ld16(kind(k) + 12)));
+    };
+    shows(kListNames + 6, in_list, 0), shows(6, behind_list, 32);
+    st16(entry(kListIcons + 6) + 14, static_cast<std::uint16_t>(samurai ? ld16(kind(kListIcons) + 12) : ld16(kind(kListIcons + 6) + 12)));  // the icon is that of GAME SETTINGS
+}
+
+// The other one of the two comes and goes as the rows around it do, 2 pictures later for each row that lies between it and the chosen one
+void other_row(std::uint32_t state) {
+    const std::uint32_t chosen = ld32(kListRow), far = 2 * ((chosen == 6 ? 7u : ld32(kEighth) ? 6u : 7u) - std::min(chosen, 6u)), before = ld32(kStateBefore);
+    float there = 1;
+    if (state == kListState) {
+        st32(kOtherStep, 0);
+        if (before < kListState) there = share(ld32(kCount), (before == kOurState || before == 3 ? 8 : 12) + std::min(far, 8u), 16);
+    } else if (state < kListState) {
+        const std::uint32_t step = ld32(kOtherStep);
+        if (step > 24) return;
+        st32(kOtherStep, step + 1);
+        there = 1 - share(step, std::min(far, 8u), 16);
+    }
+    const bool samurai = !ld32(kEighth);
+    const auto put_other = [&](std::uint32_t n, std::uint32_t like, bool comes_in, std::uint32_t picture, int line) {
+        const std::uint32_t from = kind(like), to = entry(kOthers + n);
+        st8(to, 0x80), st8(to + 1, 0x80), st8(to + 2, static_cast<std::uint8_t>(picture)), st8(to + 3, static_cast<std::uint8_t>(static_cast<float>(ld8(from + 1)) * there));
+        for (std::uint32_t i = 0; i < 16; i += 2) st16(to + 4 + i, ld16(from + 2 + i));
+        if (comes_in) st16(to + 4, static_cast<std::uint16_t>(ld16(from + 2) - static_cast<int>(300 * (1 - there))));
+        st16(to + 6, static_cast<std::uint16_t>(ld16(from + 4) + (samurai ? kRowHigh : -kRowHigh))), st16(to + 14, static_cast<std::uint16_t>(line));
+    };
+    put_other(0, kListBars + 6, false, ld8(kind(kListBars + 6)), ld16(kind(kListBars + 6) + 12));
+    put_other(1, kListNames + 6, true, samurai ? kOwnTexture + in_list : ld8(kind(kListNames + 6)), samurai ? 0 : ld16(kind(kListNames + 6) + 12));
+    put_other(2, kListIcons + 6, true, ld8(kind(kListIcons + 6)), ld16(kind(samurai ? kListIcons : kListIcons + 6) + 12));
+    if (there == 0)  // the page of the button setup finds its entries as they were
+        for (std::uint32_t k = kOthers; k < kOthers + 3; ++k) {
+            st8(entry(k) + 2, ld8(kind(k)));
+            for (std::uint32_t i = 0; i < 16; i += 2) st16(entry(k) + 4 + i, ld16(kind(k) + 2 + i));
+        }
+}
+
+// Before the game's list looks at the buttons: from the row above, from below the last and back
+void eighth_buttons(const Cpu &c) {
+    if (ld32(kCount) < ld32(kCountTo) || ld32(kPressed) & kTriangle) return;
+    const std::uint32_t repeated = ld32(kRepeated), chosen = ld32(kListRow);
+    const bool up = repeated & kUp, down = !up && repeated & kDown, samurai = ld32(kEighth) != 0;
+    if (chosen == 0 && up) seventh(true);  // the game goes to its last row now
+    else if (chosen == 5 && down) seventh(false);
+    else if (chosen == 6 && (samurai ? up : down)) {
+        seventh(!samurai), play(c, kMoved);
+        for (const std::uint32_t at : {kHeld, kPressed, kRepeated}) st32(at, ld32(at) & ~(kUp | kDown | kCross));
+    }
+}
+
 // A state saved by an older build inside this menu brings that build's lettering along
 void renew(const Cpu &c) {
     if (!here_now() || ld32(kReady) != kMagic || ld32(kFile + 4) == kVersion) return;
     if (!load_file()) return;
     std::fprintf(stderr, "[graphics] the loaded state is from an older build: the lettering of its menu was renewed\n");
-    st32(kPhase, closed), st32(kGuests, 0);
+    st32(kPhase, closed), st32(kGuests, 0), st32(kEighth, 0);
     make_room(), send_picture(c);
 }
 
@@ -608,7 +723,7 @@ void renew(const Cpu &c) {
 // 0x6A51F0: the menu's pictures are in memory and about to be sent to video memory
 std::uint32_t option_pictures(Cpu &) {
     if (!here_now()) return 0;
-    st32(kReady, 0), st32(kPhase, closed), st32(kGuests, 0), st32(kMiscWait, 0);
+    st32(kReady, 0), st32(kPhase, closed), st32(kGuests, 0), st32(kMiscWait, 0), st32(kEighth, 0), st32(kOtherStep, 0);
     if (ld32(ld32(kArchive)) != kPictures) return 0;
     if (!load_file()) {
         std::fprintf(stderr, "[graphics] no menu_emp.bin of version %u in %s: no GRAPHICS in Empires' OPTIONS\n", kVersion, g_options.game_dir.c_str());
@@ -631,15 +746,13 @@ std::uint32_t option_list(Cpu &) {
 }
 
 // 0x6A77B8, every frame of the menu. v0: its state
-std::uint32_t option_frame(Cpu &c) {
-    renew(c);
-    if (!ready()) return 0;
+static std::uint32_t page_frame(Cpu &c) {
     if (ld32(kPhase) == closed) {
         guests(c, c.r[2].w[0]);
         if (c.r[2].w[0] != kOurState) return 0;
         const std::uint32_t wait = ld32(kMiscWait);
         if (wait > 1) return st32(kMiscWait, wait - 1), 0;
-        st32(kPhase, open), st32(kStep, 0), st32(kRow, static_cast<std::uint32_t>(wait ? graphics::first_of(graphics::kMisc) : 0));
+        st32(kPhase, open), st32(kStep, 0), st32(kRow, static_cast<std::uint32_t>(wait ? graphics::first_of(graphics::kMisc) : ld32(kEighth) ? graphics::first_of(graphics::kSamurai) : 0));
         st32(kCount, 0), st32(kCountTo, kOpened);
     } else if (ld32(kPhase) == open) {
         if (ld32(kStep) < kOpened) {
@@ -666,6 +779,16 @@ std::uint32_t option_frame(Cpu &c) {
     show(c);
     return 0;
 }
+std::uint32_t option_frame(Cpu &c) {
+    renew(c);
+    if (!ready()) return 0;
+    const std::uint32_t state = c.r[2].w[0];
+    const bool eight = graphics::samurai_section();
+    if (eight && state == kListState) eighth_buttons(c);
+    const std::uint32_t to = page_frame(c);
+    if (eight) other_row(state);
+    return to;
+}
 
 // 0x6A5638: v0 is four times the letters of the two texts, which the room for them is measured by. The breaks between the rows of the list of resolutions are no letters
 // that are drawn: what is kept for them stays unwritten, and the card draws whatever lies there.
@@ -682,7 +805,7 @@ std::uint32_t option_letters(Cpu &c) {
 // 0x6A5930: jal 0x1325C0, one of the menu's pictures is drawn. s4 its entry, a1 its TEX0
 std::uint32_t option_sprite(Cpu &c) {
     const std::uint32_t picture = ld8(c.r[20].w[0] + 2);
-    if (picture >= kOwnTexture && picture < kOwnTexture + 3 && ready()) c.r[5].sd[0] = static_cast<std::int64_t>(ld64(kTex0 + 8 * (picture - kOwnTexture)));
+    if (picture >= kOwnTexture && picture < kOwnTexture + kOwnTextures && ready()) c.r[5].sd[0] = static_cast<std::int64_t>(ld64(kTex0 + 8 * (picture - kOwnTexture)));
     return 0;
 }
 

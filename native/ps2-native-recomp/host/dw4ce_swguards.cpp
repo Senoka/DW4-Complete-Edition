@@ -54,7 +54,7 @@ struct Home {
 };
 constexpr std::uint32_t kXlAt = own::kSoldiers.at, kEmpiresAt = own::kSoldiersOfEmpires.at;
 constexpr Home kXl{0x362678, 24, own::kGuests.at + 0x1000, 8, 17, 21, kStyleRows, kinds::kRows, kinds::kSwing, 0x362AF8, kinds::kGameSwings, 88, kXlAt + 0x1000, 0x453320, kXlAt + 0x2000, kXlAt + 0x3800, 0x31B3A0, 0x1CEA80, 0x3860, 0x23E740, kNothing};
-constexpr Home kEmpires{0x3C80F4, 26, kEmpiresAt + 0x4000, 10, 19, 22, own::kStylesOfEmpires, own::kBodiesOfEmpires, own::kSwingsOfEmpires, 0x3C84DC, 171, 96, kEmpiresAt + 0x1000, 0x4B9AA0, kEmpiresAt + 0x2000, kEmpiresAt + 0x3000,
+constexpr Home kEmpires{0x3C80F4, 26, kEmpiresAt + 0x4000, 10, 19, 22, own::kStylesOfEmpires, own::kBodiesOfEmpires, own::kSwingsOfEmpires, 0x3C84DC, 171, 96, kEmpiresAt + 0x1000, 0x4B9AA0, kEmpiresAt + 0x2000, own::kReachesOfEmpires,
                         0x37E7C0, 0x1CD024, 0x38E0, 0x23C6F0, 0x82B};
 const Home &home() { return running() == Game::Empires ? kEmpires : kXl; }
 static_assert(kStyleRows == own::kSoldiers.at && kMostStyles * kStyleSize <= 0x1000 && kMostFiles * 8 <= 0x1000 && kXlAt + 0x3800 + kMostStyles * 4 <= own::kSoldiers.end);

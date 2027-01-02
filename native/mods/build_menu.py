@@ -14,7 +14,7 @@ import sys
 BASE = 0x05300000
 WORD_DROP = 0  # how much lower the choices' words stand in their cells
 MAGIC = 0x4D344544  # "DE4M"
-VERSION = 34         # dw4ce_menu.cpp knows it too
+VERSION = 36         # dw4ce_menu.cpp knows it too
 ARCHIVE = 178       # the pictures of the Option menu in LINKDATA
 SELECT_ARCHIVE, SELECT_MODEL = 21, 13  # those of the character select screen; SELECT MODEL among them
 OFFICERS = 0x80     # where in the header the address of SELECT OFFICER is; behind it that of the second page's letters, and their height
@@ -26,20 +26,22 @@ PAGE_W = 256
 # the labels of the page in the order of its rows, two for the game's own Settings page and one for its Sound page, then the words of the choices
 LABELS = ['CAMERA', 'DETAIL', 'EFFECTS', 'SYSTEM', 'FIELD OF VIEW', 'CAMERA HEIGHT', 'TURN CAMERA', 'TURN SPEED', 'CENTER CAMERA', 'ATTACK CAMERA', 'DEFAULT',
           'SOUNDS AT ONCE', 'SOUND DISTANCE', 'SCENE BARS']  # two for the SOUND page, the last one for the camera (kSheets in dw4ce_menu.cpp has the same order)
-DETAIL = ['VIEW DISTANCE', 'TROOP DISTANCE', 'SOLDIERS', 'SOLDIER DETAIL', 'SCENERY DETAIL', 'TEXTURE FILTER', 'DEFAULT']
+DETAIL = ['VIEW DISTANCE', 'TROOP DISTANCE', 'STEADY FOG', 'SOLDIERS', 'SOLDIER DETAIL', 'ANIMATION DETAIL', 'SCENERY DETAIL', 'TEXTURE FILTER', 'DEFAULT']
 WORDS = ['OFF', 'ON', 'INVERT']
 SETTINGS = ['SQUAD SIZE', 'MASS BATTLES', 'UNIQUE OFFICERS', 'SMARTER CPU', 'MISCELLANEOUS',
-            'NAMES AND LIFE', 'HEALTH BARS', 'ALLY BARS', 'MORALE',
+            'NAMES AND LIFE', 'HEALTH BARS', 'ALLY BARS', 'BARS BY DISTANCE', 'MORALE',
             'WEAPON LOOT', 'RARE WEAPON LOOT', 'STAGE DIFFICULTY', 'BODYGUARD FORCE']  # our rows of the SETTINGS page
-SIZES = ['NORMAL', 'LARGE', 'HUGE', 'OFF', 'ON', 'SQUAD', 'DW2', 'NAMED']
+SIZES = ['NORMAL', 'LARGE', 'HUGE', 'OFF', 'ON', 'SQUAD', 'NAMED']
 EFFECTS = ['EFFECTS', 'SHADOWS', 'SHADOW DISTANCE', 'AMBIENT OCCLUSION', 'LIGHTING', 'SURFACES', 'GLOW', 'SUNBEAMS', 'DEPTH OF FIELD', 'COLORS', 'ANTI-ALIASING', 'DEFAULT']  # the second page
 SWITCH = ['OFF', 'ON']
-MISC = ['GATE WALLS', 'HORSE WHISTLE', 'MUSOU PAUSE', 'CHARGE REWARD', 'BATTLE FIXES', 'CLASH BAR', 'CLASH CAMERA', 'CLASH SHOCKWAVE', 'TURN LOCK', 'DEFEAT SCENES', 'DEFAULT']  # the page that MISCELLANEOUS opens
+MISC = ['GATE WALLS', 'HORSE WHISTLE', 'MUSOU PAUSE', 'CHARGE REWARD', 'BATTLE FIXES', 'CLASH BAR', 'CLASH CAMERA', 'CLASH SHOCKWAVE', 'TURN LOCK', 'DEFEAT SCENES', 'DEFAULT',
+        'SKIP SILENT SCENES']  # the page that MISCELLANEOUS opens; and, with the same DEFAULT, the page SAMURAI WARRIORS
 MISC_WORDS = ['OFF', 'ON', 'L3', 'D-PAD']
 SCREEN = ['RESOLUTION', 'UPSCALING', 'ASPECT RATIO', 'FULL SCREEN', 'VSYNC', 'FPS UNLOCK', 'FRAME SKIP', 'RENDERER', 'CPU POWER', 'BUTTONS', 'DEFAULT']
 BESIDE = {'MORALE': ('ALLY BARS', 152), 'SHADOW DISTANCE': ('GLOW', 84)}  # that picture is as high as it can be: this label stands in the row of a short one, from this column on
 SCREEN_WORDS = ['OFF', 'ON', '4:3', '16:9', 'FSR', 'PS2', 'XBOX', 'DIRECTX', 'VULKAN']
 AT_LABEL = {'EXCLUSIVE': (132, 'BUTTONS', 'DEFAULT')}  # a word there is no row left for: from this column on beside two short labels, grey and yellow
+AT_WORD = {'DW2': ('NORMAL', 'LARGE')}  # a short word there is no row left for: behind the two cells of two others, 64 wide, grey and yellow
 WIDE_WORDS, WIDE_CELL = ('DIRECTX', 'VULKAN', 'EXCLUSIVE'), 124  # drawn narrower, like the game's own BEGINNER
 GAME_WORDS = {'NORMAL': (96, 0), 'OFF': (96, 32), 'ON': (0, 32)}  # their cells in the pictures of the choices
 
@@ -494,7 +496,8 @@ def title_stone(pic, masks):
 # where the letters of the title are: row, bright columns, columns to add in the middle (H comes from a narrower title)
 TITLE = {'G': (8, 132, 150, 0), 'R': (2, 104, 121, 0), 'A': (10, 26, 44, 0), 'P': (0, 48, 63, 0), 'H': (11, 40, 54, 3), 'I': (0, 83, 89, 0),
          'C': (2, 27, 44, 0), 'S': (1, 27, 41, 0)}
-LONG_TITLE = {'M': (6, 26, 50), 'I': (6, 91, 97), 'S': (3, 27, 41), 'C': (2, 27, 44), 'E': (6, 100, 115), 'L': (2, 144, 158), 'A': (10, 26, 44), 'N': (3, 84, 102), 'O': (3, 43, 62), 'U': (3, 65, 81)}
+LONG_TITLE = {'M': (6, 26, 50), 'I': (6, 91, 97), 'S': (3, 27, 41), 'C': (2, 27, 44), 'E': (6, 100, 115), 'L': (2, 144, 158), 'A': (10, 26, 44), 'N': (3, 84, 102), 'O': (3, 43, 62), 'U': (3, 65, 81), 'R': (2, 104, 121), 'W': (12, 26, 47)}
+WORD_SPACE = 8  # between two words of one
 LONG_FROM, LONG_TO = 27, 208  # as wide as the game's own long titles: the letters are drawn together to that
 
 
@@ -525,6 +528,18 @@ def lettering(p, alphabet, styles, palette, labels, words):
                 for x, (b, a) in enumerate(line):
                     if a > 0.02 and y < CELL_H - 4:
                         page[(rows_there.index(host) * LABEL_ROW + y) * PAGE_W + column + (WIDE_CELL - (end - 13)) // 2 - 13 + x] = k * 16 + nearest(styles[k][0], b, a, styles[k][1], styles[k][2])
+    for text, hosts in AT_WORD.items():
+        if not all(t in words for t in hosts):
+            continue
+        rows, end = compose(alphabet, text)
+        room = PAGE_W - 2 * CELL_W
+        assert end - 13 <= room - 4 and not any(t in WIDE_WORDS for t in hosts)
+        for k, host in enumerate(hosts, 1):
+            top = len(rows_there) * LABEL_ROW + words.index(host) * CELL_H + WORD_DROP
+            for y, line in enumerate(rows):
+                for x, (b, a) in enumerate(line):
+                    if a > 0.02 and y + WORD_DROP < CELL_H - 4:
+                        page[(top + y) * PAGE_W + 2 * CELL_W + (room - (end - 13)) // 2 - 13 + x] = k * 16 + nearest(styles[k][0], b, a, styles[k][1], styles[k][2])
     for i, text in enumerate(words):
         rows, end = compose(alphabet, text)
         cell_w = WIDE_CELL if text in WIDE_WORDS else CELL_W
@@ -553,15 +568,19 @@ def main():
     p = pictures(iso, idx)
     alphabet = letters(p)
 
-    # 1. the labels of the Option list, two empty rows and GRAPHICS added: state 11 of the menu, 30 lines a state
+    # 1. the labels of the Option list; behind them SAMURAI WARRIORS, an empty row and GRAPHICS: states 9 and 11 of the menu, 30 lines a state
     pic = p[50]
     empty = next(k for k, v in enumerate(pic.palette) if v[3] == 0)
     height = 12 * LABEL_ROW
     listing = pic.index + [empty] * (pic.w * (height - pic.h))
-    rows, graphics_end = compose(alphabet, 'GRAPHICS')
-    for y, line in enumerate(rows):
-        for x, (b, a) in enumerate(line):
-            listing[(11 * LABEL_ROW + y) * pic.w + x] = nearest(pic.palette, b, a, (188, 188, 188), 128)
+    list_ends = []
+    for state, text in ((11, 'GRAPHICS'), (9, 'SAMURAI WARRIORS')):
+        rows, end = fitted(*compose(alphabet, text), 226)  # the game draws 232 columns of a row
+        list_ends.append(end)
+        for y, line in enumerate(rows):
+            for x, (b, a) in enumerate(line):
+                listing[(state * LABEL_ROW + y) * pic.w + x] = nearest(pic.palette, b, a, (188, 188, 188), 128)
+    graphics_end, samurai_end = list_ends
 
     # 2. the title
     title = make_title(p[47])
@@ -574,7 +593,7 @@ def main():
     effects, effects_h, more = lettering(p, alphabet, styles, palette, EFFECTS, SWITCH)
     settings, settings_h, rest = lettering(p, alphabet, styles, palette, SETTINGS, SIZES)
     screen, screen_h, last = lettering(p, alphabet, styles, palette, SCREEN, SCREEN_WORDS)
-    detail, detail_h, fifth = lettering(p, alphabet, styles, palette, DETAIL, [])
+    detail, detail_h, fifth = lettering(p, alphabet, styles, palette, DETAIL, SWITCH)
     misc, misc_h, sixth = lettering(p, alphabet, styles, palette, MISC, MISC_WORDS)
     ends += more + last + rest + fifth + sixth
 
@@ -591,7 +610,7 @@ def main():
         blob += part + bytes(-len(part) % 16)
     sixth, fifth, third, ours, second, officers = header.pop(), header.pop(), header.pop(), header.pop(), header.pop(), header.pop()
     header += [height, page_h, graphics_end]
-    header += [0] * (OFFICERS // 4 - len(header)) + [officers, second, effects_h, ours, settings_h, third, screen_h, fifth, detail_h, sixth, misc_h]
+    header += [0] * (OFFICERS // 4 - len(header)) + [officers, second, effects_h, ours, settings_h, third, screen_h, fifth, detail_h, sixth, misc_h, samurai_end]
     header += [0] * (0x100 // 4 - len(header)) + ends
     assert len(header) <= HEADER // 4
     with open(out_path, 'wb') as out:
@@ -614,10 +633,13 @@ def main():
 def long_title(pic, masks, stone, out, row, text):
     """A title that is too long for its place, its letters drawn together as in the game's SCREEN ADJUST and CHARACTER RESET."""
     w, rh = pic.w, TITLE_H
-    wide = sum(LONG_TITLE[c][2] - LONG_TITLE[c][1] + 3 for c in text) - 2
+    wide = sum(WORD_SPACE if c == ' ' else LONG_TITLE[c][2] - LONG_TITLE[c][1] + 3 for c in text) - 2
     layer = [[None] * (wide + 8) for _ in range(rh)]  # what the letters have, four columns to the left and right of them
     x = 4
     for c in text:
+        if c == ' ':
+            x += WORD_SPACE
+            continue
         r, s, e = LONG_TITLE[c]
         for dx, sx in enumerate(range(s - 3, e + 4), -3):
             for y in range(rh):
@@ -669,6 +691,7 @@ def make_title(pic):
                     out[at] = k
         x += e - s + 1 + more + 2
     long_title(pic, masks, stone, out, 1, 'MISCELLANEOUS')  # where SETTINGS is: this picture is only sent for our pages
+    long_title(pic, masks, stone, out, 10, 'SAMURAI WARRIORS')  # where ABILITY RESET is
     return out
 
 

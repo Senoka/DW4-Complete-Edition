@@ -4,6 +4,7 @@
 // both files. native/port.sh takes the HOOK and ENTER lines of this file for port.sh emp, as it takes those of the other files for Xtreme Legends.
 
 #include "dw4ce_swguards.hpp"
+#include "dw4ce_swlead.hpp"
 #include "dw4ce_painted.hpp"
 #include "dw4ce_empires.hpp"
 #include "dw4ce_bars.hpp"
@@ -15,6 +16,7 @@
 #include "dw4ce_gear.hpp"
 #include "dw4ce_dw5.hpp"
 #include "dw4ce_empires_samurai.hpp"
+#include "dw4ce_silent.hpp"
 #include "dw4ce_guest.hpp"
 #include "dw4ce_swfx.hpp"
 #include "dw4ce_swmoves.hpp"
@@ -261,9 +263,9 @@ constexpr Hook kHooks[] = {
     HOOK(0x1C6A40, dw5::weapons_go),
     HOOK(0x1CD6C0, [](Cpu &c) { swguards::weapon_given(c); return dw5::weapon_given(c); }),
     HOOK(0x1DC3F0, [](Cpu &c) { const std::uint32_t to = swguards::weapon_of_whom(c); return to ? to : dw5::weapon_of_whom(c); }),
-    HOOK(0x1F072C, swguards::reach_asked),
+    HOOK(0x1F072C, [](Cpu &c) { swlead::reach_asked(c); return swguards::reach_asked(c); }),
     HOOK(0x1E1438, swguards::bolt_drawn),
-    HOOK(0x1DC488, dw5::weapon_drawn),
+    HOOK(0x1DC488, [](Cpu &c) { const std::uint32_t to = dw5::weapon_drawn(c); far_models::weapon_drawn(c); return to; }),
     HOOK(0x1DC948, dw5::weapon_was_drawn),
     HOOK(0x144070, dw5::weapon_named),
     HOOK(0x131010, dw5::weapon_picture),
@@ -271,6 +273,11 @@ constexpr Hook kHooks[] = {
     HOOK(0x2232E0, dw5::duel_stance),
     HOOK(0x2055CC, dw5::duel_camera),
     HOOK(0x20562C, dw5::duel_camera),
+    // The motions of a duel's scene are in 29 packs, and a battle loads those that the weapons of the players and of the enemy's commanders ask for (0x2D7D90): a table for the game's own 47 kinds
+    HOOK(0x2D7DD4, dw5::duel_camera),
+    HOOK(0x2D7E98, dw5::duel_camera),
+    HOOK(0x209E00, dw5::duel_camera),  // and the scene itself asks for the player's kind and the other one's (when which sound comes, the camera)
+    HOOK(0x209FC4, dw5::duel_camera),
     HOOK(0x20ADB4, dw5::scene_hands),
     HOOK(0x1956A0, dw5::swing),
     HOOK(0x144160, dw5::name_asked),
@@ -340,6 +347,7 @@ constexpr Hook kHooks[] = {
     HOOK(0x2DEEA0, samurai::scene_file),
     HOOK(0x2DEBF0, samurai::scene_over),
     HOOK(0x1C7610, samurai::scene_armed),
+    HOOK(0x208D20, silent::scene_empires),
     HOOK(0x2EAC1C, samurai::dismissed),
     HOOK(0x2ECF08, samurai::thrown_about),
     HOOK(0x2E9E10, samurai::campaign_written),

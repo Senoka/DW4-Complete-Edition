@@ -1216,6 +1216,7 @@ bool card_batch(std::uint32_t prims) {
     job.x = static_cast<std::uint32_t>(b.minx) * g_scale, job.y = static_cast<std::uint32_t>(b.miny) * g_scale;
     job.w = static_cast<std::uint32_t>(b.maxx - b.minx + 1) * g_scale, job.h = static_cast<std::uint32_t>(b.maxy - b.miny + 1) * g_scale;
     job.param = push_params({0, static_cast<std::uint32_t>(b.prims.begin), setup_offset, 0, 0, 0, 0, 0, 0, mip_offset, b.zwrite ? 1u : 0u, 0, job.x, job.y, job.w, job.h});
+    g_param_records[job.param][34] = steady_table(b.setups.data(), b.setups.size() / kSetupWords);
     g_param_records[job.param][28] = job.width, g_param_records[job.param][29] = job.height;
     if (g_enhancing) g_param_records[job.param][16] = static_cast<std::uint32_t>(g_serial) & 0xFFu;
     job.marks = g_enhancing && b.zwrite;

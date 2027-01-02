@@ -14,6 +14,8 @@
 // gets such a value of its own. For that his list of parts is a longer one for this picture: the parts of the first, his 15 quadwords of constants
 // once more with the other transparency, his bones, the start of the program that reads both, the parts of the second, and the constants as they were.
 //
+// His weapon stays as it is (50 to 170 triangles, a third of what a man has at the far end) unless ANIMATION DETAIL is lower than usual: then it has copies too and follows his body.
+//
 // Tests: DW4_THIN=0 switches it off, DW4_THIN=1, 2 or 3 gives everybody but the players that copy. DW4_SOFT=0: from one to the next at once, as up to 1.9;
 // DW4_SOFT=2: everybody far away twice with the same body, which must not be seen.
 
@@ -52,6 +54,7 @@ constexpr int kSoft = 12;  // pictures a change takes
 constexpr int kMostSoft = 12;  // and how many may be changing at once: where a whole crowd does, nobody looks at a single one
 constexpr std::uint32_t kConstants = 15, kParity = 0x70003FF0;
 constexpr std::array kShares{0.5f, 0.25f, 0.14f};
+constexpr std::array kWeaponShares{0.5f, 0.3f, 0.18f};  // a weapon has some hundred triangles
 // From how far on a copy is used; the height of a man in the picture is about 146,000 lines (of 448) divided by this
 constexpr std::array<float, 3> kFrom{1300, 2600, 5200};
 
@@ -77,7 +80,8 @@ std::array<Last, 1024> g_last;
 std::array<float, 4> g_ahead{};
 std::uint64_t g_list_frame = 0;
 std::uint32_t g_list = 0, g_list_end = 0;
-std::uint32_t g_soft = 0, g_soft_left_out = 0;
+std::uint32_t g_soft = 0, g_soft_left_out = 0, g_weapons = 0;
+int g_level = 0;  // the copy the one being drawn has: his weapon comes right behind him
 int g_soft_now = 0, g_soft_before = 0;  // how many are changing in this picture and in the last one
 std::uint64_t g_soft_frame = 0;
 
@@ -110,7 +114,13 @@ void work() {
             job = std::move(s.wanted.front());
             s.wanted.pop_front();
         }
-        job.made = thin::make(job.source, kShares);
+        job.made = thin::make(job.source, job.source.rigid ? kWeaponShares : kShares);
+        if (static const bool say = std::getenv("DW4_COUNT") != nullptr; say && job.made.size() == 3) {
+            std::uint32_t words = 0;
+            for (const auto &p : job.source.parts) words += static_cast<std::uint32_t>(p.size() / 4);
+            std::fprintf(stderr, "[thin] %s %X: %u triangles in %u quadwords; %u in %zu (%u corners), %u in %zu (%u), %u in %zu (%u)\n", job.source.rigid ? "weapon" : "body", job.model, thin::triangles_of(job.source), words, job.made[0].triangles,
+                         job.made[0].words.size() / 4, job.made[0].corners, job.made[1].triangles, job.made[1].words.size() / 4, job.made[1].corners, job.made[2].triangles, job.made[2].words.size() / 4, job.made[2].corners);
+        }
         job.source = {};
         const std::lock_guard lock(s.mutex);
         s.finished.push_back(std::move(job));
@@ -118,6 +128,21 @@ void work() {
 }
 
 bool in_memory(std::uint32_t at, std::uint32_t bytes) { return at >= 0x100000u && at < kRamSize && bytes <= kRamSize - at; }
+
+void hand_over(const Entry &e, Job &job) {
+    for (std::uint32_t k = 0; k < e.parts; ++k) {
+        const std::uint32_t quads = ld32(e.list + k * 16 + 4), from = ld32(e.list + k * 16 + 8);
+        if (!quads) continue;
+        if (!in_memory(from, quads * 16)) return;
+        auto &part = job.source.parts.emplace_back(quads * 4);
+        std::memcpy(part.data(), g_ram + from, quads * 16);
+    }
+    Workshop &s = shop();
+    const std::lock_guard lock(s.mutex);
+    if (!s.started) s.started = true, std::thread(work).detach();
+    s.wanted.push_back(std::move(job));
+    s.wake.notify_one();
+}
 
 // Asks for the copies of a model, with the pose of somebody who has it
 void order(const Entry &e, std::uint32_t record) {
@@ -133,18 +158,7 @@ void order(const Entry &e, std::uint32_t record) {
         for (std::uint32_t i = 0; i < now; ++i) std::memcpy(job.source.pose.emplace_back().data(), g_ram + at + 16 + i * 64, 64);
         at += 16 + now * 64, bones -= now;
     }
-    for (std::uint32_t k = 0; k < e.parts; ++k) {
-        const std::uint32_t quads = ld32(e.list + k * 16 + 4), from = ld32(e.list + k * 16 + 8);
-        if (!quads) continue;
-        if (!in_memory(from, quads * 16)) return;
-        auto &part = job.source.parts.emplace_back(quads * 4);
-        std::memcpy(part.data(), g_ram + from, quads * 16);
-    }
-    Workshop &s = shop();
-    const std::lock_guard lock(s.mutex);
-    if (!s.started) s.started = true, std::thread(work).detach();
-    s.wanted.push_back(std::move(job));
-    s.wake.notify_one();
+    hand_over(e, job);
 }
 
 std::array<std::uint32_t, 8> looks_of(std::uint32_t at) {
@@ -250,6 +264,7 @@ void view_begins(std::uint32_t view) {
 // The parts of the model (s1) of somebody (place s5) are about to be put into the drawing list
 std::uint32_t model_drawn(Cpu &c) {
     const Settings &s = settings();
+    g_level = 0;
     // FPS UNLOCK finds everybody again by this: his packet, sent just before, sets the TEST register, whose upper half the chip does not look at
     if (ps2::between::on()) {
         const std::uint32_t at = c.r[21].w[0], packet = ld32(at + (ld32(0x70003FF0) & 1u) * 4);
@@ -310,7 +325,7 @@ std::uint32_t model_drawn(Cpu &c) {
         if (known && soft() == 1 && !mode_forced() && body(last.level) && std::max(g_soft_now, g_soft_before) < kMostSoft) last.from = last.level, last.step = 1;
         last.level = level;
     }
-    ++g_used[static_cast<std::size_t>(level)];
+    ++g_used[static_cast<std::size_t>(level)], g_level = level;
     std::uint32_t drawn = body(level);
     if (g_soft_frame != frame_count()) g_soft_before = g_soft_frame + 1 == frame_count() ? g_soft_now : 0, g_soft_now = 0, g_soft_frame = frame_count();
     if (last.step) {
@@ -329,13 +344,47 @@ std::uint32_t model_drawn(Cpu &c) {
     return 0;
 }
 
+// The weapon of somebody whose simpler body was just drawn: simpler as well, when ANIMATION DETAIL is lower than usual. A weapon's record is made like a model's; its first 8 bytes say
+// which picture it has
+std::uint32_t simpler_weapon(std::uint32_t weapon) {
+    if (!in_memory(weapon, 0x80) || weapon >= 0x2000000u) return weapon;  // those in our own memory have rules of their own
+    Entry *found = nullptr;
+    for (Entry &e : g_entries)
+        if (e.model == weapon) found = &e;
+    if (!found) {
+        Entry e;
+        e.model = weapon, e.list = ld32(weapon + 0xC), e.parts = ld8(weapon + 0x70);
+        if (!e.parts || e.parts > 32 || !in_memory(e.list, e.parts * 16)) return weapon;
+        e.quads = ld32(e.list + 4), e.address = ld32(e.list + 8);
+        if (!in_memory(e.address, 0x80)) return weapon;
+        e.looks = looks_of(e.address);
+        g_entries.push_back(e);
+        Job job;
+        job.generation = g_generation, job.model = weapon, job.source.rigid = true;
+        job.source.pose.push_back({1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1});
+        hand_over(e, job);
+        return weapon;
+    }
+    if (!same(*found)) return found->model = 0, found->ready = false, weapon;
+    const std::uint32_t copy = found->copies[static_cast<std::size_t>(g_level - 1)];
+    if (!copy) return weapon;
+    st32(copy, ld32(weapon)), st32(copy + 4, ld32(weapon + 4));
+    return ++g_weapons, copy;
+}
+
+void weapon_drawn(Cpu &c) {
+    if (const int a = settings().animation; !g_level || a < 1 || a > 3) return;
+    for (const std::size_t r : {17u, 16u})
+        if (c.r[r].w[0]) c.r[r].sd[0] = static_cast<std::int32_t>(simpler_weapon(c.r[r].w[0]));
+}
+
 void report() {
     std::uint32_t ready = 0;
     for (const Entry &e : g_entries) ready += e.copies[2] != 0;
     std::fprintf(stderr, "[thin] drawn in full %u, half %u, quarter %u, seventh %u; %u models, %zu asked for, %u KB\n", g_used[0], g_used[1], g_used[2], g_used[3], ready, g_entries.size(),
                  g_end ? (g_next - (g_end - kHalf)) / 1024 : 0);
-    std::fprintf(stderr, "[thin] two bodies %u times, %u without room\n", g_soft, g_soft_left_out);
-    g_soft = g_soft_left_out = 0;
+    std::fprintf(stderr, "[thin] two bodies %u times, %u without room; simpler weapons %u\n", g_soft, g_soft_left_out, g_weapons);
+    g_weapons = g_soft = g_soft_left_out = 0;
     g_used.fill(0);
     for (const Entry &e : g_entries)
         if (!e.copies[2]) std::fprintf(stderr, "[thin] without copies: model %X, %u parts at %X, first %u quadwords at %X, %s\n", e.model, e.parts, e.list, e.quads, e.address, e.ready ? "came back" : "not back");

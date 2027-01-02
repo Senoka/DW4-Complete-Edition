@@ -17,6 +17,7 @@ using Quad = std::array<std::uint32_t, 4>;
 struct Source {
     std::vector<std::vector<std::uint32_t>> parts;
     std::vector<std::array<float, 16>> pose;  // the matrices of the bones of anybody who has this model; bone number / 4 is the place in here
+    bool rigid = false;  // a weapon: it hangs on one bone as a whole, which the game tells by itself, and its batches have all s, t first and then normal and position of each corner
 };
 
 struct Thin {
