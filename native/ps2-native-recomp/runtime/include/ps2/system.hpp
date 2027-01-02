@@ -229,6 +229,7 @@ bool widescreen_wanted();
 void hold_widescreen(bool held);
 bool widescreen_held();
 // Whether the picture shown now is a 16:9 one: with widescreen on, all but films, which are copied into the picture as they are, in 4:3.
+bool film_plays();
 bool picture_wide();
 double gpu_busy_ms();
 void browser_yield();

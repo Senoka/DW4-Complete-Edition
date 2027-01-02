@@ -427,7 +427,7 @@ const Hook *hooks(std::size_t &count) {
 void starts() { limits_forget(), sheet_forget(); }
 
 void every_frame() {
-    if (complete_edition()) set_ee_speed(ee_percent(settings().power));
+    if (complete_edition()) set_ee_speed(ee_percent(film_plays() ? 1 : settings().power));
     limits_every_frame();
     sheet_every_frame();
 }

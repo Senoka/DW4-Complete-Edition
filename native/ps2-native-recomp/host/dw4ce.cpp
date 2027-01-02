@@ -560,7 +560,7 @@ void apply_settings() {
         if (const char *e = std::getenv("DW4_SPEED_AT")) std::sscanf(e, "%u:%u:%u", &v[0], &v[1], &v[2]);
         return v;
     }();
-    set_ee_speed(other[2] && frame_count() >= other[0] && frame_count() < other[1] ? static_cast<int>(other[2]) : ee_percent(s.power));
+    set_ee_speed(other[2] && frame_count() >= other[0] && frame_count() < other[1] ? static_cast<int>(other[2]) : ee_percent(film_plays() ? 1 : s.power));  // (in a film the game mostly waits: with more power it waited four times as hard, and an older PC came to 12 pictures a second)
     const bool more = s.troops > 24, big = s.squad > 0, full = more || big || s.troop_view > 1;
     const bool second = second_sizes();
     set_sound_limiter(full);
@@ -791,8 +791,8 @@ constexpr Hook kHooks[] = {
     HOOK(0x189C30, painted::new_ground),
     HOOK(0x1C0EF0, swmoves::way),
     HOOK(0x1BC990, [](Cpu &c) { const std::uint32_t t = swmoves::struck(c); return t ? t : swslow::struck(c); }),
-    HOOK(0x12CBA0, swslow::begins),
-    HOOK(0x12D1F0, swslow::begins),
+    HOOK(0x12CBA0, [](Cpu &c) { dw5::scene_rows(ld32(here().flags) & 8); return swslow::begins(c); }),
+    HOOK(0x12D1F0, [](Cpu &c) { dw5::scene_rows(ld32(here().flags) & 8); return swslow::begins(c); }),
     HOOK(0x1C0190, swslow::goes_on),
     HOOK(0x1C54B0, swslow::sounds),
     HOOK(0x1DBEF0, swslow::steps),

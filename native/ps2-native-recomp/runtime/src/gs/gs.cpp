@@ -2751,5 +2751,6 @@ std::uint64_t second::set(const std::vector<Picture> &pictures, std::uint32_t fi
     return number;
 }
 
+bool film_plays() { return gs::g_film.load(std::memory_order_relaxed); }
 bool picture_wide() { return g_options.widescreen && !gs::g_film.load(std::memory_order_relaxed); }
 }

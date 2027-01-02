@@ -54,7 +54,7 @@ constexpr std::uint32_t kFilesOfDw5 = 96, kFilesOfSw1 = 64, kMostFiles = 192, kA
 constexpr std::uint32_t files_from(std::uint32_t k) { return k < kOfDw5 ? k * kFilesOfDw5 : kOfDw5 * kFilesOfDw5 + (k - kOfDw5) * kFilesOfSw1; }
 constexpr std::uint32_t numbered(std::uint32_t k) { return k < kOfDw5 ? kFilesOfDw5 : kFilesOfSw1; }
 constexpr std::uint32_t kFirstLine = 9500, kLinesEach = 64, kPlayerLine = kFirstLine + kOfDw5 * kLinesEach, kPlayerLines = 48;  // the lines of the others by the player, as what they throw
-constexpr std::uint32_t kStyle[2] = {67, 66};
+constexpr std::uint32_t kStyle[2] = {66, 67};  // 67 is what everybody in a scene has: only for a second one of them at the same time
 constexpr std::uint8_t kVoice = 42;  // in the place of the edited man's voice or the woman's, as Empires' four voices are
 
 const guests::Where &game() { return guests::at(); }
@@ -299,6 +299,17 @@ void style(std::uint32_t k, std::uint32_t row) {
         if (ld16(at + i) == guests::kXl.nothing) st16(at + i, static_cast<std::uint16_t>(game().nothing));
 }
 
+// Xtreme Legends: the two rows are the game's own (66 and 67, the last of its table, without a move of their own). Up to 1.30 one of them was written over at every start, and with the disc of Samurai Warriors the two
+// people of a duel's scene fell, ran away or were not there, whoever they were. So ours stand in them only while one of the 19 plays, and never while a scene runs
+std::uint32_t g_row_of[2] = {kNobody, kNobody};  // whose is to stand in each of them
+void rows_as_the_game() {
+    for (const std::uint32_t row : kStyle) {
+        const std::uint32_t at = game().styles + row * kStyleSize;
+        st8(at, 0), st8(at + 1, 5), st16(at + 2, 0), st8(at + 4, static_cast<std::uint8_t>(row)), st8(at + 5, static_cast<std::uint8_t>(row)), st16(at + 6, 0);
+        for (std::uint32_t i = 8; i < kStyleSize; i += 2) st16(at + i, static_cast<std::uint16_t>(guests::kXl.nothing));
+    }
+}
+
 // The joints of a weapon that has some (Okuni's umbrella, Hideyoshi's staff): two rooms, in XL one for each player, in Empires one for each of these two
 std::uint32_t joint_room(std::uint32_t at) { return empires() ? ld32(at + kWhose) - 1 == kOfDw5 + 7 ? 0 : 1 : (at - kWeapons) / kWeaponPlace; }
 std::uint32_t joints_of(std::uint32_t at) { return kJointed + joint_room(at) * kJointedRoom + 0x10; }
@@ -367,6 +378,7 @@ std::uint32_t name_text(std::uint32_t name) {
 std::uint32_t records_read(Cpu &) {
     if (!on() || ld32(kRecordCount) != kGameRecords) return 0;
     copy(kAllRecords, ld32(game().records), kGameRecords * kRecordSize);
+    st32(game().records, kAllRecords);  // before own() is asked, which goes by it: in 1.30 the 19 were written behind the game's own table, and nobody had them on the select screen
     for (std::uint32_t k = kMen; k-- > 0;) {
         for (std::uint32_t i = 0; i < kRecordSize; i += 4) st32(own(k) + i, 0);
         if (!present(k)) continue;
@@ -374,10 +386,8 @@ std::uint32_t records_read(Cpu &) {
         put(own(k), h.record, kRecordSize);
         st16(own(k), static_cast<std::uint16_t>(name_number(k))), st8(own(k) + kRecordVoice, static_cast<std::uint8_t>(kVoice + h.woman));
         put(kNames + k * kNameSize, h.name, kNameSize - 1);
-        style(k, kStyle[0]);
         put(kinds::kRows + (kBody + k) * kinds::kRowSize, h.body, kinds::kRowSize);
     }
-    st32(game().records, kAllRecords);
     files();
     return 0;
 }
@@ -526,13 +536,24 @@ namespace {
 void battle() {
     swfx::clear();
     for (Swing &s : g_swings) s = {};
+    g_row_of[0] = g_row_of[1] = kNobody;
+    if (!empires() && on()) rows_as_the_game();
     for (std::uint32_t player = 0; player < 2; ++player) {
         const std::uint32_t k = plays(player), row = kStyle[player && plays(0) != kNobody && plays(0) != k];
         if (k == kNobody) continue;
         const std::uint32_t look = ld8(kLookOf + player * 8);
-        files(), swing(k, look), style(k, row), in_record(player, kRecordStyle, row), player_throws(player);
+        files(), swing(k, look), style(k, row), in_record(player, kRecordStyle, row), player_throws(player), g_row_of[row == kStyle[1]] = k;
         std::fprintf(stderr, "[dw5] player %u is %s, look %u, style %u\n", player + 1, man(k).head.name, look, row);
     }
+}
+
+// Every picture of a battle
+void scene_rows(bool scene) {
+    static bool was = false;
+    if (empires() || !on() || (g_row_of[0] == kNobody && g_row_of[1] == kNobody) || std::exchange(was, scene) == scene) return;
+    if (scene) return rows_as_the_game();
+    for (std::uint32_t i = 0; i < 2; ++i)
+        if (g_row_of[i] != kNobody) style(g_row_of[i], kStyle[i]);
 }
 
 void figure_of(Cpu &c, std::uint32_t k) {

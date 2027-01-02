@@ -2,6 +2,24 @@
 
 What is new in each version, the newest first. The download is on the [releases page](../../releases/latest).
 
+## New in 1.30.3: movies need far less of your processor
+
+**Fixed**
+
+- **Slow movies.** With CPU POWER raised (larger squads or more soldiers raise it by themselves), the movies and the intros of the acts in Musou Mode needed three to four times as much of the processor as they have to, and could stutter on older PCs. They now always run with the original's. The fault is older than 1.30.
+
+## New in 1.30.2: duels work again with the disc of Samurai Warriors
+
+**Fixed**
+
+- **Broken duel scenes.** For everybody who set the game up with the disc of Samurai Warriors, the two officers in a duel's scene fell over, ran off or were not in the picture, whoever they were. The fault is older than 1.30.
+
+## New in 1.30.1: the characters of Samurai Warriors are back in Xtreme Legends
+
+**Fixed**
+
+- **The 19 characters of Samurai Warriors were missing from the character select screen** in 1.30, in every mode of Xtreme Legends. Stories played with one of them showed Zhao Yun instead. If you have not saved over such a story in 1.30, it still belongs to its character.
+
 ## New in 1.30: far less graphics memory, Samurai Warriors and bodyguards in Empires, and DW2 MODE at the right pace
 
 **Graphics memory**
