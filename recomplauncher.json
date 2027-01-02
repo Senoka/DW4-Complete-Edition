@@ -59,6 +59,8 @@
     "{data}/saves/dw4ce.ps2.weapons",
     "{data}/saves/dw4ce.ps2.force",
     "{data}/saves/dw4ce.ps2.gear",
+    "{data}/saves/dw4ce.ps2.empforce",
+    "{data}/saves/dw4ce.ps2.empgear",
     "{data}/saves/dw4ce.ps2.xtreme",
     "{data}/saves/dw4ce.ps2.dw2",
     "{data}/saves/dw4ce.ps2.sw1",
@@ -238,6 +240,14 @@
       "defaults": {"scene_bars": "1"}
     },
     {
+      "id": "gate_walls",
+      "label": "Gate Walls",
+      "group": "Game",
+      "help": "You do not get through the gates that reinforcements come from, as in the original. Off: you can go through them, on foot and on a horse. Nobody else changes.",
+      "choices": [{"label": "On", "set": {"gate_walls": "1"}}, {"label": "Off", "set": {"gate_walls": "0"}}],
+      "defaults": {"gate_walls": "1"}
+    },
+    {
       "id": "weapon_loot",
       "label": "Weapon Loot",
       "group": "Game",
@@ -268,6 +278,14 @@
       "help": "Extreme Legends only. You lead a force of several squads that grows with your rank, in place of the bodyguards.",
       "choices": [{"label": "On", "set": {"bodyguard_force": "1"}}, {"label": "Off", "set": {"bodyguard_force": "0"}}],
       "defaults": {"bodyguard_force": "0"}
+    },
+    {
+      "id": "empires_bodyguards",
+      "label": "Bodyguard Force (Empires)",
+      "group": "Game",
+      "help": "Empires only. In the campaign you lead up to six squads of your own, more with your merit. Choose them under BODYGUARDS before a battle.",
+      "choices": [{"label": "On", "set": {"empires_bodyguards": "1"}}, {"label": "Off", "set": {"empires_bodyguards": "0"}}],
+      "defaults": {"empires_bodyguards": "0"}
     },
     {
       "id": "turn_camera",

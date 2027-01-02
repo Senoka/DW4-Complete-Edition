@@ -61,7 +61,7 @@ float number_for(double number, std::uint32_t view, int times) {
 // The program has been put into the drawing list (s1) for the view s2: its start and two more words, and the list is about to be filled up
 std::uint32_t program_started(Cpu &c) {
     const int times = settings().level_view;
-    const bool close = running() == Game::Xl && swmoves::close_up();
+    const bool close = swmoves::close_up();
     if ((times <= 1 && !close) || !on()) return 0;
     const std::uint32_t list = c.r[17].w[0], view = c.r[18].w[0], at = ld32(list);
     if (view > 2 || (at & 3)) return 0;

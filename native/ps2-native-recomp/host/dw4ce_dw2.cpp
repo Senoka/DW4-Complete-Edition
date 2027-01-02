@@ -132,6 +132,8 @@ void lend_names(const Cpu &c, int s) {
     for (std::uint32_t i = 1; i < n; i += 2) dw5::paint_names(c, dw5::kOfSw1 + i, names[i], names[i + 1]);
 }
 }  // namespace
+
+int playing() { return stage(); }
 // 0x145D80: the letters of the name a0
 std::uint32_t name_text(Cpu &c) {
     const std::uint32_t i = c.r[4].w[0] - kNewNames;

@@ -1,0 +1,15 @@
+--- wgpu-hal-29.0.3/src/lib.rs
++++ wgpu-hal-29.0.3/src/lib.rs
+@@ -456,7 +456,11 @@
+                 // Would it be useful to expose the host size in memory hints
+                 // instead of always using half of the device size?
+                 let device_size = suballocated_device_memory_block_size;
+-                let host_size = device_size.start / 2..device_size.end / 2;
++                // DW4 Complete Edition: not half of the device's. What a picture with a large crowd sends (8 MB and more) has to fit into a block that is kept, else a new one is made for every
++                // picture, 1 ms each (measured in another game on the same engine). It is the computer's own memory, not the card's
++                let host_size = std::env::var("PS2_GPU_HOST_BLOCKS").ok()
++                    .and_then(|v| v.split_once('-').and_then(|(a, b)| Some(a.parse::<u64>().ok()? * MB..b.parse::<u64>().ok()? * MB)))
++                    .unwrap_or(64 * MB..128 * MB);
+ 
+                 // gpu_allocator clamps the sizes between 4MiB and 256MiB, but we clamp them ourselves since we use
+                 // the sizes when detecting high memory pressure and there is no way to query the values otherwise.

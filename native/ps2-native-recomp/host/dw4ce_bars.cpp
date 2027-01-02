@@ -191,7 +191,10 @@ void decide(std::uint32_t who, bool asked, bool &named, std::uint32_t player, bo
 // Empires 0x195AF8: s4 the person who is drawn, s1 the player's part of the bars (the word with the answer is behind them, 16 before the next part), fp the bar
 std::uint32_t asked_empires(Cpu &c) {
     bool bar = c.r[30].w[0] != 0, named = c.r[23].w[0] != 0;
-    decide(ld16(c.r[20].w[0] + 0x398), ld32(c.r[17].w[0] + empires::bars_shown(1) - empires::bars_shown(0) - 16) != 0, named, c.r[17].w[0] + 0x7380 == empires::bars_shown(1), bar);
+    const std::uint32_t who = ld16(c.r[20].w[0] + 0x398);
+    const bool asked = ld32(c.r[17].w[0] + empires::bars_shown(1) - empires::bars_shown(0) - 16) != 0;
+    if (force::is_mine(who)) bar = asked, named = false;  // his own squads, as in Xtreme Legends: a bar without a name
+    decide(who, asked, named, c.r[17].w[0] + 0x7380 == empires::bars_shown(1), bar);
     c.r[30].sd[0] = bar;
     if (!named) c.r[23].sd[0] = 0;
     return 0;

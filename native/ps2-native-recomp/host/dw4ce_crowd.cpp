@@ -890,6 +890,7 @@ void scenes_empires(const Cpu &c, const char *spec) {
     for (std::uint32_t i = 0; i < 12; ++i) st32(to + i * 4, said[i]);
     std::fprintf(stderr, "[scene] asked for: player's squad %u, person %u; side %u squad %u, person %u, record %u\n", mine, me, side, squad, other, ld32(body + 0x19C));
     g.arg(0, to), g.arg(1, 1), g.arg(2, 1), g.call(0x2087B0);
+    ask(0x221940, 0, squad);  // whom the duel is with, if the player takes it (the game's own event says so too)
 }
 
 // For tests: DW4_SCENE=<frame>:<scene>:<side>:<officer>[,...] asks for a scene of the stage at that frame, as its script does (Xtreme Legends' command 5). The log

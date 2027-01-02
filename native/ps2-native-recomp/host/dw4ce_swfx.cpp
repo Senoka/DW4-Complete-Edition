@@ -12,6 +12,7 @@
 #include "dw4ce_addresses.hpp"
 #include "dw4ce_dw5.hpp"
 #include "dw4ce_guest.hpp"
+#include "dw4ce_guest_where.hpp"
 
 #include "ps2/memory.hpp"
 #include "ps2/os.hpp"
@@ -108,7 +109,7 @@ constexpr std::uint32_t kVersion = 1, kSector = 2048, kMen = dw5::kOfSw1, kThrow
 
 // Below its program there is nothing of its own: what we keep there goes into a saved state with the rest
 constexpr std::uint32_t kMark = 0x100, kMagic = 0x32465753, kRun = 0x104, kCount = 0x110, kBusy = 0x114, kList = 0x400, kMostPictures = 160;  // of a picture: 32 bytes
-constexpr std::uint32_t kHands = 0x1F00, kMostHands = 4;  // whose (+1), the number of the effect
+constexpr std::uint32_t kHands = 0x1F00, kMostHands = 8;  // whose (+1), the number of the effect
 constexpr std::uint32_t kSeen = 0x1C00, kThings = 0x10000, kFile = 0x20000, kFileRoom = 0x20000, kStack = 0x5FFF0, kLists = 0x60000, kListRoom = 0x8000;  // two halves of two views
 static_assert(kLists + 4 * kListRoom <= 0x80000 && kThings + 64 * 0xD0 <= kFile && kList + 32 * kMostPictures <= kSeen);
 // Its own
@@ -118,8 +119,13 @@ constexpr std::uint32_t kThing = 0xD0, kThingCount = 64, kFace = 0x5211F4;
 constexpr std::uint32_t kPictures = 0x1D86B0, kBegin = 0x1D8630, kLooks = 0x2023E0, kGrow = 0x1D8090, kDraw = 0x1D7F90, kSetView = 0x13FED0, kSmoke = 0x277750, kNumber = 0x1D67A0, kStillThere = 0x1D5CE0, kRing = 0x2776B0, kRibbonColours = 0x325730, kRibbonMix = 0x325740;
 constexpr std::uint64_t kRibbonPicture = 0x4007F8C5994067A0;
 // DW4's
-constexpr std::uint32_t kGameThings = 0x362400, kGameThing = 0xA0, kGameHalf = 0x70003FF0, kGamePackets = 0x44DD80, kGameClose = 0x102D10, kGameFar = 0x490C10;
-constexpr std::uint32_t kPlayerThrown = 0xA0;
+constexpr std::uint32_t kGameThing = 0xA0, kGameHalf = 0x70003FF0, kGameClose = 0x102D10;
+// Who throws: in XL the two players, in Empires everybody of the 19 who is in the battle, by his slot (dw5::slot_of), so there this needs more room
+std::uint32_t slots() { return running() == Game::Empires ? dw5::kSlots : 2; }
+std::uint32_t persons() { return running() == Game::Empires ? 0x90000u : kPersons; }
+std::uint32_t joints_of(std::uint32_t slot) { return (running() == Game::Empires ? 0x94000u : 0x15000u) + slot * 0x800; }
+std::uint32_t turn_of(std::uint32_t slot) { return (running() == Game::Empires ? 0xA0000u : 0x16000u) + slot * 0x40; }
+static_assert(0x90000 + dw5::kSlots * kPerson <= 0x94000 && 0x94000 + dw5::kSlots * 0x800 <= 0xA0000 && 0xA0000 + dw5::kSlots * 0x40 <= kProgram);
 constexpr std::uint32_t kFrame = 0x8C0, kDepth = 0x1180 / 32;  // where a battle is drawn and how deep it is, on the card
 constexpr std::uint32_t kCardPlace = 0x2F00, kCardPages = 12;  // of the card's memory: where one officer's picture after the other goes, in every picture
 
@@ -283,7 +289,7 @@ bool ready(const Cpu &c, std::uint32_t who) {
     set(kGp - 0x7E14, kThings), set(kGp - 0x7918, kDepth), set(kState, 0x103), set(kFace, who), set(0x521214, 4), set(0x521224, 1);
     set(kHalf, 0);
     run(c, kSetView, {0}), run(c, kPictures, {}), run(c, kBegin, {});
-    set(kGp - 0x78BC, kPersons);
+    set(kGp - 0x78BC, persons());
     run(c, kLoadModel, {0, who == 5 ? 0u : 1u}), run(c, kLoadModel, {1, 4});  // the balls of light: Kenshin's or the others', and Masamune's
     if (g_broken) return false;
     set(kMark, kMagic), set(kRun, run_id);
@@ -297,18 +303,24 @@ std::uint32_t number_of(std::uint32_t man, std::uint32_t which) {
     return man < kMen && which < kThrows ? file().bytes[file().parts[1].from + man * kThrows + which] : 0xFFu;
 }
 std::uint32_t number_of(std::uint32_t kind) {
-    if (kind < kPlayerThrown || kind >= kPlayerThrown + 2 * kThrows) return 0xFF;
-    return number_of(dw5::samurai_of((kind - kPlayerThrown) / kThrows), (kind - kPlayerThrown) % kThrows);
+    std::uint32_t place = 0, which = 0;
+    return dw5::thrown_of(kind, place, which) ? number_of(dw5::samurai_in(place), which) : 0xFFu;
 }
 
-// The character of the battle this player plays
-std::uint32_t person_of(const Cpu &c, std::uint32_t player) {
-    Guest g(c);
-    g.arg(0, player);
-    const std::uint32_t is = g.call(0x13DCF0);
-    for (std::uint32_t who = 0; who < 64; ++who)
+// Whose slot the thing is of
+std::uint32_t whose(std::uint32_t it) {
+    std::uint32_t place = 0, which = 0;
+    if (running() == Game::Xl) return dw5::thrown_of(ld8(it + 0x5A), place, which) ? place : 0;
+    const std::uint32_t who = ld32(it + 0x4C), slot = who < people() ? dw5::slot_of(character(who)) : ~0u;
+    return slot < dw5::kSlots ? slot : 0;
+}
+
+// The character of the battle this slot is of
+std::uint32_t person_of(std::uint32_t slot) {
+    const std::uint32_t is = slot < 2 ? dw5::first_player() + slot : dw5::kEmpiresRecord + slot - 2;
+    for (std::uint32_t who = 0; who < (slot < 2 ? 64u : people()); ++who)
         if (ld32(character(who) + 0x19C) == is) return who;
-    return 0;
+    return slot < 2 ? 0 : ~0u;
 }
 
 // DW4's camera in the other's words. Both make the same matrices of the same numbers, and the picture's depth has the same 16 bits
@@ -324,7 +336,8 @@ void camera(std::uint32_t which) {
     };
     const auto store = [&](std::uint32_t at, const Matrix &a) { std::memcpy(g_ram + in(at), a.data(), 64); };
     // where he looks; with the room beside the picture; to the picture's edges; its dots; all in one
-    const Matrix from = load(0x45B860), wide = load(0x45B3E0), there = load(0x45B560), screen = load(0x45AF60), all = load(0x45B6E0);
+    const auto &at = guests::at().side_matrices;
+    const Matrix from = load(at[0]), wide = load(at[1]), there = load(at[2]), screen = load(at[3]), all = load(at[4]);
     const auto length = [](const Matrix &a, int k) { return std::sqrt(a[0][k] * a[0][k] + a[1][k] * a[1][k] + a[2][k] * a[2][k]); };
     const float deep = wide[0][2] * from[0][2] + wide[1][2] * from[1][2] + wide[2][2] * from[2][2];
     Matrix lens{}, dots = screen;
@@ -334,14 +347,14 @@ void camera(std::uint32_t which) {
     if (!(lens[0][0] > 1e-6f) || !(lens[1][1] > 1e-6f)) return;
     dots[0][0] = screen[0][0] * plain[0][0] / lens[0][0], dots[1][1] = screen[1][1] * plain[1][1] / lens[1][1];
     store(to, from), store(to + 0x40, lens), store(to + 0x80, dots), store(to + 0xC0, wide), store(to + 0x100, all), store(to + 0x140, plain), store(to + 0x180, screen), store(to + 0x1C0, there);
-    copy(to + 0x200, 0x45B0E0 + m, 64), copy(to + 0x280, 0x45B0E0 + m + 0x30, 16);
+    copy(to + 0x200, at[5] + m, 64), copy(to + 0x280, at[5] + m + 0x30, 16);
     for (std::uint32_t i = 0; i < 3; ++i) set_f(to + 0x290 + 4 * i, get_f(to + 0x280 + 4 * i) + from[i][2] * 1000.0f);
     set_f(to + 0x29C, 1.0f);
     const float sides[] = {0, 0, 640, 224, 2048, 2048, 1, 0.6667f, 64, 350000, 2047.97f, 2047.97f, 0, 2.0f * std::atan(1.0f / plain[1][1]), 112.0f * plain[1][1]};
     for (std::uint32_t i = 0; i < std::size(sides); ++i) set_f(to + 0x2A0 + 4 * i, sides[i]);
     st8(in(to + 0x2DC), static_cast<std::uint8_t>(which));
     st64(in(to + 0x2F0), 639ull << 16 | (two_views() && which ? 112ull : 0ull) << 32 | (two_views() && !which ? 111ull : 223ull) << 48);
-    const std::uint32_t far = kGameFar + 0x24 * view;  // the fog: from here it begins, there it ends
+    const std::uint32_t far = guests::at().fog + 0x24 * view;  // the fog: from here it begins, there it ends
     const float begins = std::bit_cast<float>(ld32(far + 8)), ends = std::bit_cast<float>(ld32(far + 12));
     set_f(0x69EBA4, ends);  // nothing is begun beyond
     set(kFog + 0x20 * which, ld32(far + 0x20) | 0xFF000000u);
@@ -355,7 +368,10 @@ bool draws(std::uint32_t man, std::uint32_t which) { return on() && number_of(ma
 
 // 0x155CB0: once in every picture that is no pause, the effects of DW4 move on; its things have been moved
 std::uint32_t moves(Cpu &c) {
-    const std::uint32_t list = ld32(kGameThings), first = dw5::samurai_of(0), who = first < kMen ? first : dw5::samurai_of(1);
+    const std::uint32_t list = ld32(guests::at().things), first = dw5::samurai_of(0);
+    std::uint32_t who = first < kMen ? first : dw5::samurai_of(1);
+    for (std::uint32_t slot = 2; slot < slots(); ++slot)  // (Kenshin's balls of light are his own: when he is there they are the ones)
+        if (const std::uint32_t k = dw5::samurai_of(slot); k < kMen && (who >= kMen || k == 5)) who = k;
     if (telling() && now() % 200 == 0) std::fprintf(stderr, "[swfx] %llu: man %d and %d, list %X, on %d\n", now(), static_cast<int>(first), static_cast<int>(dw5::samurai_of(1)), list, on());
     if (who >= kMen || !list || !on() || !ready(c, who)) return 0;
     if (const std::uint32_t left = get(kBusy)) set(kBusy, left - 1);
@@ -372,21 +388,27 @@ std::uint32_t moves(Cpu &c) {
             set(to + 0x88, 0x00FFFFFF);
             if (telling()) std::fprintf(stderr, "[swfx] %llu: thing %u is %02X, age %u, for %u pictures\n", now(), i, number, age, ld16(it + 0x52));
         }
-        copy(to + 0x30, it, 0x40), set(to + 0x80, (ld8(it + 0x5A) - kPlayerThrown) / kThrows);
+        copy(to + 0x30, it, 0x40), set(to + 0x80, whose(it));
         st16(in(to + 0x84), static_cast<std::uint16_t>(age)), st16(in(to + 0x86), ld16(it + 0x52));
         st8(in(to + 0x8B), 1), st8(in(to + 0x8E), static_cast<std::uint8_t>(number));
         set(seen, number + 1), set(seen + 4, age);
     }
-    for (std::uint32_t player = 0; player < 2; ++player) {
-        const std::uint32_t at = kPersons + player * kPerson, man = dw5::samurai_of(player), here = character(person_of(c, player));
+    for (std::uint32_t player = 0; player < slots(); ++player) {
+        const std::uint32_t at = persons() + player * kPerson, man = dw5::samurai_of(player), is = player > 1 && man >= kMen ? ~0u : person_of(player);
+        if (is == ~0u) {
+            st8(in(at + 0x256), 0xFF), st8(in(at + 0x20E), 0x32);
+            continue;
+        }
+        const std::uint32_t here = character(is);
         st8(in(at + 0x256), static_cast<std::uint8_t>(man < kMen ? man : 0xFF)), set(at + 0x264, player ? 0 : 0x40000000);
         copy(at, here, 16), copy(at + 0x44, here + 0x84, 4);
         // where his breast is: the flash of the Musou begins there
-        const std::uint32_t drawn = ld8(here + 0x196), body = 0x654830 + player * 0x50, joints = 0x15000 + player * 0x800, turn = 0x16000 + player * 0x40;
-        st8(in(at + 0x20E), static_cast<std::uint8_t>(drawn == 0xFF || man >= kMen ? 0x32 : player));
-        if (drawn == 0xFF || man >= kMen) continue;
-        const std::uint32_t his = (ld32(0x3623C0) >= 0x2000000 ? 0x7619DC0u : 0x559DC0u) + drawn * 0x40, page = ld32(kGameHalf) & 1;
-        copy(turn, ld32(ld32(his + 0x10) + 34 * 0x90 + page * 4 + 0x80), 64);
+        const std::uint32_t drawn = ld8(here + 0x196), body = 0x654830 + player * 0x50, joints = joints_of(player), turn = turn_of(player);
+        const std::uint32_t his = drawing_records() + drawn * 0x40, page = ld32(kGameHalf) & 1, bones = drawn != 0xFF && man < kMen && ld32(his + 0x28) == is ? ld32(his + 0x10) : 0;
+        const std::uint32_t breast = bones && bones < kRamSize ? ld32(bones + 34 * 0x90 + page * 4 + 0x80) : 0;  // (in a scene of the story somebody may be there without a body)
+        st8(in(at + 0x20E), static_cast<std::uint8_t>(breast && breast < kRamSize - 64 ? player : 0x32));
+        if (!breast || breast >= kRamSize - 64) continue;
+        copy(turn, breast, 64);
         set(body + 0x10, joints), set(body + 0x2C, 0x0101), set(joints + 0x630 + 0x80, turn), set(joints + 0x630 + 0x84, turn);
     }
     set(kHalf, ld32(kGameHalf) & 1);
@@ -401,14 +423,17 @@ std::uint32_t drawn(Cpu &c) {
     const std::uint32_t number = c.r[16].w[0], view = number == 2 ? 1 : 0, half = ld32(kGameHalf) & 1;
     if (number > 5) return 0;
     g_views[view] = number;
-    if (!on() || get(kMark) != kMagic || (dw5::samurai_of(0) >= kMen && dw5::samurai_of(1) >= kMen) || !ready(c, 0)) return 0;
+    if (!on() || get(kMark) != kMagic || !dw5::taken() || !ready(c, 0)) return 0;
     const std::vector<std::uint32_t> ribbons = std::exchange(g_ribbons, {});
     const bool some = get(0x5A29E0) || get(0x5A2980) || get(kBusy);
     if (!some && ribbons.empty()) return 0;
     camera(view);
     const std::uint32_t list = kLists + kListRoom * (half * 2 + view);
     std::uint32_t from = list;
-    for (const std::uint32_t at : ribbons) set(from, 0x3000006C), set(from + 4, at), set(from + 8, 0), set(from + 12, 0), from += 16;
+    for (const std::uint32_t at : ribbons) {  // how long one is says its own first line (0x50, and how much goes to the card); in Empires it is one longer than in Xtreme Legends
+        const std::uint32_t direct = ld32(at + 12), many = direct >> 24 == 0x50 ? (direct & 0xFFFF) + 1 : 0x6C;
+        set(from, 0x30000000 | many), set(from + 4, at), set(from + 8, 0), set(from + 12, 0), from += 16;
+    }
     const std::uint32_t first = from;  // what the other game writes begins here
     set(kPacket, from);
     if (some) run(c, kSetView, {view}), run(c, kDraw, {});
@@ -430,7 +455,7 @@ std::uint32_t drawn(Cpu &c) {
     };
     mark(in(end), 0);
     st32(in(end) + 64, 0x60000000), st32(in(end) + 68, 0), st32(in(end) + 72, 0), st32(in(end) + 76, 0);  // back
-    const std::uint32_t packet = kGamePackets + 0x20 * half;
+    const std::uint32_t packet = here().packet + 0x20 * half;
     Guest g(c);
     g.arg(0, packet), g.call(kGameClose);
     const std::uint32_t to = ld32(packet);
@@ -476,14 +501,14 @@ bool ribbon(std::uint32_t packet, std::uint32_t sort) {
 bool musou(Cpu &c, std::uint32_t player, std::uint32_t what, std::uint32_t level) {
     const std::uint32_t man = dw5::samurai_of(player);
     if (man >= kMen || !on() || !ready(c, man)) return false;
-    const std::uint32_t at = kHands + 0x40, to = at + 0x10, turn = 0x16000 + player * 0x40;
+    const std::uint32_t at = kHands + 0x40, to = at + 0x10, turn = turn_of(player);
     for (std::uint32_t i = 0; i < 3; ++i) set(at + 4 * i, get(turn + 0x30 + 4 * i));
     set_f(at + 12, 1.0f);
     if (!get_f(at) && !get_f(at + 8)) return false;
     st8(in(0x69B919), static_cast<std::uint8_t>(level - 1));
-    const std::uint32_t kind = (level - 1) * 4 + (two_views() ? 1 + player : 0);
+    const std::uint32_t kind = (level - 1) * 4 + (two_views() ? 1 + player % 2 : 0);
     if (what == 2) {
-        const float faces = get_f(kPersons + player * kPerson + 0x44);
+        const float faces = get_f(persons() + player * kPerson + 0x44);
         set_f(to, std::sin(faces)), set_f(to + 4, 0), set_f(to + 8, std::cos(faces)), set_f(to + 12, 0);
         run(c, 0x262E50, {at, to, man});
     } else {

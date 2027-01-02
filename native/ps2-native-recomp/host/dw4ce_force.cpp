@@ -1,4 +1,4 @@
-// BODYGUARD FORCE (SETTINGS, Xtreme Legends only): the player leads a force of several squads in place of the bodyguards.
+// BODYGUARD FORCE (SETTINGS; what is different in Empires stands in dw4ce_empires_force.cpp): the player leads a force of several squads in place of the bodyguards.
 //
 // The game's bodyguards are one squad with a record of its own: eight people, eight names, eight bits. A force cannot live in it. Its units are ordinary
 // squads instead: a battle is set up from a table of squads and one of plans (who leads, who follows, how many, how strong), and here rows of ours are put
@@ -12,6 +12,7 @@
 // How many units somebody has, and which, goes by his rank (0x13D170, 0 to 16) and by what the player has done. The choice is kept in a file beside the
 // memory card (<card>.force). docs/05c_BODYGUARD_FORCE.md is the study this was made from.
 #include "dw4ce_force.hpp"
+#include "dw4ce_force_where.hpp"
 
 #include "dw4ce.hpp"
 #include "dw4ce_addresses.hpp"
@@ -50,8 +51,11 @@ constexpr std::uint32_t kPlayers = 0x46E4D0, kPlayerSize = 482, kPlayerCopy = 0x
 constexpr std::uint32_t kRecords = 0x362678, kRecordCount = 0x36267C, kRecordSize = 24;
 constexpr std::uint32_t kPlanCount = 0x362698, kPlans = 0x3626A0, kRowCount = 0x3626A8, kSquads = 0x3626B0;
 constexpr std::uint32_t kStage = 0x46ECF6, kMode = 0x46ECFA, kStory = 4, kOrder = 0x46EEC7;
-constexpr std::uint32_t kMine = own::kForce.at, kMyPlans = kMine + 0x1400, kText = kMine + 0x3000, kPackets = kMine + 0x4000, kPacketRoom = 0x6000;
-static_assert(kPackets + 2 * kPacketRoom <= own::kForce.end);
+constexpr std::uint32_t kMine = own::kForce.at, kMyPlans = kMine + 0x1400, kText = kMine + 0x3000;
+// What SET BODYGUARDS draws: every letter takes 144 bytes, a full list of leaders 54 KB. It lies where the life bars have theirs, there are none before a battle. (Up to 1.29.1 it had 24 KB behind kText
+// and ran on into what DW2 MODE keeps.) The question has the last part of the room
+constexpr std::uint32_t kPagePackets = own::kBars.at, kPageRoom = 0x20000, kPageQuestion = 0x18000;
+static_assert(kPagePackets + 2 * kPageRoom <= own::kBars.end);
 constexpr std::uint32_t kFlags = 0x5C, kState = 0x53, kPeople = 0x50, kPlace = 0x10;
 constexpr std::uint32_t kNotThere = 0xFF;
 constexpr int kSlots = 6;
@@ -113,8 +117,9 @@ struct Slot {
 using Force = std::array<Slot, kSlots>;
 
 struct Taken {  // what a battle was set up with
-    std::uint32_t on = 0;
+    std::uint32_t on = 0;  // 1, and 2 and 4: the first and the second player had the manual
     std::array<Force, 2> force{};
+    bool manual(std::uint32_t player) const { return on >> (1 + player) & 1; }
 };
 Taken g_taken, g_middle;  // of the battle that runs, and of the one that was saved in the middle
 std::map<std::uint32_t, Force> g_forces;  // by who he is (loot::person)
@@ -163,7 +168,7 @@ void save() {
 
 std::uint32_t player_at(std::uint32_t player) { return kPlayers + player * kPlayerSize; }
 std::uint32_t number_of(std::uint32_t player) { return ld8(player_at(player) + kPlayerNumber); }
-bool there(std::uint32_t player) { return ld32(kThere) >> player & 1; }
+bool there(std::uint32_t player) { return ld32(where().there) >> player & 1; }
 
 int rank_of(const Cpu &c, std::uint32_t number) {
     static const char *fixed = std::getenv("DW4_FORCE_RANK");  // tests
@@ -251,6 +256,7 @@ Force force_of(const Cpu &c, std::uint32_t player) {
 
 struct Mine {
     std::uint32_t squad = 0;  // in the battle
+    std::uint32_t who = 0;    // whose it is: the player's officer, as in g_forces
     std::uint8_t player = 0, row = 0;
     int unit = 0;
     std::uint32_t leader = 0xFFFF;  // the record of the officer who was chosen to lead it
@@ -259,6 +265,7 @@ struct Mine {
     bool runs = false;        // it was called back
     float was_x = 0, was_z = 0;  // where it stood when it last got on, and how long ago
     int still = 0, again = 0;
+    std::uint32_t asked = 0, asked_from = 0, asked_who = 0;  // for the log: how often the game asked where he goes, and from where
     bool beside = false;      // following and near: it stands here, not on top of the player
     float beside_x = 0, beside_z = 0;
 };
@@ -292,6 +299,24 @@ const loot::Weapon *lent_to(std::uint32_t player, const Slot &s) {
     for (const loot::Weapon &w : loot::all())
         if (w.id == s.arm) return &w;
     return nullptr;
+}
+int g_again = 0;
+// What the players have equipped (harness, orb, items; 0x29 none): the page of the briefing writes it into the battle's own records only (0x146870), and setting a battle up fills those from
+// what the character had before (0x146318), so the choice was lost the second time (up to 1.23.1, reported by a player)
+constexpr std::uint32_t kEquipped = 0x46E675, kPlayerRecordSize = 0x1E2, kEquippedPlaces = 8;
+std::array<std::uint8_t, 2 * kEquippedPlaces> g_equipped{};
+template <class F> void each_equipped(F &&f) {
+    for (std::uint32_t p = 0; p < 2; ++p)
+        for (std::uint32_t i = 0; i < kEquippedPlaces; ++i) f(kEquipped + p * kPlayerRecordSize + i, g_equipped[p * kEquippedPlaces + i]);
+}
+// The game's Bodyguard Manual, one of the items a player wears. In the original it teaches the first bodyguards, and those are not there with a force. So it strengthens the squads: a fifth more
+// life, attack and defence, and where a squad has its highest level everybody in it fights as only its officer does without it (the owner, 2027-01-01)
+constexpr std::uint8_t kManual = 26;
+bool has_manual(std::uint32_t player) {
+    static const bool test = std::getenv("DW4_MANUAL") != nullptr;  // for tests: he has it
+    bool has = test;
+    each_equipped([&](std::uint32_t at, std::uint8_t kept) { has = has || (at >= kEquipped + player * kPlayerRecordSize && at < kEquipped + player * kPlayerRecordSize + kEquippedPlaces && (g_again ? kept : ld8(at)) == kManual); });
+    return has;
 }
 struct Leader {
     std::uint32_t record;
@@ -429,18 +454,28 @@ void give(const Cpu &c, Mine &m, int order, std::uint32_t players) {
     st32(s + kFlags, ld32(s + kFlags) & ~0xC0u);
     m.runs = false;
     if (order == kFollow) {
-        call(0x163490, s, 3), call(0x15A910, s, 0), call(0x15A330, s, 1), call(0x15A500, s, players), call(0x15A4E0, s, players);
+        call(where().state_given, s, 3), call(where().step, s, 0), call(where().goes_along, s, 1), call(where().target_now, s, players), call(where().target_given, s, players);
         return;
     }
-    call(0x163490, s, 2), call(0x15A910, s, 0);
-    g.argf(0, m.x), g.argf(1, m.z), g.arg(0, s), g.call(0x162FE0);
+    call(where().state_given, s, 2), call(where().step, s, 0);
+    g.argf(0, m.x), g.argf(1, m.z), g.arg(0, s), g.call(where().to_point);
 }
 bool can_stand(const Cpu &c, float x, float z) {
     if (x < 0 || z < 0 || x > 155000 || z > 155000) return false;
     Guest g(c);
     st32(g.scratch, std::bit_cast<std::uint32_t>(x)), st32(g.scratch + 4, std::bit_cast<std::uint32_t>(z));
     g.arg(0, g.scratch);
-    return g.call(0x1666B0) != 0;
+    return g.call(where().can_stand) != 0;
+}
+
+// Is a wall between two places? (what the game's own soldiers ask before they go for somebody)
+bool in_the_way(const Cpu &c, float x, float z, float to_x, float to_z) {
+    Guest g(c);
+    for (std::uint32_t i = 0; i < 8; ++i) st32(g.scratch + 4 * i, 0);
+    const std::pair<std::uint32_t, float> places[] = {{0, x}, {8, z}, {16, to_x}, {24, to_z}};
+    for (const auto &[at, v] : places) st32(g.scratch + at, std::bit_cast<std::uint32_t>(v));
+    g.arg(0, g.scratch), g.arg(1, g.scratch + 16);
+    return g.call(where().in_the_way) != 0;
 }
 
 // How many cells of 5,000 the way of the game's soldiers has from one place to another (0x167900 says which cell is next), -1 there is none
@@ -452,7 +487,7 @@ int way(const Cpu &c, float x, float z, float to_x, float to_z) {
     for (int n = 0; n < 40; ++n) {
         if (cx == gx && cz == gz) return n;
         st8(g.scratch, cx), st8(g.scratch + 1, cz), st8(g.scratch + 4, gx), st8(g.scratch + 5, gz);
-        g.arg(0, g.scratch), g.arg(1, g.scratch + 4), g.arg(2, g.scratch + 8), g.call(0x167900);
+        g.arg(0, g.scratch), g.arg(1, g.scratch + 4), g.arg(2, g.scratch + 8), g.call(where().next_cell);
         const std::uint8_t nx = static_cast<std::uint8_t>(ld8(g.scratch + 8)), nz = static_cast<std::uint8_t>(ld8(g.scratch + 9));
         if (nx == cx && nz == cz) return -1;
         cx = nx, cz = nz;
@@ -473,6 +508,16 @@ void march(const Cpu &c, Mine &m, float sx, float sz) {
 }
 
 }  // namespace
+
+namespace {
+constexpr Where kXlWhere{
+    .state_given = 0x163490, .step = 0x15A910, .goes_along = 0x15A330, .target_now = 0x15A500, .target_given = 0x15A4E0, .to_point = 0x162FE0, .players_squad = 0x2194E0, .can_stand = 0x1666B0, .in_the_way = 0x133E00,
+    .next_cell = 0x167900, .walks_to = 0x16C230, .does = 0x16C320, .lies = 0x16BF60, .place = 0x16C280, .cell_of = 0x16C1F0, .seen = 0x164F20, .enemy_near = 0x205A40, .looks_round = 0x203FB0,
+    .large_cell = 0x16C200, .small_cell = 0x16C1E0, .duel_between = 0x222940, .duel_thought = 0x222B70, .able_now = 0, .duel_able = 0x3205E0, .there = kThere, .order = kOrder, .may_enter = 1,
+    .archers = ENTER(0x16F4C8),
+};
+}  // namespace
+const Where &where() { return running() == Game::Empires ? kEmpiresWhere : kXlWhere; }
 
 bool on() { return running() == Game::Xl && complete_edition() && settings().force; }
 
@@ -513,6 +558,8 @@ std::uint32_t rows_ready(Cpu &c) {
         st8(kMine + (n - 3 + p) * 16, kNotThere);
         const Force force = continued ? g_middle.force[p] : force_of(c, p);
         g_taken.force[p] = force;
+        const bool manual = continued ? g_middle.manual(p) : !stage_says(c, kNoItems) && has_manual(p);
+        if (manual) g_taken.on |= 2u << p, std::fprintf(stderr, "[force] player %u has the Bodyguard Manual\n", p + 1);
         const int army = force[0].dye && force[0].dye <= 6 ? force[0].dye - 1 : his_army;  // the colour he has chosen, or that of his army
         int k = 0;
         for (const Slot &s : force) {
@@ -530,7 +577,7 @@ std::uint32_t rows_ready(Cpu &c) {
             st8(q + 10, static_cast<std::uint8_t>(his)), st8(q + 13, static_cast<std::uint8_t>(his)), st8(q + 11, 3), st8(q + 12, 0), st8(q + 14, 0x40);
             // as strong as everybody else in this battle (the owner, 2026-12-29; before it went by the player's rank), what one kind of soldiers has more than another is the game's own. Every
             // level of theirs gives 3 in 100 on top, then what they carry
-            const int extra = gear::dress(squad_place(row), loot::person(number_of(p)), s.unit), plain = ordinary.life + u.life - 200;
+            const int extra = gear::dress(squad_place(row), loot::person(number_of(p)), s.unit, manual), plain = ordinary.life + u.life - 200;
             const int life = plain + gear::by_level(squad_place(row), plain + 10 * static_cast<int>((ld8(0x46ECFB) & 3) + ld8(0x46ECF9))) + extra;
             if (const loot::Weapon *w = lent_to(p, s)) gear::lead(squad_place(row), leader, *w), g_leaders.push_back({leader, w->kind});
             // machines: one, two or three with the squad size. An officer who leads them comes on top
@@ -538,7 +585,7 @@ std::uint32_t rows_ready(Cpu &c) {
             st16(d, static_cast<std::uint16_t>(life)), st16(d + 2, static_cast<std::uint16_t>(leader)), st16(d + 4, static_cast<std::uint16_t>(record_for(u.soldier, army)));
             st8(d + 6, static_cast<std::uint8_t>(people)), st8(d + 7, 6), st8(d + 8, static_cast<std::uint8_t>(u.kind)), st8(d + 9, static_cast<std::uint8_t>(ordinary.level)), st8(d + 10, 0), st8(d + 11, 0);
             Mine m;
-            m.player = static_cast<std::uint8_t>(p), m.row = static_cast<std::uint8_t>(row), m.squad = squad_place(row), m.unit = s.unit;
+            m.player = static_cast<std::uint8_t>(p), m.row = static_cast<std::uint8_t>(row), m.squad = squad_place(row), m.unit = s.unit, m.who = loot::person(number_of(p));
             if (s.officer) m.leader = leader;
             g_mine.push_back(m);
             std::fprintf(stderr, "[force] %llu: player %u, unit %d: %s (record %u under %u), squad %u of the army in colour %d, life %d\n", static_cast<unsigned long long>(frame_count()), p + 1, ++k, u.name, record_for(u.soldier, army), leader, row, army, life);
@@ -558,21 +605,13 @@ bool chosen_anew(const Cpu &c) {
         if (!there(p)) continue;
         const Force now = force_of(c, p);
         if (std::memcmp(now.data(), g_taken.force[p].data(), sizeof(Slot) * kSlots)) return true;
+        if (g_taken.manual(p) != (!stage_says(c, kNoItems) && has_manual(p))) return true;
     }
     if (g_changes != loot::changes()) return true;
     const Carried now = carried_now(g_taken.force);
     for (std::size_t i = 0; i < now.size(); ++i)
         if (now[i].arm != g_carried[i].arm || now[i].item != g_carried[i].item) return true;
     return false;
-}
-int g_again = 0;
-// What the players have equipped (harness, orb, items; 0x29 none): the page of the briefing writes it into the battle's own records only (0x146870), and setting a battle up fills those from
-// what the character had before (0x146318), so the choice was lost the second time (up to 1.23.1, reported by a player)
-constexpr std::uint32_t kEquipped = 0x46E675, kPlayerRecordSize = 0x1E2, kEquippedPlaces = 8;
-std::array<std::uint8_t, 2 * kEquippedPlaces> g_equipped{};
-template <class F> void each_equipped(F &&f) {
-    for (std::uint32_t p = 0; p < 2; ++p)
-        for (std::uint32_t i = 0; i < kEquippedPlaces; ++i) f(kEquipped + p * kPlayerRecordSize + i, g_equipped[p * kEquippedPlaces + i]);
 }
 }  // namespace
 
@@ -634,15 +673,42 @@ void around(const Cpu &c, std::uint32_t p, float x, float z, float way) {
                 }
             if (const float d = turned(at[i] - way - kPi); std::fabs(d) < kBehind) at[i] += (kBehind - std::fabs(d)) * (d < 0 ? -1.0f : 1.0f);
         }
+    // Ground is not enough: in a gorge the nearest place lay behind the rock, they ran against it and stood beside the player, in front of the camera (Empires, 2027-01-01). So there is no wall between
+    // him and the place, else the next one to the left or right is tried, then one further out. Two do not share a place
+    std::vector<std::pair<float, float>> taken;
+    const auto free = [&](float a, float r) {
+        const float to_x = x + std::sin(a) * r, to_z = z + std::cos(a) * r;
+        return std::fabs(turned(a - way - kPi)) > kBehind - 0.15f && std::none_of(taken.begin(), taken.end(), [&](const auto &t) { return std::hypot(t.first - to_x, t.second - to_z) < 250; }) &&
+               can_stand(c, to_x, to_z) && !in_the_way(c, x, z, to_x, to_z);
+    };
     for (std::size_t i = 0; i < all.size(); ++i) {
         Mine &m = *all[i];
-        for (float r = kNear; r > 150; r -= 120) {
+        float far = 0;
+        for (const float r : {kNear, kNear + 280, kNear + 560})
+            for (int step = 0; step < 15 && far == 0; ++step)
+                if (const float a = at[i] + static_cast<float>((step + 1) / 2) * (step & 1 ? 0.35f : -0.35f); free(a, r)) at[i] = a, far = r;
+        for (float r = far > 0 ? far : kNear; r > 150; r -= 120) {
             const float to_x = x + std::sin(at[i]) * r, to_z = z + std::cos(at[i]) * r;
-            if (!can_stand(c, to_x, to_z)) continue;
+            if (far == 0 && !can_stand(c, to_x, to_z)) continue;
+            taken.emplace_back(to_x, to_z);
             // a few steps of the player do not set all of them going
             if (std::hypot(to_x - m.beside_x, to_z - m.beside_z) > 200 || std::hypot(m.beside_x - x, m.beside_z - z) < 350) m.beside_x = to_x, m.beside_z = to_z;
             m.beside = true;
             break;
+        }
+        if (static const bool log = std::getenv("DW4_FORCE_LOG") != nullptr; log && frame_count() % 304 < 8) {
+            const float sx = ldf(m.squad + kPlace), sz = ldf(m.squad + kPlace + 4);
+            std::uint32_t does = 99, lx = 0, lz = 0;
+            for (std::uint32_t k = 0; k < people() && does == 99; ++k)
+                if (const std::uint32_t q = m.asked_who ? m.asked_who : member_record(k); ld32(q) == m.squad) {
+                    Guest g(c);
+                    g.arg(0, q), does = g.call(where().does), lx = ld32(character(ld8_wide(q + 9))), lz = ld32(character(ld8_wide(q + 9)) + 8);
+                }
+            const float px = std::bit_cast<float>(lx), pz = std::bit_cast<float>(lz);
+            std::fprintf(stderr, "[beside] %llu squad %u: ring %.0f, %.0f %.0f; from the player %d, from the squad %d, from its first man (%.0f %.0f) %d; he does %u; asked %u times, last from %X; walks to %.0f %.0f, marks %08X %08X, person %u\n", static_cast<unsigned long long>(frame_count()), m.row,
+                         static_cast<double>(far), static_cast<double>(m.beside_x), static_cast<double>(m.beside_z), in_the_way(c, x, z, m.beside_x, m.beside_z), in_the_way(c, sx, sz, m.beside_x, m.beside_z),
+                         static_cast<double>(px), static_cast<double>(pz), in_the_way(c, px, pz, m.beside_x, m.beside_z), does, m.asked, m.asked_from, static_cast<double>(ldf(m.asked_who + 0x1C)), static_cast<double>(ldf(m.asked_who + 0x20)), m.asked_who ? ld32(m.asked_who + 0x24) : 0,
+                         m.asked_who ? ld32(m.asked_who + 0x28) : 0, m.asked_who ? ld8_wide(m.asked_who + 9) : 0);
         }
     }
 }
@@ -651,11 +717,28 @@ void around(const Cpu &c, std::uint32_t p, float x, float z, float way) {
 std::uint32_t leader_goes(Cpu &c) {
     if (g_mine.empty()) return 0;
     const int i = mine_of(c.r[5].w[0]);
-    if (i < 0 || !g_mine[static_cast<std::size_t>(i)].beside) return 0;
-    const Mine &m = g_mine[static_cast<std::size_t>(i)];
+    if (i < 0) return 0;
+    Mine &m = g_mine[static_cast<std::size_t>(i)];
+    ++m.asked, m.asked_from = c.r[31].w[0], m.asked_who = c.r[4].w[0];
+    if (!m.beside) return 0;
     Guest g(c);
     st32(g.scratch, std::bit_cast<std::uint32_t>(m.beside_x)), st32(g.scratch + 4, std::bit_cast<std::uint32_t>(m.beside_z));
-    g.arg(0, c.r[4].w[0]), g.arg(1, g.scratch), g.call(0x16C230);
+    g.arg(0, c.r[4].w[0]), g.arg(1, g.scratch), g.call(where().walks_to);
+    return c.r[31].w[0] | kReturn;
+}
+
+// 0x15A1A0 (Empires 0x156E90), a0 a squad: does it go right up to its place? Who follows a squad of his own side on the same piece of land is there for the game once he is within 600 of it. Our places are
+// 520 away from the player: whoever began beside him, as all do in Empires, had arrived before he went, and thirty people stood around the player in front of the camera (2027-01-01). Asked where he
+// walks only (four places); the mark itself means more than that
+std::uint32_t right_up_to_it(Cpu &c) {
+    if (g_mine.empty()) return 0;
+    const std::uint32_t from = c.r[31].w[0];
+    if (from != 0x206230 && from != 0x2065C0 && from != 0x2069F8 && from != 0x206CC8 && from != 0x202B10 && from != 0x202EA0 && from != 0x2035D8 && from != 0x2038C8) return 0;
+    const int i = mine_of(c.r[4].w[0]);
+    if (i < 0 || !g_mine[static_cast<std::size_t>(i)].beside) return 0;
+    const Mine &m = g_mine[static_cast<std::size_t>(i)];
+    if (std::hypot(ldf(m.squad + kPlace) - m.beside_x, ldf(m.squad + kPlace + 4) - m.beside_z) < 150) return 0;  // near enough, he need not push his way through the others
+    set(c.r[2], 1);
     return c.r[31].w[0] | kReturn;
 }
 
@@ -677,17 +760,28 @@ bool lent(std::uint32_t id) {
 namespace {
 constexpr std::uint32_t kSkill = 0x39, kBest = 19;
 struct Taught {
-    bool known = false, duels = false, leads = false;
+    bool known = false, duels = false, leads = false;  // duels: 1 what one is able to there, 2 also the quick thoughts in between, 3 all of it
     std::uint8_t own = 0, now = 0;
 };
 std::vector<Taught> g_taught;
 std::uint32_t g_states[32] = {}, g_unseen = 0;  // for the log: what they were doing between two thoughts
 std::uint32_t g_hits = 0, g_falls = 0, g_got = 0, g_lost = 0, g_life[512] = {};  // for the log: blows of the leaders that hit, who fell by them, blows they got and life they lost
+std::uint32_t g_all_hits = 0, g_all_falls = 0, g_all_got = 0, g_all_lost = 0, g_at_officers = 0, g_from_officers = 0, g_in_reach = 0, g_officer_in_reach = 0;  // (and how many thoughts they had with an enemy in reach, with an officer) the same of everybody else in the squads: blows that hit, who fell by them, blows they got, who of them fell
 std::uint32_t g_thinks = 0, g_fought = 0, g_decided = 0;  // who looks at his enemy just now; how often one of ours thought as in a duel
-bool duels(std::uint32_t member) {
+int parts_of_it() {  // of the duel's thinking that ordinary soldiers get (for tests)
+    static const int parts = std::getenv("DW4_DUEL_PARTS") ? std::atoi(std::getenv("DW4_DUEL_PARTS")) : 4;
+    return parts;
+}
+// Is the one he is after an officer? (the member he looks at is +4, a member's person +9)
+bool officer(std::uint32_t person) { return person < people() && ld32(character(person) + 0x19C) < 300; }
+bool after_an_officer(std::uint32_t member) {
+    const std::uint32_t whom = ld32(member + 4), first = members();
+    return whom >= first && whom < first + people() * here().member_size && officer(ld8_wide(whom + 9));
+}
+bool duels(std::uint32_t member, int part = 1) {
     static const bool off = std::getenv("DW4_NO_DUELS") != nullptr;  // for tests
     const std::uint32_t i = (member - members()) / here().member_size;
-    return !off && !g_mine.empty() && i < g_taught.size() && g_taught[i].duels;
+    return !off && !g_mine.empty() && i < g_taught.size() && g_taught[i].duels && (g_taught[i].leads || (parts_of_it() == 4 ? part == 1 || after_an_officer(member) : part <= parts_of_it()));
 }
 void teach() {
     g_taught.resize(people());
@@ -703,8 +797,10 @@ void teach() {
         const std::uint8_t is = ld8(member + kSkill);
         if (!t.known || is != t.now) t.own = std::min<std::uint8_t>(is, kBest);
         t.known = true, t.leads = m.leader != 0xFFFF && ld32(character(i) + 0x19C) == m.leader;
-        const int level = gear::on() ? gear::kit(loot::person(number_of(m.player)), m.unit).level() : 1;
-        t.duels = t.leads && level >= gear::kMostLevel;
+        const int level = gear::on() ? gear::kit(m.who, m.unit).level() : 1;
+        // (with the manual everybody who fights hand to hand: the duel's thoughts know nothing of bows, bombs and machines)
+        const auto hand_to_hand = [](gear::Family f) { return f == gear::sword || f == gear::spear || f == gear::pike; };
+        t.duels = level >= gear::kMostLevel && (t.leads || (g_taken.manual(m.player) && hand_to_hand(gear::family_of(m.unit))));
         t.now = static_cast<std::uint8_t>(t.own + ((kBest - t.own) * (level - 1) + (gear::kMostLevel - 1) / 2) / (gear::kMostLevel - 1));
         st8(member + kSkill, t.now);
         if (m.leader != 0xFFFF && ld32(character(i) + 0x19C) == m.leader && i < std::size(g_life)) {
@@ -719,6 +815,10 @@ void teach() {
 void hit(std::uint32_t by, std::uint32_t whom, bool fell) {
     const auto leads = [](std::uint32_t i) { return i < g_taught.size() && g_taught[i].known && g_taught[i].leads; };
     if (g_mine.empty()) return;
+    if (by < g_taught.size() && g_taught[by].known && !leads(by)) ++g_all_hits, g_all_falls += fell;
+    if (whom < g_taught.size() && g_taught[whom].known && !leads(whom)) ++g_all_got, g_all_lost += fell;
+    if (by < g_taught.size() && g_taught[by].known && !leads(by) && officer(whom)) ++g_at_officers;
+    if (whom < g_taught.size() && g_taught[whom].known && !leads(whom) && officer(by)) ++g_from_officers;
     if (leads(by)) ++g_hits, g_falls += fell;
     if (leads(whom)) ++g_got;
 }
@@ -726,62 +826,69 @@ void thinks(std::uint32_t member) { g_thinks = member; }
 // 0x2DAB10: what he is able to, by his skill
 std::uint32_t abilities(Cpu &c) {
     if (!duels(g_thinks)) return 0;
-    st32(ld32(c.r[28].w[0] - 0x7E7C), ld32(0x3205E0 + std::min(c.r[4].w[0], kBest) * 4));
+    st32(ld32(where().able_now ? where().able_now : c.r[28].w[0] - 0x7E7C), ld32(where().duel_able + std::min(c.r[4].w[0], kBest) * 4));
     return c.r[31].w[0] | kReturn;
 }
 namespace {
 // One of ours who leads, with an enemy within reach: may he fight as in a duel? Not while he stands, walks somewhere, was called back, or is out of the fight
 bool may_duel(Guest &g, std::uint32_t member) {
     const auto ask = [&](std::uint32_t what) { return g.arg(0, member), g.call(what); };
-    const std::uint32_t state = ask(0x16C320);
+    const std::uint32_t state = ask(where().does);
     ++g_states[std::min(state, 31u)];
-    if (state == 3 || state == 4 || state == 8 || ld32(ld32(member) + kFlags) & 0xC0 || ask(0x16BF60)) return false;
-    g.arg(0, ask(0x16C1F0));
-    if (!g.call(0x164F20)) return ++g_unseen, false;  // nobody looks: they fight in numbers there
-    return ask(0x205A40) != 0;
+    if (state == 3 || state == 4 || state == 8 || ld32(ld32(member) + kFlags) & 0xC0 || ask(where().lies)) return false;
+    g.arg(0, ask(where().cell_of));
+    if (!g.call(where().seen)) return ++g_unseen, false;  // nobody looks: they fight in numbers there
+    return ask(where().enemy_near) != 0;
 }
 }  // namespace
 
 // 0x16E270: a person between two thoughts, a0 his member record
 std::uint32_t between_thoughts(Cpu &c) {
     const std::uint32_t member = c.r[4].w[0];
-    if (!duels(member)) return 0;
+    if (!duels(member, 2)) return 0;
     Guest g(c);
     if (!may_duel(g, member)) return 0;
-    g.arg(0, member), g.call(0x222940), ++g_fought;
+    g.arg(0, member), g.call(where().duel_between), ++g_fought;
     return c.r[31].w[0] | kReturn;
 }
 // 0x16E960: his thought, once in eight pictures. A soldier's squad has a soldier's: he waits a lot. The duel's is 0x222B70; what the game's own does before that comes first (where he is, on
 // the two grids of the land)
 std::uint32_t full_thought(Cpu &c) {
     const std::uint32_t member = c.r[4].w[0];
-    if (!duels(member)) return 0;
+    static const bool count = std::getenv("DW4_FORCE_LOG") != nullptr;
+    if (const std::uint32_t i = (member - members()) / here().member_size; count && i < g_taught.size() && g_taught[i].known && !g_taught[i].leads) {
+        Guest g(c);
+        g.arg(0, member);
+        if (g.call(where().enemy_near)) ++g_in_reach, g_officer_in_reach += after_an_officer(member);
+    }
+    if (!duels(member, 3)) return 0;
     Guest g(c);
     if (!may_duel(g, member)) return 0;
     g.arg(0, member);
-    const std::uint32_t at = g.call(0x16C280);
-    g.arg(0, member), g.call(0x203FB0);
-    for (const auto &[cell, how] : {std::pair{5000.0f, 0x16C200u}, std::pair{1000.0f, 0x16C1E0u}}) {
+    const std::uint32_t at = g.call(where().place);
+    g.arg(0, member), g.call(where().looks_round);
+    for (const auto &[cell, how] : {std::pair{5000.0f, where().large_cell}, std::pair{1000.0f, where().small_cell}}) {
         g.arg(0, member), g.arg(1, static_cast<std::uint32_t>(static_cast<int>(ldf(at) / cell)) & 0xFF), g.arg(2, static_cast<std::uint32_t>(static_cast<int>(ldf(at + 4) / cell)) & 0xFF);
         g.call(how);
     }
-    g.arg(0, member), g.call(0x222B70), ++g_decided;
+    g.arg(0, member), g.call(where().duel_thought), ++g_decided;
     return c.r[31].w[0] | kReturn;
 }
 
 std::uint32_t orders(Cpu &c) {
-    loot::falls(c);
+    const bool xl = running() == Game::Xl;
+    if (xl) loot::falls(c);
     if (g_mine.empty()) return 0;
-    if (!loot::continues(c)) gear::first_picture();
+    if (xl && !loot::continues(c)) gear::first_picture();
     teach();
     for (std::uint32_t p = 0; p < 2; ++p) {
         if (!there(p)) continue;
         Guest g(c);
         g.arg(0, p);
-        const std::uint32_t players = g.call(0x2194E0);
+        const std::uint32_t players = g.call(where().players_squad);
         if (!is_squad(players)) continue;
         const float x = ldf(players + kPlace), z = ldf(players + kPlace + 4), way = ldf(players + 0x30);
-        const int order = ld8(kOrder + p * 0x20) % 3, wanted_state = order == kFollow ? 3 : 2;
+        const int order = ld8(where().order + p * 0x20) % 3, wanted_state = order == kFollow ? 3 : 2;
         int k = 0;
         for (Mine &m : g_mine) {
             if (m.player != p) continue;
@@ -829,7 +936,7 @@ std::uint32_t orders(Cpu &c) {
                 }
             std::fprintf(stderr, "[force] %llu: squad %u: skill %d to %d, their own %d, who leads %d; thought as in a duel %u times, decided %u\n", static_cast<unsigned long long>(last), m.row, least, most, own, best, g_fought, g_decided);
         }
-        std::fprintf(stderr, "[force] leaders: %u blows hit, %u fell by them, %u blows got, %u life lost\n", g_hits, g_falls, g_got, g_lost);
+        std::fprintf(stderr, "[force] leaders: %u blows hit, %u fell by them, %u blows got, %u life lost; their people: %u hit, %u fell by them, %u got, %u of them fell; %u of these at officers, %u from officers; %u thoughts in reach, %u of an officer\n", g_hits, g_falls, g_got, g_lost, g_all_hits, g_all_falls, g_all_got, g_all_lost, g_at_officers, g_from_officers, g_in_reach, g_officer_in_reach);
         std::fprintf(stderr, "[force] leaders between two thoughts: not seen %u;", g_unseen);
         for (int i = 0; i < 32; ++i)
             if (g_states[i]) std::fprintf(stderr, " %d: %u", i, g_states[i]);
@@ -838,7 +945,7 @@ std::uint32_t orders(Cpu &c) {
             if (!there(p)) continue;
             Guest g(c);
             g.arg(0, p);
-            const std::uint32_t players = g.call(0x2194E0);
+            const std::uint32_t players = g.call(where().players_squad);
             int near_by = 0, close = 0, all = 0;
             for (std::uint32_t i = 0; i < people(); ++i)
                 if (const std::uint32_t q = member_record(i); mine_of(ld32(q)) >= 0) {
@@ -874,7 +981,7 @@ std::uint32_t last_row(Cpu &c) {
 // and whoever is called back may always; the force too, or six units beside him wait for one another and never march
 std::uint32_t may_enter(Cpu &c) {
     if (g_mine.empty() || mine_of(c.r[4].w[0]) < 0) return 0;
-    set(c.r[2], 1);
+    set(c.r[2], where().may_enter);
     return c.r[31].w[0] | kReturn;
 }
 
@@ -883,7 +990,7 @@ std::uint32_t may_enter(Cpu &c) {
 std::uint32_t archers_walk(Cpu &c) {
     const std::uint32_t does = c.r[2].w[0];
     if (g_mine.empty() || (does != 2 && does != 3 && does != 5) || mine_of(c.r[16].w[0]) < 0) return 0;
-    return ENTER(0x16F4C8);
+    return where().archers;
 }
 
 // 0x19AB00: does the person s1 get a name (s6) and a life bar (s7)? s5 the player's part of it
@@ -898,6 +1005,7 @@ std::uint32_t bar_asked(Cpu &c) {
     if (!named) set(c.r[22], 0);
     return 0;
 }
+bool one_of(std::uint32_t squad) { return !g_mine.empty() && mine_of(squad) >= 0; }
 bool is_mine(std::uint32_t who) { return !g_mine.empty() && who < people() && mine_of(ld32(member_record(who))) >= 0; }
 
 // 0x19B050, the end of 0x19AEA0: the life bar a1 is ready and about to be sent; the person is the caller's s1, kept at sp + 0x10. The game's own colour for the player's side is a blue green, the
@@ -923,12 +1031,15 @@ std::uint32_t bar_coloured(Cpu &c) {
         }
     }
     if (g_mine.empty()) return 0;
-    const std::uint32_t who = ld16(ld32(c.r[29].w[0] + 0x10) + 0x398), at = c.r[5].w[0] + 0xF8;
-    if (who >= people() || mine_of(ld32(member_record(who))) < 0 || (ld32(at) & 0xFFFFFF) != 0x69772D) return 0;
+    inside::green(c.r[5].w[0], ld16(ld32(c.r[29].w[0] + 0x10) + 0x398));
+    return 0;
+}
+void inside::green(std::uint32_t packet, std::uint32_t who) {
+    const std::uint32_t at = packet + 0xF8;
+    if (g_mine.empty() || who >= people() || mine_of(ld32(member_record(who))) < 0 || (ld32(at) & 0xFFFFFF) != 0x69772D) return;
     st32(at, (ld32(at) & 0xFF000000) | 0x208020);
     static bool told = false;
     if (!told) told = true, std::fprintf(stderr, "[force] green life bars for the player's units\n");
-    return 0;
 }
 
 // The overview of EQUIPMENT (0x23CBC0, s7 the box) shows name, number, weapon and colour of the bodyguards. With the force: how many units there are, and
@@ -1349,7 +1460,8 @@ void page_drawn(Cpu &c) {
     constexpr int kZ = 0xFFC0, kX = 24, kY = 104, kWide = 352, kRight = 392, kRightWide = 228, kHigh = 27, kTall = 6 * 30;
     constexpr int kTroops = kX + 38, kLeader = kX + 182, kLast = kX + kWide - 26, kFoot = kY + kTall + 14, kNames = kRight + 24, kEnd = kRight + kRightWide - 8;  // where the columns begin and end
     constexpr std::uint32_t kPlain = 0x808080, kBright = 0xE0E0E0, kGold = 0x40A0C0, kBlue = 0xC09060, kGrey = 0x484848;
-    const std::uint32_t mine = kPackets + (ld32(kBuffer) & 1) * kPacketRoom;
+    bars::look();  // (is the place as empty as we think? said once)
+    const std::uint32_t mine = kPagePackets + (ld32(kBuffer) & 1) * kPageRoom;
     const int rank = rank_of(c, number_of(p.player)), room = slots(rank);
     const auto list = options(c);
     const int rows = std::min<int>(rows_here(), static_cast<int>(list.size()) - p.top), at_row = p.equipping ? p.line : p.row, high = p.equipping ? 26 : kHigh;
@@ -1435,6 +1547,7 @@ void page_drawn(Cpu &c) {
     const std::string words = about(c, list[static_cast<std::size_t>(p.choice)]);
     text(t, words, kX + 16, kY + kTall + (std::count(words.begin(), words.end(), '\n') > 1 ? 46 : 57), kWide - 30, 0x80, kZ, kPlain);  // three lines just fit
     pieces::put(c, t.start, t.close());
+    if (t.at > mine + kPageQuestion) std::fprintf(stderr, "[force] no room for the page: %u\n", t.at - mine);
     if (!p.asking) return;
     const loot::Weapon *base = gear::arm(p.base), *fed = gear::arm(p.fed);
     if (!base || !fed) return;
@@ -1452,9 +1565,9 @@ void page_drawn(Cpu &c) {
         what += "\n" + gear::name(c, *fed) + " is given up.";
     }
     const int x = kX + 10, y = 180, wide = 326, tall = p.work ? 108 : 80;
-    pieces::window(c, mine + 0xC000, x, y, wide, tall);
-    pieces::window(c, mine + 0xC800, x, y, wide, tall);
-    Packet q(mine + 0xD000);
+    pieces::window(c, mine + kPageQuestion, x, y, wide, tall);
+    pieces::window(c, mine + kPageQuestion + 0x800, x, y, wide, tall);
+    Packet q(mine + kPageQuestion + 0x1000);
     text(q, what, x + 14, y + 18, wide - 24, 0x80, kZ);
     pieces::put(c, q.start, q.close());
 }
@@ -1484,6 +1597,16 @@ bool help_text(Cpu &c) {
 }
 
 const char *unit_name(int unit) { return kUnits[unit].name; }
-void forget() { undye(), loot::give_back(), g_leaders.clear(), g_mine.clear(), g_again = 0, g_page = {}, gear::forget(); }
+void forget() { undye(), loot::give_back(), g_leaders.clear(), g_mine.clear(), g_again = 0, g_page = {}, gear::forget(), empires::forget(); }
+
+namespace inside {
+void begin(bool manual) { g_mine.clear(), g_taken = {}, g_taken.on = manual ? 3 : 1, gear::undress(); }
+void add(std::uint32_t squad, std::uint8_t row, int unit, std::uint32_t who, std::uint32_t leader) {
+    Mine m;
+    m.squad = squad, m.row = row, m.unit = unit, m.who = who, m.leader = leader;
+    g_mine.push_back(m);
+}
+std::size_t many() { return g_mine.size(); }
+}  // namespace inside
 
 }  // namespace dw4ce::force

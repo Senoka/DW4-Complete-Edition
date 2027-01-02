@@ -106,11 +106,7 @@ std::uint32_t patch_full(Cpu &c) {
     return c.r[31].w[0] | 1u;
 }
 
-std::uint32_t freed(Cpu &c) {
-    const std::uint32_t at = c.r[4].w[0];
-    // Only what came from here. Between the console's 32 MB and this there is another one who hands out memory, the raised limits' own at 0x5E00000, and it
-    // hangs on the same routine: 1.4.3 answered for its pieces too, so they were never free again. The list of officers lost its figures after 13 of them.
-    if (at < kBegin || at >= kEnd) return 0;
+void give(std::uint32_t at) {
     const std::uint32_t n = count();
     for (std::uint32_t i = 0; i < n; ++i) {
         if (ld32(kBlocks + i * 8) != at) continue;
@@ -118,6 +114,13 @@ std::uint32_t freed(Cpu &c) {
         st32(kCount, n - 1);
         break;
     }
+}
+std::uint32_t freed(Cpu &c) {
+    const std::uint32_t at = c.r[4].w[0];
+    // Only what came from here. Between the console's 32 MB and this there is another one who hands out memory, the raised limits' own at 0x5E00000, and it
+    // hangs on the same routine: 1.4.3 answered for its pieces too, so they were never free again. The list of officers lost its figures after 13 of them.
+    if (at < kBegin || at >= kEnd) return 0;
+    give(at);
     return c.r[31].w[0] | 1u;
 }
 

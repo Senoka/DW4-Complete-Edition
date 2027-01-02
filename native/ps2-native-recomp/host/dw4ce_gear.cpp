@@ -1,4 +1,4 @@
-// What the squads of BODYGUARD FORCE carry (Xtreme Legends only, with WEAPON LOOT on as well): a weapon and up to five items for each TYPE of squad, by character,
+// What the squads of BODYGUARD FORCE carry (in Xtreme Legends with WEAPON LOOT on as well; in Empires they have their levels, but no weapons and items): a weapon and up to five items for each TYPE of squad, by character,
 // and a level from 1 to 20 for every hundred people its squads have beaten. The weapons lie in one store for all characters, of the items there is the best of each kind, in a file of its own beside the
 // memory card (<card>.gear). docs/05d_BODYGUARD_GEAR.md has the rules the owner gave.
 //
@@ -63,7 +63,9 @@ struct Header {
     char mark[4] = {'D', 'W', '4', 'G'};
     std::uint32_t version = 1, arms = 0, items = kinds, people = 0, units = kUnits, next = 1, left = 0;
 };
-std::string path() { return g_options.memcard_path.empty() ? std::string{} : g_options.memcard_path + ".gear"; }
+// Empires keeps its own: there a squad grows from one campaign to the next, and there are no weapons to be found
+bool empires_runs() { return running() == Game::Empires; }
+std::string path() { return g_options.memcard_path.empty() ? std::string{} : g_options.memcard_path + (empires_runs() ? ".empgear" : ".gear"); }
 
 void load() {
     if (g_file == path() && !g_file.empty()) return;
@@ -116,6 +118,7 @@ bool some_squad_has(std::uint32_t id) {
 struct Worn {
     std::uint32_t squad = 0, who = 0;
     int unit = 0, level = 1;       // the level it had when the battle began
+    bool manual = false, plain = false;  // the player has the manual for them; there is nothing else, WEAPON LOOT is off
     bool armed = false;
     Weapon arm;
     std::array<int, kinds> much{};  // of each item and bonus together
@@ -155,7 +158,8 @@ bool carries(const Worn &w, std::uint32_t at) {
     }
 }
 // Every level of a squad gives 3 in 100 more life, attack and defence (the owner, 2026-12-29)
-int share(const Worn &w, std::uint32_t of) { return (static_cast<int>(of) * 3 * (w.level - 1) + 50) / 100; }
+// The manual gives 20 in 100 on top of that (the owner, 2027-01-01)
+int share(const Worn &w, std::uint32_t of) { return (static_cast<int>(of) * ((100 + 3 * (w.level - 1)) * (w.manual ? 120 : 100) / 100 - 100) + 50) / 100; }
 // What changes in the course of a battle. The game has just worked it out, with the power of the weapon he has
 void strengthen(const Worn &w, std::uint32_t number) {
     const std::uint32_t at = character(number);
@@ -175,7 +179,7 @@ void strengthen(const Worn &w, std::uint32_t number) {
 }
 }  // namespace
 
-bool on() { return running() == Game::Xl && complete_edition() && settings().force && settings().loot; }
+bool on() { return complete_edition() && (empires_runs() ? settings().empires_force : running() == Game::Xl && settings().force && settings().loot); }
 Family family_of(int unit) { return kFamilies[unit]; }
 const char *family_name(Family f) { return kFamilyNames[f]; }
 bool useful(int unit, int kind) {
@@ -398,11 +402,17 @@ void allow_items(bool yes) {
     if (!yes) std::fprintf(stderr, "[gear] a stage without items: the squads have none either\n");
 }
 void undress() { g_worn.clear(); }
-int dress(std::uint32_t squad, std::uint32_t who, int unit) {
-    if (!on()) return 0;
+int dress(std::uint32_t squad, std::uint32_t who, int unit, bool manual) {
+    if (!on() && !manual) return 0;
+    if (!on()) {
+        Worn w;
+        w.squad = squad, w.who = who, w.unit = unit, w.manual = w.plain = true;
+        g_worn.push_back(w);
+        return 0;
+    }
     const Kit k = kit(who, unit);
     Worn w;
-    w.squad = squad, w.who = who, w.unit = unit, w.level = k.level();
+    w.squad = squad, w.who = who, w.unit = unit, w.level = k.level(), w.manual = manual;
     static const char *test = std::getenv("DW4_GEAR");  // <level of the weapon>:<level of the items>, both from 0 on, for tests: every squad has all that is of use to it
     int arm_level = -1, item_level = -1;
     if (test) std::sscanf(test, "%d:%d", &arm_level, &item_level);
@@ -499,11 +509,12 @@ std::uint32_t created(Cpu &c) {
 std::uint32_t worked_out(Cpu &c) {
     if (g_worn.empty()) return 0;
     const std::uint32_t at = c.r[18].w[0] - 0x1DC, first = character(0);
-    if (at < first || (at - first) % 0x230) return 0;
-    if (const std::uint32_t number = (at - first) / 0x230; const Worn *w = worn_by(number)) strengthen(*w, number);
+    if (at < first || (at - first) % here().character_size) return 0;
+    if (const std::uint32_t number = (at - first) / here().character_size; const Worn *w = worn_by(number)) strengthen(*w, number);
     return 0;
 }
 static void beaten(Worn &w, std::uint32_t how_many) {
+    if (w.plain) return;
     load();
     Kit &k = g.people[w.who][static_cast<std::size_t>(w.unit)];
     const int was = k.level();
@@ -520,35 +531,33 @@ static Worn *worn_at(std::uint32_t squad) {
     return nullptr;
 }
 // 0x1BC160: s4 has hit s3, s6: he fell by it
-std::uint32_t struck(Cpu &c) {
-    if (c.r[20].w[0] != 0xFF) force::hit(c.r[20].w[0], c.r[19].w[0], c.r[22].w[0] != 0);
-    if (g_worn.empty() || !c.r[22].w[0] || c.r[20].w[0] == 0xFF) return 0;
-    if (Worn *w = worn_by(c.r[20].w[0]); w && !worn_by(c.r[19].w[0])) beaten(*w, 1);
-    return 0;
+std::uint32_t struck(Cpu &c) { return met(c.r[20].w[0], c.r[19].w[0], c.r[22].w[0] != 0), 0; }
+void met(std::uint32_t by, std::uint32_t whom, bool fell) {
+    if (by == 0xFF) return;
+    force::hit(by, whom, fell);
+    if (g_worn.empty() || !fell) return;
+    if (Worn *w = worn_by(by); w && !worn_by(whom)) beaten(*w, 1);
 }
 // Out of sight of the player two squads fight in numbers (0x161470), once in thirty times: the one at s2 hurts the one at s1 by v0. With what they carry that is more,
 // or less: attack and defence count twice in the game's own sum
-std::uint32_t far_blow(Cpu &c) {
-    if (g_worn.empty()) return 0;
+std::uint32_t far_blow(Cpu &c) { return far_met(c, c.r[18].w[0], c.r[17].w[0]), 0; }
+void far_met(Cpu &c, std::uint32_t attacker, std::uint32_t other) {
+    if (g_worn.empty()) return;
     double much = c.r[2].w[0];
     const auto by = [](std::uint32_t squad, std::uint32_t at, int more) {
         const double now = std::max<int>(static_cast<int>(ld8(squad + at)), 1);
         return (now + more) / now * ((now + more) / now);
     };
-    if (const Worn *w = worn_at(c.r[18].w[0])) much *= by(w->squad, 0x51, w->much[attack] + share(*w, ld8(w->squad + 0x51)) + (w->armed ? power(w->arm) : 0));
-    if (const Worn *w = worn_at(c.r[17].w[0])) much /= by(w->squad, 0x52, w->much[defence] + share(*w, ld8(w->squad + 0x52)));
+    if (const Worn *w = worn_at(attacker)) much *= by(w->squad, 0x51, w->much[attack] + share(*w, ld8(w->squad + 0x51)) + (w->armed ? power(w->arm) : 0));
+    if (const Worn *w = worn_at(other)) much /= by(w->squad, 0x52, w->much[defence] + share(*w, ld8(w->squad + 0x52)));
     c.r[2].sd[0] = std::clamp(static_cast<int>(much), 1, 3000);
-    return 0;
 }
 // 0x161508: s3 people of the other squad have fallen by that; 0x161630: its leader has
-std::uint32_t far_beaten(Cpu &c) {
-    if (Worn *w = worn_at(c.r[18].w[0]); w && c.r[19].w[0] && c.r[19].w[0] < 64) beaten(*w, c.r[19].w[0]);
-    return 0;
+void far_fell(std::uint32_t squad, std::uint32_t many) {
+    if (Worn *w = worn_at(squad); w && many && many < 64) beaten(*w, many);
 }
-std::uint32_t far_leader(Cpu &c) {
-    if (Worn *w = worn_at(c.r[18].w[0])) beaten(*w, 1);
-    return 0;
-}
+std::uint32_t far_beaten(Cpu &c) { return far_fell(c.r[18].w[0], c.r[19].w[0]), 0; }
+std::uint32_t far_leader(Cpu &c) { return far_fell(c.r[18].w[0], 1), 0; }
 // What the squads have done is told on the page behind a battle that was won
 // DW4_GEAR_GIVE=<how many of each>:<beaten so far>, for tests
 void give(const Cpu &c, std::uint32_t who) {
@@ -568,6 +577,7 @@ void battle_over() {
         for (Worn &w : g_worn) beaten(w, static_cast<std::uint32_t>(std::atoi(test)));
     std::vector<std::pair<std::uint32_t, int>> told;
     for (Worn &w : g_worn) {
+        if (w.plain) continue;
         const Kit k = kit(w.who, w.unit);
         const std::pair<std::uint32_t, int> this_one{w.who, w.unit};
         const int was = w.level;

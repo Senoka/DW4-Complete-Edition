@@ -177,7 +177,7 @@ std::uint32_t parry_loaded(Cpu &c) {
 
 // The end of the routine that looks who begins a Musou attack
 std::uint32_t musou_begun(Cpu &) {
-    if (settings().musou_pause && (empires_runs() || !swmoves::begins_now())) return 0;
+    if (settings().musou_pause && !swmoves::begins_now()) return 0;
     const std::uint32_t at = of().next_flags, flags = ld32(at);
     if (logs() && flags) std::fprintf(stderr, "[fixes] frame %llu: the coming step %X\n", static_cast<unsigned long long>(frame_count()), flags);
     if (flags & kMusouBegins) {

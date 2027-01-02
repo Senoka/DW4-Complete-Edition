@@ -99,7 +99,8 @@ class Ways:
         return [p for p in L if len(p) == 4] or [struct.pack('<2H', 50 * x + 25, 50 * z + 25)]
 
     def heads(s, side=0):
-        """The first file: how many points a block has, which ways are shut, its squares of 1,000 (0x80 = no post), its marks (2 = way in from outside).
+        """The first file: how many points a block has, which ways are walled, its squares of 1,000 (0x80 = no post), its marks (2 = way in from outside).
+        Walled is not shut: gates belong in the second file only (+0x23 of a piece of land), as in the 30 maps of this game that have gates. Up to 1.29 they stood in here as well.
         0x10 and 0x20 say in DW2 whose the block is. Here they mean that nobody in it is seen on the map or can be attacked (0x167380): with them no squad ever
         fought another one out of the player's sight (1.23). None of this game's own maps has them."""
         count, squares, marks = bytearray(1024), bytearray(), bytearray()
@@ -110,7 +111,7 @@ class Ways:
                 squares.append(0x80 if v & 8 or v & 3 == 3 else 0)
             v = s.at(2 * x + 1, 2 * z + 1)
             marks.append(2 if v & 4 else 0)
-        return sections([bytes(count), s.shut(0), bytes(squares), bytes(marks)])
+        return sections([bytes(count), s.shut(-1), bytes(squares), bytes(marks)])
 
     def roads(s):
         """The second file: the points, then for every state of the gates which ways are shut and how to get from everywhere to everywhere.
@@ -122,7 +123,9 @@ class Ways:
         return b[:4] + struct.pack('<I', (1 << len(s.flags)) - 1) + b[8:]
 
     def network(s, mask):
-        """Fields in which one simply walks towards the goal; the ways out of each into its neighbours; which neighbour comes next on the way to any other"""
+        """Fields in which one simply walks towards the goal; the ways out of each into its neighbours; which neighbour comes next on the way to any other.
+        A gate that is shut counts as a way, a very long one: there as in Dynasty Warriors 2 (0x219578, it only asks for walls) who wants to go in marches up to the gate and waits before it
+        (dw4ce_dw2_pace.cpp lets nobody through). Without that nobody had a way at all up to 1.29: the armies ran to and fro where they began."""
         field, fields = {}, []
         free = {(x, z): [s.open(x, z, w, mask) for w in range(8)] for x, z in s.blocks}
 
@@ -152,12 +155,20 @@ class Ways:
             for w, (dx, dz) in enumerate(STEP):
                 if free[x, z][w] and field[x + dx, z + dz] != field[x, z]:
                     out[field[x, z]].setdefault(field[x + dx, z + dz], []).append(w << 13 | x << 5 | z)
+        gates = set()
+        for x, z in s.blocks:
+            for w in (0, 2, 4, 6):
+                if not free[x, z][w] and s.open(x, z, w, -1):
+                    i, j = field[x, z], field[x + STEP[w][0], z + STEP[w][1]]
+                    if i != j and (j not in out[i] or (i, j) in gates):
+                        gates.add((i, j))
+                        out[i].setdefault(j, []).append(w << 13 | x << 5 | z)
         mid = [(sum(q[0] for q in f) / len(f), sum(q[1] for q in f) / len(f)) for f in fields]
         far, nxt = [[1e9] * n for _ in range(n)], [[-1] * n for _ in range(n)]
         for i in range(n):
             far[i][i] = 0
             for j in out[i]:
-                far[i][j], nxt[i][j] = math.dist(mid[i], mid[j]), j
+                far[i][j], nxt[i][j] = math.dist(mid[i], mid[j]) + ((i, j) in gates) * 1000, j
         for k in range(n):
             for i in range(n):
                 a, r, t = far[i][k], far[i], far[k]
@@ -219,32 +230,45 @@ def person(game, unit):
     return first + (7 + (arm > 1) if name == 'Guard' else 4 + arm if name == 'Major' else arm)
 
 
-# What the sixteen programs of DW2 (0x268270 on, one for each stage and side) do with the armies, without their scenes and words: when somebody has fallen or so
-# many seconds have passed (one of them is enough), armies come that were not there, or those attack who held their places. A general: (0 ours, 1 theirs, his number)
+# What the sixteen programs of DW2 (0x268270 on, one for each stage and side) do with the armies, without their scenes and words: when somebody has fallen, stands somewhere or so many seconds have
+# passed, armies come that were not there, or those attack who held their places. A general: (0 ours, 1 theirs, his number)
 COME, ATTACK, ALL = 0x0B, 0x14, None
-MARCH = 0x114       # ours: those of an army who wait march, its captain stays at his gate
-# In DW2 every Yellow Turban waits until He Jin has fallen: nobody ever came out (the first report on 1.23). Its program for who plays the Yellow Turbans sends their
-# inner armies out when the captain before them has fallen, the one for who fights them leaves that away: here both have it. And the garrisons before the three
-# gates march after one, two and three minutes.
-OUT = lambda k: [([60], MARCH, [(k, 7)]), ([120], MARCH, [(k, 6)]), ([180], MARCH, [(k, 10)])]
-INNER = lambda k: [([(k, 7)], ATTACK, [(k, 5)]), ([(k, 6)], ATTACK, [(k, 11)]), ([(k, 10)], ATTACK, [(k, 4)]), ([(k, 3)], ATTACK, [(k, ALL)])]
+START = 0x25        # a clock of its own begins: whom = its number
+FREE = 'free'       # those of an army who wait until somebody says so set off, with the orders they have
+GO = lambda *place: (0x16, place)               # an army goes to that piece of land first, whatever its orders; one (k, i): to where that one began. Captains stay at their gates
+
+
+# Who is where: one of a side (number; ALL: anybody), on which pieces of land of 5,000; SQUARES: of 1,000; PLAYER: the player; GONE: nobody of them is there
+IN = lambda k, i, *place: (0x12, k, i, place, 1)
+SQUARES = lambda k, i, *place: (0x13, k, i, place, 1)
+PLAYER = lambda *place: (0x12, 2, 0, place, 1)
+GONE = lambda k, i, *place: (0x12, k, i, place, 0)
+CLOCK_OF = lambda n, seconds: ('clock', n, seconds)     # a clock that was started has run so long
+KEEPER = lambda k, x, z: ('keeper', k, x, z)            # the captain who holds that piece of land has fallen
+BEATEN = lambda n: ('beaten', n)                        # so many has the player beaten
+# A list: one of these is enough. A tuple: all of them.
+# Up to 1.29 three things were ours and not DW2's: the garrisons of the Yellow Turbans marched after one, two and three minutes, whoever one fought for, and the inner ones behind them (nobody came out of the
+# gates: their attackers had no way up to them, see Ways.network); reinforcements came by the clock where DW2 waits for somebody to reach a place; and at Yi Ling against Sun Quan it was one's own side they
+# came to, not Zhou Yu and Lu Xun to theirs.
 RULES = {
-    (0, 0): [([(1, 4), 900], COME, [(1, 1)])] + INNER(1) + OUT(1),
-    (0, 1): INNER(0) + OUT(0),
-    (1, 0): [([(1, 7), (1, 4), 300], COME, [(1, 2)]), ([(1, 8), 1500], COME, [(1, 0)])],
-    (1, 1): [([(0, 12), (0, 9)], ATTACK, [(0, 200)])],
-    (2, 0): [([300], ATTACK, [(1, 2)]), ([(1, 1), (0, 15)], ATTACK, [(1, 0)]), ([(1, 1), 900], COME, [(1, 0)]), ([(1, 6)], ATTACK, [(0, ALL)])],
-    (2, 1): [([(0, 1), 600], ATTACK, [(0, 2)]), ([(0, 2), 1200], ATTACK, [(0, 0)]), ([(1, 1), (1, 2), (1, 4), (1, 15)], COME, [(1, 12)]), ([(0, 6)], ATTACK, [(1, ALL)])],
-    (3, 0): [([(1, 2), (1, 3), 300], COME, [(1, 0), (1, 1), (1, 4), (1, 5), (1, 7)]), ([900], COME, [(0, 13), (0, 0)])],
-    (3, 1): [([(0, 2), (0, 3), 600], COME, [(0, 0), (0, 1), (0, 4), (0, 5), (0, 7)])],
-    (4, 0): [([(1, 10), 600], COME, [(0, 2)]), ([(1, 6), 1500], COME, [(1, 8)]), ([1500], ATTACK, [(0, ALL)])],
+    (0, 0): [([SQUARES(0, ALL, 50, 55, 54, 55)], COME, [(1, 1)])],
+    (0, 1): [([(0, 7)], ATTACK, [(0, 5)]), ([(0, 6)], ATTACK, [(0, 11)]), ([(0, 10)], ATTACK, [(0, 4)]), ([(0, 3)], ATTACK, [(0, ALL)]), (((0, 5), (0, 11), (0, 4)), ATTACK, [(0, ALL)])],
+    (1, 0): [([SQUARES(0, ALL, 28, 46, 37, 46), PLAYER(5, 7, 7, 7)], COME, [(1, 2)]), ([IN(0, 0, 7, 10, 7, 10), (1, 8), 1500], COME, [(1, 0)])],
+    (1, 1): [([0], GO(6, 8), [(0, 1)]), (((0, 9), (0, 10), (0, 12), (0, 11)), ATTACK, [(0, 200)])],
+    (2, 0): [([300], FREE, [(1, 2)]), ([(1, 1), (0, 15)], FREE, [(1, 0)]), ([(1, 1), (0, 15)], START, 6), ([CLOCK_OF(6, 180)], COME, [(1, 0)]), ([(1, 6)], ATTACK, [(0, ALL)])],
+    (2, 1): [([(0, 1), 600], FREE, [(0, 2)]), ([(0, 2), 1200], FREE, [(0, 0)]), ([(1, 1), (1, 2), (1, 4), (1, 15)], COME, [(1, 12)]), ([(0, 6)], ATTACK, [(1, ALL)])],
+    (3, 0): [([IN(0, 0, 12, 6, 12, 6), 300], COME, [(1, 0), (1, 1), (1, 4), (1, 5), (1, 7)]), (((1, 2), (1, 3)), COME, [(1, 0), (1, 1), (1, 4), (1, 5), (1, 7)]), ([IN(0, 0, 12, 6, 12, 6), 300], GO(11, 14), [(0, ALL)]), ([900], COME, [(0, 13), (0, 0)])],
+    (3, 1): [([IN(1, 0, 12, 6, 12, 6), (0, 2), (0, 3), 600], COME, [(0, 0), (0, 1), (0, 4), (0, 5), (0, 7)])],
+    (4, 0): [([BEATEN(100), 900], COME, [(0, 2)]), ([(1, 6), 1500], COME, [(1, 8)]), ([1500], ATTACK, [(0, ALL)])],
     (4, 1): [([300], COME, [(1, 2)])],
-    (5, 0): [([480], COME, [(1, 5)]), ([(1, 5), 900], COME, [(0, 0)]), ([(1, 10), 900], COME, [(0, 6)])],
-    (5, 1): [([480], COME, [(0, 5)]), ([900], COME, [(1, 0)]), ([1080], COME, [(1, 6)])],
-    (6, 0): [([(0, 5), 180], COME, [(1, 2)]), ([(1, 2), 1500], COME, [(1, 0)])],
-    (6, 1): [([240], COME, [(0, 1)]), ([420], COME, [(0, 2)]), ([1500], COME, [(0, 0)])],
-    (7, 0): [([(0, 2), (0, 1)], ATTACK, [(1, 1)]), ([(1, 11), 420], COME, [(1, 1)]), ([300], ATTACK, [(0, 2), (0, 3)]), ([(1, 5), 600], COME, [(0, 7), (0, 8)])],
-    (7, 1): [([(0, 4), 480], COME, [(1, 7), (1, 8)])],
+    (5, 0): [([180], GO((0, 3)), [(0, 9)]), ([300], GO((0, 2)), [(0, 7)]), ([360], COME, [(1, 5)]), ([420], COME, [(0, 6)]), ([(1, 5), 900], COME, [(0, 0)]), ([(1, 5), 900], ATTACK, [(1, ALL)])],
+    (5, 1): [([180], GO((1, 3)), [(1, 9)]), ([240], GO((1, 2)), [(1, 7)]), ([300], COME, [(0, 5)]), ([300], ATTACK, [(1, 7), (1, 9)]), ([600], COME, [(1, 0)]), ([600], ATTACK, [(1, ALL)]), ([660], COME, [(1, 6)])],
+    (6, 0): [([180], COME, [(1, 2)]), ([(1, 2), 1500], COME, [(1, 0)])],
+    (6, 1): [([30], COME, [(1, 1)]), ([90], COME, [(1, 2)]), ([1500], COME, [(0, 0)])],
+    (7, 0): [([(0, 2)], ATTACK, [(1, 1)]), (((0, 1), (0, 5)), ATTACK, [(1, 1)]), ([IN(0, 3, 10, 11, 10, 11)], COME, [(1, 1)]), ([IN(0, 3, 10, 11, 10, 11)], ATTACK, [(1, 1)]),
+             ((GONE(1, ALL, 9, 10, 9, 10),), ATTACK, [(0, 3)]), ([KEEPER(1, 0, 10)], ATTACK, [(0, 2)]), ([KEEPER(1, 0, 10)], START, 6), ([CLOCK_OF(6, 30)], COME, [(0, 7), (0, 8)])],
+    (7, 1): [([180], GO(8, 1), [(1, 1)]), ([180], GO(6, 1), [(1, 6)]), ([(0, 4), 480], COME, [(1, 7), (1, 8)]), ([(0, 4), 480], ATTACK, [(1, 1), (1, 6)]), ([(0, 4), 480], GO(12, 6), [(1, 1)]),
+             ([(0, 4), 480], GO(1, 10), [(1, 6)])],
 }
 
 TOGETHER, KEPT = 255, 7      # squads a side, in both games; how many of the player's side are kept for the players
@@ -294,9 +318,13 @@ def battle(game, xl, stage, side, host):
             goal = goal or x // 50 << 4 | z // 50
             order = 1 if order == 6 else order
             wait = U('<H', r, 24)[0]
-            if wait and order != 5:       # he stands there until so many seconds have passed (65535: until somebody says so)
-                late.append((wait, k, len(out), order))
-                order = 7
+            if wait and order != 5:
+                # He stands where he begins until so many seconds have passed (65535: until somebody says so), and fights whoever comes up to him. Who is to attack holds till then (order 2: until the enemy's
+                # commander falls, whom all of them have for a target); who follows stays with the one he follows. Up to 1.29 they went to their first goals at once, and those who follow went after an enemy
+                here = x // 50 << 4 | z // 50
+                if order != 3:
+                    late.append((wait, k, len(out), order, goal if goal != here else None))
+                order, goal = 2 if order == 1 else order, here
             klass = role if role in (1, 2, 3, 4) else 6 if role == 5 else 7
             plan = struct.pack('<3H6B', life, person(game, r[10]), person(game, r[11]), min(r[14], 7), klass, min(max(kind, 1), 4), *((0, 0, 0) if soldiers else (1, 30, 45)))
             if plan not in plans:
@@ -333,15 +361,49 @@ def battle(game, xl, stage, side, host):
             say.append(b'11The gate has opened!\0')
             E.append(event(5, [(0x0C, k, number[k][captain], 2, 1)], here + [(0x1E, i, 1), (0x00, len(say) - 1)]))
     fell = lambda k, i: (0x0C, k, number[k][i], 2, 1)
+    sets_off = lambda w, k, i, order, goal: [(ATTACK, 2, k, i, 2, 1)] * (order == 1) + ([(0x16, 2, k, i, goal >> 4, goal & 15)] if goal else [])      # somebody who waited (late)
+    everybody = lambda k: sorted({number[k][r[15]] for _, r in army[k] if r[15] in number[k]})      # the leaders of a side
+
+    def told(w):
+        """A condition as the game has it: a list of them (one for each army when anybody of a side is asked for)"""
+        if isinstance(w, int):
+            return [(0, CLOCK, w, 3)]
+        if w[0] == 'clock':
+            return [(0, w[1], w[2], 3)]
+        if w[0] == 'beaten':
+            return [(0x0A, w[1], 3)]
+        if w[0] == 'keeper':
+            return [fell(w[1], i) for i, r in army[w[1]] if r[18] == 5 and r[6] == w[2] << 4 | w[3]]
+        if len(w) == 5:
+            kind, k, i, place, there = w
+            return [(kind, 2, 2, 0, *place, there)] if k == 2 else [(kind, 0, k, n, *place, there) for n in everybody(k)] if i is ALL else [(kind, 2, k, number[k][i], *place, there)] if i in number[k] else []
+        return [fell(*w)] if w[1] in number[w[0]] else []
     for when, what, whom in rules:
-        when = [(0, CLOCK, w, 3) if isinstance(w, int) else fell(*w) for w in when if isinstance(w, int) or w[1] in number[w[0]]]
-        whom = [(k, number[k][i]) for k, n in whom for i in ({r[15] for _, r in army[k]} if n is ALL else (n,)) if i in number[k]]
-        dos = [(COME, 0, k, i) for k, i in whom] if what == COME else [(ATTACK, 0, k, i, was, 1) for k, i in whom for was in ((2,) if what == MARCH else (2, 7))]
-        dos += [(ATTACK, 2, k, i, 7, o) for w, k, i, o in late if w == 65535 and what == ATTACK and (k, number[k].get(army[k][i][1][15])) in whom]
+        every = isinstance(when, tuple)
+        when = [q for w in when for q in told(w)]
+        if what == START:
+            if when:
+                E.append(event(5, when, [(START, whom)], any_=not every))
+            continue
+        if isinstance(what, tuple):
+            place = what[1]
+            if len(place) == 1:
+                (k, i), = place
+                r = dict(army[k])[i]
+                place = [v // 50 for v in U('<2H', r, 0)]
+            # (one by one: not those who keep a post or a gate, they never walk in this game, nor armies that come later)
+            dos = [(what[0], 2, k, n, *place) for k, a in whom for n, (i, r) in enumerate(army[k]) if (a is ALL or r[15] == a) and r[18] not in (4, 5) and r[19] not in (1, 2)]
+            whom = []
+        else:
+            whom = [(k, number[k][i]) for k, n in whom for i in ({r[15] for _, r in army[k]} if n is ALL else (n,)) if i in number[k]]
+            dos = [(COME, 0, k, i) for k, i in whom] if what == COME else [(ATTACK, 0, k, i, was, 1) for k, i in whom for was in (2, 7)] if what == ATTACK else []
+        dos = [q for w in late if w[0] == 65535 and what in (ATTACK, FREE) and (w[1], number[w[1]].get(army[w[1]][w[2]][1][15])) in whom for q in sets_off(*w)] + dos
         if when and dos:
-            E.append(event(5, when, dos[:250], any_=True))
+            E.append(event(5, when, dos[:250], any_=not every))
     for w in sorted({q[0] for q in late} - {65535}):
-        E.append(event(5, [(0, CLOCK, w, 3)], [(ATTACK, 2, k, i, 7, o) for v, k, i, o in late if v == w]))
+        dos = [q for v in late if v[0] == w for q in sets_off(*v)]
+        if dos:
+            E.append(event(5, [(0, CLOCK, w, 3)], dos))
     E.append(event(7, [(0x0F, 1, 0, 0, 2)], [(0x2C, 2)]))       # the enemy's commander has fallen
     E.append(event(8, [(0x0C, 0, 0, 2, 1)], [(0x2C, 3)]))       # ours has
     parts[1], parts[2], parts[3] = numbered(E), numbered(say or [b'60(dummy)\0']), numbered([b'60(dummy)\0'])

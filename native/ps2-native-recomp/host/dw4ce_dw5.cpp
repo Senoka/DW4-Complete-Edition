@@ -16,6 +16,8 @@
 #include "dw4ce_swfx.hpp"
 #include "dw4ce_swmoves.hpp"
 #include "dw4ce_guest.hpp"
+#include "dw4ce_empires_samurai.hpp"
+#include "dw4ce_guest_where.hpp"
 
 #include "ps2/disc.hpp"
 #include "ps2/generated.hpp"
@@ -55,12 +57,14 @@ constexpr std::uint32_t kFirstLine = 9500, kLinesEach = 64, kPlayerLine = kFirst
 constexpr std::uint32_t kStyle[2] = {67, 66};
 constexpr std::uint8_t kVoice = 42;  // in the place of the edited man's voice or the woman's, as Empires' four voices are
 
-constexpr std::uint32_t kRecords = 0x362678, kRecordCount = 0x36267C, kRecordSize = 24, kGameRecords = 545, kMostRecords = kRecord + kMen;
+const guests::Where &game() { return guests::at(); }
+bool empires() { return running() == Game::Empires; }
+constexpr std::uint32_t kRecordCount = 0x36267C, kRecordSize = 24, kGameRecords = 545, kMostRecords = kRecord + kMen;  // (the size is that of XL and of the files)
 constexpr std::uint32_t kRecordVoice = 3, kRecordBody = 4, kRecordStyle = 6;
-constexpr std::uint32_t kItems = 0x362AB8, kItemSize = 16, kLevels = 11, kGameItems = kKind * kLevels;
+constexpr std::uint32_t kItemSize = 16, kLevels = 11, kGameItems = kKind * kLevels;
 constexpr std::uint32_t kPlayers = 0x46E4D0, kPlayerSize = 482, kPlayerInBattle = 0x198, kPlayersHere = 0x3626CC, kLookOf = 0x46EEA9;
-constexpr std::uint32_t kStyles = 0x31CE50, kStyleSize = 20, kSwingAt = 0x362AF8, kGameTable = 0x453320;
-constexpr std::uint32_t kThrown = 0x362B08, kGameThrown = 63, kThrownSize = 48;  // what attacks throw
+constexpr std::uint32_t kStyleSize = 20;
+constexpr std::uint32_t kGameThrown = 63, kThrownSize = 48;  // what attacks throw
 constexpr std::uint32_t kLines = 48, kTextRoom = 4096, kWeaponNames = 5, kWeaponName = 24;
 
 // our memory
@@ -69,7 +73,7 @@ constexpr std::uint32_t kNames = kMore, kNameSize = 16, kGained = kMore + 0x200,
 constexpr std::uint32_t kWeapons = kOurs + 0x400, kWeaponPlace = 0x300, kBlock = 0x80;  // two places: the block of the model in the right hand, in the left; then:
 constexpr std::uint32_t kThird = 0x180, kBack = 0x200, kBackPicture = 0x280, kJoints = 0x284;  // the block of the third, of what is on the back, its picture while it is loaded, the file of his weapon's joints
 constexpr std::uint32_t kBoxes = 0x100, kPicture = 0x140, kWhose = 0x144, kWhich = 0x148;  // their boxes, the picture while it is loaded, whose they are (1 on, 0 nobody's), which of the four
-constexpr std::uint32_t kDrawn = 0x7619DC0, kDrawnSize = 0x40;  // what is drawn of everybody (0x559DC0 before the limits were raised): +10 his bones, 90 each
+constexpr std::uint32_t kDrawnSize = 0x40;  // what is drawn of everybody (drawing_records()): +10 his bones, 90 each
 constexpr std::uint32_t kPointer = 8, kParts = 12;                                       // of a block: its file, and what the game makes of it
 constexpr std::uint32_t kAllRecords = kOurs + 0x1000, kAllItems = kMore + 0x1000, kAllThrown = kOurs + 0x7000, kFilesAt = kMore + 0x5000, kFlying = kOurs + 0xB000, kFlyingEnd = kOurs + 0xF000, kCords = kFlyingEnd, kCordRoom = 0x800;  // the last: a cord for each of the two places
 constexpr std::uint32_t kSaid = kOurs + 0x10000, kSaidEach = 0x1100;  // the texts of their lines, and the names of their weapons behind them
@@ -80,6 +84,18 @@ static_assert(kJointed + 2 * kJointedRoom <= own::kGuests.end);
 constexpr std::uint32_t kRowPicture = kMore + 0xB000, kRowPictureSize = 0x4840;
 static_assert(kFilesAt + kAllFiles * 8 <= kRowPicture && kRowPicture + kRowPictureSize <= kMore + 0x10000);
 static_assert(kSaid + kMen * kSaidEach <= kMore && kNames + kMen * kNameSize <= kGained && kTextRoom + kWeaponNames * kWeaponName <= kSaidEach);
+
+// Empires (dw4ce_empires_samurai.cpp): there everybody of a battle may be one of them, not the players alone, so each who is in it has a place, the players the first ones. Who has which, and
+// where the numbers of what he throws begin and how many he has, is noted here when a battle is set up; XL's two places go by the player. Behind that the game's tables of moves, bodies and
+// swinging hair, copied with room for theirs, and their weapons with the pictures of them, which go to the card with the drawing
+constexpr std::uint32_t kCast = kOfEmpires + 0x1800, kCastOf = kCast + 0x40, kCastCount = kCast + 0xC0, kMostPlaces = kOfSw1;  // for each place: who has it (+1); where his throws begin, how many
+constexpr std::uint32_t kStylesHere = kOfEmpires + 0x2000, kFirstStyle = 69, kGameStyles = 68, kBodiesHere = kOfEmpires + 0x2800, kGameBodies = 75, kSwingsHere = kOfEmpires + 0x4000, kGameSwings = 171;
+constexpr std::uint32_t kWeaponsHere = kOfEmpires + 0xC000, kPicturesHere = kOfEmpires + 0x10000, kPictureEach = 0x280, kPicturePlace = 0x140, kCordsHere = kOfEmpires + 0x14000;
+static_assert(kStylesHere + (kFirstStyle + kOfSw1) * kStyleSize <= kBodiesHere && kBodiesHere + (kBody + kMen) * kinds::kRowSize <= kSwingsHere && kSwingsHere + (96 + kBody + kMen + kOfSw1) * kinds::kSwingSize <= kWeaponsHere);
+static_assert(kWeaponsHere + kMostPlaces * kWeaponPlace <= kPicturesHere && kPicturesHere + kMostPlaces * kPictureEach <= kCordsHere && kCordsHere + kMostPlaces * kCordRoom <= kOfEmpires + kOfEmpiresSize);
+static_assert(kOfEmpires >= kJointed + 2 * kJointedRoom && kOfEmpires + kOfEmpiresSize <= own::kGuests.end);
+std::uint32_t places() { return empires() ? kMostPlaces : 2; }
+std::uint32_t weapon_at(std::uint32_t place) { return (empires() ? kWeaponsHere : kWeapons) + place * kWeaponPlace; }
 
 struct Head {  // as build() of mods/build_dw5.py and build_sw1.py writes it
     std::uint32_t magic, version, first, files;
@@ -173,17 +189,38 @@ std::uint32_t of_name(std::uint32_t name) {
     const std::uint32_t k = name >= kSamuraiName ? which(name, kSamuraiName - kOfDw5) : which(name, kName);
     return k != kNobody && name_number(k) == name ? k : kNobody;
 }
+std::uint32_t record_at(std::uint32_t record) { return ld32(game().records) + record * game().record_size; }
+bool of_empires(std::uint32_t record) { return record - kEmpiresRecord < kOfSw1 || record - game().first_player < 2; }
 std::uint32_t of_record(std::uint32_t record) {
-    return on() && ld32(kRecords) == kAllRecords && record < kMostRecords ? which(ld8(kAllRecords + record * kRecordSize + kRecordBody), kBody) : kNobody;
+    if (!on() || (empires() ? !ld32(game().records) || !of_empires(record) : ld32(game().records) != kAllRecords || record >= kMostRecords)) return kNobody;
+    return which(ld8(record_at(record) + kRecordBody), kBody);
 }
-std::uint32_t own(std::uint32_t k) { return kAllRecords + (kRecord + k) * kRecordSize; }
+std::uint32_t own(std::uint32_t k) { return record_at(empires() ? kEmpiresRecord + k - kOfDw5 : kRecord + k); }
+std::uint32_t of_player(std::uint32_t player) { return empires() ? game().first_player + player : ld16(kPlayers + player * kPlayerSize + kPlayerInBattle); }
 
+struct Swing {
+    std::uint32_t at = 0, sort = 1;  // the points of his weapon (two of 1C30 bytes), what kind of blow it was last
+} g_swings[kMostPlaces];
 // Whom of them a player plays in this battle
-std::uint32_t plays(std::uint32_t player) { return ld32(kPlayersHere) >> player & 1 ? of_record(ld16(kPlayers + player * kPlayerSize + kPlayerInBattle)) : kNobody; }
+std::uint32_t plays(std::uint32_t player) { return player < 2 && ld32(empires() ? 0x3C8118 : kPlayersHere) >> player & 1 ? of_record(of_player(player)) : kNobody; }
+// Who has this place, and which place somebody has
+std::uint32_t in_place(std::uint32_t place) {
+    if (!empires()) return plays(place);
+    const std::uint32_t k = place < kMostPlaces && place < ld8(kCastCount) && on() ? ld8(kCast + place) - 1u : kNobody;
+    return present(k) ? k : kNobody;
+}
+std::uint32_t place_of(std::uint32_t k) {
+    for (std::uint32_t place = 0; place < places(); ++place)
+        if (k != kNobody && in_place(place) == k) return place;
+    return kNobody;
+}
+// The numbers of what he throws
+std::uint32_t throws_from(std::uint32_t place) { return empires() ? ld16(kCastOf + place * 4) : kPlayerThrown + place * kPlayerThrows; }
+std::uint32_t throws_many(std::uint32_t place) { return empires() ? ld16(kCastOf + place * 4 + 2) : kPlayerThrows; }
 // The same as far as it is the first who has him
 std::uint32_t plays_first(std::uint32_t player) { return player && plays(1) == plays(0) ? kNobody : plays(player); }
 void in_record(std::uint32_t player, std::uint32_t place, std::uint32_t v) {  // in his own and in the one the battle has
-    st8(own(plays(player)) + place, static_cast<std::uint8_t>(v)), st8(kAllRecords + ld16(kPlayers + player * kPlayerSize + kPlayerInBattle) * kRecordSize + place, static_cast<std::uint8_t>(v));
+    st8(own(plays(player)) + place, static_cast<std::uint8_t>(v)), st8(record_at(of_player(player)) + place, static_cast<std::uint8_t>(v));
 }
 
 void files() {
@@ -193,13 +230,32 @@ void files() {
 }
 
 }  // namespace
-std::uint32_t samurai_of(std::uint32_t player) {
-    const std::uint32_t k = on() ? plays(player) : kNobody;
+std::uint32_t samurai_of(std::uint32_t slot) {
+    if (slot >= 2) return empires() && slot < kSlots && place_of(slot - 2 + kOfDw5) != kNobody ? slot - 2 : kNobody;
+    const std::uint32_t k = on() ? plays(slot) : kNobody;
     return k == kNobody || k < kOfDw5 ? kNobody : k - kOfDw5;
 }
-const std::uint8_t *steps_of(std::uint32_t player) {
-    const std::uint32_t k = on() ? plays(player) : kNobody;
-    return k == kNobody || k < kOfDw5 ? nullptr : man(k).head.steps[0];
+std::uint32_t samurai_in(std::uint32_t place) {
+    const std::uint32_t k = on() ? in_place(place) : kNobody;
+    return k == kNobody || k < kOfDw5 ? kNobody : k - kOfDw5;
+}
+std::uint32_t place_of_body(std::uint32_t body) { return on() ? place_of(::dw4ce::dw5::which(body, kBody)) : kNobody; }
+std::uint32_t first_player() { return game().first_player ? game().first_player : ld32(kRecordCount) - 4u; }
+std::uint32_t slot_of(std::uint32_t man_) {
+    if (!on()) return kNobody;
+    const std::uint32_t player = ld32(man_ + 0x19C) - first_player();
+    if (player < 2) return plays(player) != kNobody ? player : kNobody;
+    const std::uint32_t k = empires() ? of_record(ld32(man_ + 0x19C)) : kNobody;
+    return place_of(k) == kNobody ? kNobody : 2 + k - kOfDw5;
+}
+const std::uint8_t *steps_of(std::uint32_t slot) {
+    const std::uint32_t k = !on() ? kNobody : slot < 2 ? plays(slot) : empires() && slot < kSlots ? slot - 2 + kOfDw5 : kNobody;
+    return k == kNobody || k < kOfDw5 || !present(k) ? nullptr : man(k).head.steps[0];
+}
+bool thrown_of(std::uint32_t what, std::uint32_t &place, std::uint32_t &which) {
+    for (place = 0; on() && place < places(); ++place)
+        if (which = what - throws_from(place); which < throws_many(place)) return true;
+    return false;
 }
 const float *shots_of(std::uint32_t player) {
     const std::uint32_t k = on() ? plays(player) : kNobody;
@@ -207,30 +263,45 @@ const float *shots_of(std::uint32_t player) {
 }
 namespace {
 // Whose this is, by its number in the table of what attacks throw
-std::uint32_t thrower(std::uint32_t what) { return what < kPlayerThrown ? which(what, kFirstThrown, kMostThrown) : what < kPlayerThrown + 2 * kPlayerThrows && on() ? plays((what - kPlayerThrown) / kPlayerThrows) : kNobody; }
-// What a player's man of Samurai Warriors throws; what follows from something stands in his file with the number the first player's have
-void player_throws(std::uint32_t player) {
-    const std::uint32_t k = on() ? plays(player) : kNobody;
-    if (k == kNobody || k < kOfDw5 || ld32(kThrown) != kAllThrown) return;
-    const std::uint32_t at = kAllThrown + (kPlayerThrown + player * kPlayerThrows) * kThrownSize;
-    put(at, man(k).head.thrown, sizeof man(k).head.thrown);
-    for (std::uint32_t i = 0; player && i < kPlayerThrows; ++i)
-        if (const std::uint32_t next = at + i * kThrownSize + 0x2B; ld8(next) >= kPlayerThrown) st8(next, static_cast<std::uint8_t>(ld8(next) + kPlayerThrows));
+std::uint32_t thrower(std::uint32_t what) {
+    std::uint32_t place = 0, n = 0;
+    return !empires() && what < kPlayerThrown ? which(what, kFirstThrown, kMostThrown) : thrown_of(what, place, n) ? in_place(place) : kNobody;
+}
+std::uint32_t throws_used(std::uint32_t k) {  // how many of the 32 places in his file have something
+    std::uint32_t n = kPlayerThrows;
+    while (n && std::all_of(man(k).head.thrown[n - 1], man(k).head.thrown[n - 1] + kThrownSize, [](std::uint8_t v) { return v == 0; })) --n;
+    return n;
+}
+// What a man of Samurai Warriors throws; what follows from something stands in his file with the number the first player's have in XL
+void player_throws(std::uint32_t place) {
+    const std::uint32_t k = on() ? in_place(place) : kNobody;
+    if (k == kNobody || k < kOfDw5 || ld32(game().thrown) != kAllThrown) return;
+    const std::uint32_t from = throws_from(place), at = kAllThrown + from * kThrownSize, n = throws_many(place);
+    put(at, man(k).head.thrown, n * kThrownSize);
+    for (std::uint32_t i = 0; from != kPlayerThrown && i < n; ++i)
+        if (const std::uint32_t next = at + i * kThrownSize + 0x2B; ld8(next) >= kPlayerThrown) st8(next, static_cast<std::uint8_t>(ld8(next) - kPlayerThrown + from));
 }
 
 // How hair and clothes swing: a row behind the last of the copy of the table that dw4ce_figures.cpp has for its own figures too. The two costumes differ in it
 void swing(std::uint32_t k, std::uint32_t look) {
-    const std::uint32_t was = ld32(kSwingAt);
+    const std::uint32_t was = ld32(game().swing), is = empires() ? kSwingsHere : kinds::kSwing, before = empires() ? 96 : 88;  // (what stands before a body's row: those of Empires have four more bodies with three rows)
     if (!was) return;
-    if (was != kinds::kSwing) copy(kinds::kSwing, was, kinds::kGameSwings * kinds::kSwingSize), st32(kSwingAt, kinds::kSwing);
-    put(kinds::kSwing + (88 + kBody + k) * kinds::kSwingSize, man(k).head.swing[look >> 1 & 1], kinds::kSwingSize);
+    if (was != is) copy(is, was, (empires() ? kGameSwings : kinds::kGameSwings) * kinds::kSwingSize), st32(game().swing, is);
+    put(is + (before + kBody + k) * kinds::kSwingSize, man(k).head.swing[empires() ? 0 : look >> 1 & 1], kinds::kSwingSize);
+    if (empires() && k >= kOfDw5) put(is + (before + kBody + kMen + k - kOfDw5) * kinds::kSwingSize, man(k).head.swing[1], kinds::kSwingSize);  // (two of them may stand there in different ones)
 }
 
 void style(std::uint32_t k, std::uint32_t row) {
-    put(kStyles + row * kStyleSize, man(k).head.style, kStyleSize);
-    st8(kStyles + row * kStyleSize + 4, static_cast<std::uint8_t>(row)), st8(kStyles + row * kStyleSize + 5, static_cast<std::uint8_t>(row));
+    const std::uint32_t at = (empires() ? kStylesHere : game().styles) + row * kStyleSize;
+    put(at, man(k).head.style, kStyleSize);
+    st8(at + 4, static_cast<std::uint8_t>(row)), st8(at + 5, static_cast<std::uint8_t>(row));
+    for (std::uint32_t i = 8; empires() && i < kStyleSize; i += 2)
+        if (ld16(at + i) == guests::kXl.nothing) st16(at + i, static_cast<std::uint16_t>(game().nothing));
 }
 
+// The joints of a weapon that has some (Okuni's umbrella, Hideyoshi's staff): two rooms, in XL one for each player, in Empires one for each of these two
+std::uint32_t joint_room(std::uint32_t at) { return empires() ? ld32(at + kWhose) - 1 == kOfDw5 + 7 ? 0 : 1 : (at - kWeapons) / kWeaponPlace; }
+std::uint32_t joints_of(std::uint32_t at) { return kJointed + joint_room(at) * kJointedRoom + 0x10; }
 // Which of his four weapons somebody has: the game counts eleven, by how much he has fought with it (0x13D5B0), or the seventh in one of its modes
 std::uint32_t weapon_of(std::uint32_t level) { return std::min(level / 3, 3u); }
 std::uint32_t level_of(Cpu &c, std::uint32_t k) {
@@ -241,23 +312,25 @@ std::uint32_t level_of(Cpu &c, std::uint32_t k) {
 }
 
 void no_weapons() {
-    for (std::uint32_t i = 0; i < 2 * kWeaponPlace; i += 4) st32(kWeapons + i, 0);  // as the game does with its own
+    for (std::uint32_t i = 0; i < places() * kWeaponPlace; i += 4) st32(weapon_at(0) + i, 0);  // as the game does with its own
 }
 void load_weapon(Cpu &c, std::uint32_t place, std::uint32_t k, std::uint32_t weapon) {
-    const std::uint32_t at = kWeapons + place * kWeaponPlace;
+    const std::uint32_t at = weapon_at(place);
     const Head &h = man(k).head;
     st32(at + kWhose, k + 1), st32(at + kWhich, weapon);
     Guest g(c);
+    const bool scene = empires() && ld32(here().flags) & 0x2000000;  // it asks the disc for nothing, all it needs comes in packs
+    const auto fetch = [&](std::uint32_t number) { return scene ? file_now(number) : (g.arg(0, number), g.call(game().file_queued)); };
     for (std::uint32_t side = 0; side < 2; ++side) {
         put(at + kBoxes + side * 24, h.boxes[side][weapon], 24);
-        if (h.models[side][weapon]) g.arg(0, h.models[side][weapon]), st32(at + side * kBlock + kPointer, g.call(0x130140));
+        if (h.models[side][weapon]) st32(at + side * kBlock + kPointer, fetch(h.models[side][weapon]));
     }
-    if (h.third[weapon]) g.arg(0, h.third[weapon]), st32(at + kThird + kPointer, g.call(0x130140));
-    if (h.back[0][weapon]) g.arg(0, h.back[0][weapon]), st32(at + kBack + kPointer, g.call(0x130140));
-    if (h.back[1][weapon]) g.arg(0, h.back[1][weapon]), st32(at + kBackPicture, g.call(0x130140));
-    if (h.joints[weapon]) g.arg(0, h.joints[weapon]), st32(at + kJoints, g.call(0x130140));
-    st32(kJointed + place * kJointedRoom, 0);
-    g.arg(0, h.picture[weapon]), st32(at + kPicture, g.call(0x130140));
+    if (h.third[weapon]) st32(at + kThird + kPointer, fetch(h.third[weapon]));
+    if (h.back[0][weapon]) st32(at + kBack + kPointer, fetch(h.back[0][weapon]));
+    if (h.back[1][weapon]) st32(at + kBackPicture, fetch(h.back[1][weapon]));
+    if (h.joints[weapon]) st32(at + kJoints, fetch(h.joints[weapon]));
+    st32(joints_of(at) - 0x10, 0);
+    st32(at + kPicture, fetch(h.picture[weapon]));
 }
 
 bool wanted(std::uint32_t k) {
@@ -268,7 +341,7 @@ bool wanted(std::uint32_t k) {
 }  // namespace
 
 bool on() {
-    if (running() != Game::Xl || settings().original || (!wanted(0) && !wanted(kOfDw5))) return false;
+    if (running() == Game::Other || settings().original || (!wanted(0) && !wanted(kOfDw5))) return false;
     static const bool any = [] {
         for (std::uint32_t k = 0; k < kMen; ++k)
             if (!man(k).files.empty()) return true;
@@ -276,8 +349,10 @@ bool on() {
     }();
     return any;
 }
-bool present(std::uint32_t k) { return k < kMen && wanted(k) && !man(k).files.empty(); }
+bool present(std::uint32_t k) { return k < kMen && (k >= kOfDw5 || !empires()) && wanted(k) && !man(k).files.empty(); }  // (those of DW5 are for XL only)
 bool is(std::uint32_t record) { return of_record(record) != kNobody; }
+static_assert(kFirstBody == kBody + kOfDw5 && kFirstKind == kKind + kOfDw5);
+std::uint32_t made_after(std::uint32_t which) { return which < kOfSw1 ? man(kOfDw5 + which).head.duel : 0; }
 std::uint32_t force(std::uint32_t record) {
     const std::uint32_t k = of_record(record);
     return k == kNobody ? 8u : man(k).head.force;
@@ -291,7 +366,7 @@ std::uint32_t name_text(std::uint32_t name) {
 // 0x13D950: the records of all officers have been read; the address of the first is in its place
 std::uint32_t records_read(Cpu &) {
     if (!on() || ld32(kRecordCount) != kGameRecords) return 0;
-    copy(kAllRecords, ld32(kRecords), kGameRecords * kRecordSize);
+    copy(kAllRecords, ld32(game().records), kGameRecords * kRecordSize);
     for (std::uint32_t k = kMen; k-- > 0;) {
         for (std::uint32_t i = 0; i < kRecordSize; i += 4) st32(own(k) + i, 0);
         if (!present(k)) continue;
@@ -302,17 +377,70 @@ std::uint32_t records_read(Cpu &) {
         style(k, kStyle[0]);
         put(kinds::kRows + (kBody + k) * kinds::kRowSize, h.body, kinds::kRowSize);
     }
-    st32(kRecords, kAllRecords);
+    st32(game().records, kAllRecords);
     files();
     return 0;
 }
 
+// Empires 0x13D060: the same there. Behind its 280 officers of a campaign (0x118 stands for nobody) 23 rows are empty and alike, so theirs go into those: the number of an officer stays that of his
+// record. A record is two bytes longer: life and Musou before the attack; what else XL's does not know is taken from the character each of them is made after. And the tables of moves and bodies
+// go to our memory, where there is room behind them
+std::uint32_t records_in_empires(Cpu &) {
+    const std::uint32_t all = ld32(game().records);
+    if (!on() || !all) return samurai::tables(0, 0), 0;
+    static_assert(kEmpiresRecord + kOfSw1 <= 303);
+    std::uint32_t used = 0;
+    for (std::uint32_t i = 0; i < kOfEmpiresSize; i += 4) used += ld32(kOfEmpires + i) != 0, st32(kOfEmpires + i, 0);  // (and nothing is left of the last time the game was here)
+    static bool first = true;
+    if (std::exchange(first, false)) std::fprintf(stderr, used ? "[memory] the place of the 19 in Empires was NOT empty: %u words\n" : "[samurai] their place in memory was empty\n", used);
+    copy(kStylesHere, game().styles, kGameStyles * kStyleSize), copy(kBodiesHere, game().bodies, (kGameBodies * kinds::kRowSize + 3) & ~3u);
+    for (std::uint32_t k = kOfDw5; k < kMen; ++k) {
+        if (!present(k)) continue;
+        const Head &h = man(k).head;
+        const std::uint32_t at = own(k), like = record_at(h.duel);
+        for (std::uint32_t i = 0; i < game().record_size; ++i) st8(at + i, i < 8 ? h.record[i] : i >= 12 && i < 21 ? h.record[i - 2] : ld8(like + i));
+        st16(at, static_cast<std::uint16_t>(name_number(k))), st8(at + kRecordVoice, static_cast<std::uint8_t>(kVoice + h.woman));
+        st8(at + game().record_weapon, static_cast<std::uint8_t>(kKind + k)), st8(at + 24, h.record[23]);
+        put(kNames + k * kNameSize, h.name, kNameSize - 1);
+        style(k, kFirstStyle + k - kOfDw5), st8(at + kRecordStyle, static_cast<std::uint8_t>(kFirstStyle + k - kOfDw5));
+        for (std::uint32_t i = 0; i < kinds::kRowSize / 2; ++i) st16(kBodiesHere + (kBody + k) * kinds::kRowSize + i * 2, static_cast<std::uint16_t>(h.body[i] == guests::kXl.nothing ? game().nothing : h.body[i]));
+    }
+    files();
+    samurai::tables(kStylesHere - game().styles, kBodiesHere - game().bodies);
+    std::fprintf(stderr, "[samurai] they are officers %u to %u of Empires\n", kEmpiresRecord, kEmpiresRecord + kOfSw1 - 1);
+    return 0;
+}
+
+// Empires: who of them fights in this battle, by the numbers 0 to 18 (the players' are known already)
+void cast(Cpu &c, const std::vector<std::uint32_t> &others) {
+    swfx::clear();
+    for (Swing &s : g_swings) s = {};
+    for (std::uint32_t i = 0; i < 0x100; i += 4) st32(kCast + i, 0);
+    if (!on()) return;
+    files();
+    std::uint32_t n = 0, from = kFirstThrown;
+    const auto add = [&](std::uint32_t k, std::uint32_t look) {
+        if (k == kNobody || k < kOfDw5 || !present(k) || n >= kMostPlaces) return;
+        for (std::uint32_t i = 0; i < n; ++i)
+            if (ld8(kCast + i) == k + 1) return;
+        std::uint32_t many = throws_used(k);
+        if (from + many > 0xFF) many = 0, std::fprintf(stderr, "[samurai] no numbers left for what %s throws\n", man(k).head.name);
+        st8(kCast + n, static_cast<std::uint8_t>(k + 1)), st16(kCastOf + n * 4, static_cast<std::uint16_t>(from)), st16(kCastOf + n * 4 + 2, static_cast<std::uint16_t>(many));
+        st8(kCastCount, static_cast<std::uint8_t>(++n));
+        from += many;
+        swing(k, look), player_throws(n - 1);
+        std::fprintf(stderr, "[samurai] %s is in this battle, place %u, throws %u from %u\n", man(k).head.name, n - 1, many, from - many);
+    };
+    for (std::uint32_t player = 0; player < 2; ++player) add(plays(player), samurai::look_of(c, player));
+    for (const std::uint32_t m : others) add(m + kOfDw5, 0);
+}
+
 // 0x1C8D14: the values of all weapons have been read
 std::uint32_t items_read(Cpu &) {
-    if (!on() || !ld32(kItems)) return 0;
-    copy(kAllItems, ld32(kItems), kGameItems * kItemSize);
+    if (!on() || !ld32(game().items)) return 0;
+    copy(kAllItems, ld32(game().items), kGameItems * kItemSize);
     for (std::uint32_t k = 0; k < kMen; ++k) put(kAllItems + (kGameItems + k * kLevels) * kItemSize, man(k).head.items, kLevels * kItemSize);
-    st32(kItems, kAllItems);
+    st32(game().items, kAllItems);
     return 0;
 }
 
@@ -330,6 +458,11 @@ constexpr std::uint32_t kGameLooks = 4;
 std::uint32_t costume(std::uint32_t record) {
     const std::uint32_t k = of_record(record);
     return k == kNobody ? 0 : ld8(kCostumes + k) % kGameLooks;
+}
+bool second_look(std::uint32_t look) { return (look >> 1 & 3) == 1; }
+std::uint32_t swing_of(std::uint32_t body, std::uint32_t look) {
+    const std::uint32_t k = body - kBody;
+    return body < kBody + kOfDw5 || k >= kMen ? 0 : kSwingsHere + (96 + kBody + (second_look(look) ? kMen + k - kOfDw5 : k)) * kinds::kSwingSize;
 }
 std::uint32_t looks(std::uint32_t record) {
     const std::uint32_t k = of_record(record);
@@ -371,7 +504,7 @@ void load() {
     if (wanted(kOfDw5)) Gained<kOfDw5, kOfSw1>().read();
 }
 void save() {
-    if (!on() || ld32(kRecords) != kAllRecords || g_options.memcard_path.empty()) return;
+    if (!on() || empires() || ld32(game().records) != kAllRecords || g_options.memcard_path.empty()) return;
     if (wanted(0)) Gained<0, kOfDw5>().write();
     if (wanted(kOfDw5)) Gained<kOfDw5, kOfSw1>().write();
 }
@@ -387,14 +520,12 @@ std::uint32_t weapon_value(Cpu &c) {
 }
 
 // A battle is being put together
-bool taken() { return on() && (plays(0) != kNobody || plays(1) != kNobody); }
+bool taken() { return on() && (in_place(0) != kNobody || in_place(1) != kNobody); }
 namespace {
-struct Swing {
-    std::uint32_t at = 0, sort = 1;  // the points of his weapon (two of 1C30 bytes), what kind of blow it was last
-} g_swings[2];
 }
 void battle() {
-    swfx::clear(), g_swings[0] = g_swings[1] = {};
+    swfx::clear();
+    for (Swing &s : g_swings) s = {};
     for (std::uint32_t player = 0; player < 2; ++player) {
         const std::uint32_t k = plays(player), row = kStyle[player && plays(0) != kNobody && plays(0) != k];
         if (k == kNobody) continue;
@@ -404,20 +535,36 @@ void battle() {
     }
 }
 
+void figure_of(Cpu &c, std::uint32_t k) {
+    k += kOfDw5;
+    files(), swing(k, 0), no_weapons();
+    for (std::uint32_t i = 0; i < kMostPlaces; ++i) st8(kCast + i, 0);
+    st8(kCast, static_cast<std::uint8_t>(k + 1)), st8(kCastCount, 1);
+    load_weapon(c, 0, k, 0);
+}
+
 // His figure on the select screen is about to be loaded: the same for a single one
 void figure(Cpu &c, std::uint32_t record) {
     const std::uint32_t k = of_record(record);
     if (k == kNobody) return;
     files(), swing(k, costume(record)), style(k, kStyle[0]), st8(own(k) + kRecordStyle, kStyle[0]);
     no_weapons();
-    load_weapon(c, 0, k, weapon_of(level_of(c, k)));
+    load_weapon(c, 0, k, empires() ? 0 : weapon_of(level_of(c, k)));
 }
 
 bool file(std::uint32_t &number) {
     const std::uint32_t n = (number & 0xFFFF) - kFirstFile, others = kOfDw5 * kFilesOfDw5, k = n < others ? n / kFilesOfDw5 : kOfDw5 + (n - others) / kFilesOfSw1;
     if ((number & 0xFFFF) < kFirstFile || k >= kMen || !on() || !present(k) || n - files_from(k) >= std::min<std::size_t>(man(k).files.size() / 2, numbered(k))) return false;
-    number = (kFilesAt - kGameTable) / 8 + n;
+    number = (kFilesAt - game().files) / 8 + n;
     return true;
+}
+
+std::uint32_t file_now(std::uint32_t number) {
+    std::uint32_t is = number;
+    if (!file(is)) return 0;
+    const std::uint32_t at = game().files + is * 8, sectors_ = (ld32(at + 4) + disc::kSector - 1) / disc::kSector, to = reserve::take(sectors_ * disc::kSector, 64);
+    if (to) disc::read(ld32(at), sectors_, g_ram + to);
+    return to;
 }
 
 // ---------------------------------------------------------------- the weapons
@@ -425,9 +572,16 @@ bool file(std::uint32_t &number) {
 std::uint32_t weapons_wanted(Cpu &c) {  // 0x1C8F10: the models of all weapons in this battle are asked for
     if (!on()) return 0;
     no_weapons();
-    for (std::uint32_t player = 0; player < 2; ++player)
+    for (std::uint32_t place = 0; empires() && place < kMostPlaces; ++place)
+        if (const std::uint32_t k = in_place(place); k != kNobody) load_weapon(c, place, k, weapon_of(samurai::weapon_level(c, k - kOfDw5)));
+    for (std::uint32_t player = 0; !empires() && player < 2; ++player)
         if (const std::uint32_t k = plays_first(player); k != kNobody) load_weapon(c, player, k, weapon_of(level_of(c, k)));
     return 0;
+}
+void scene_weapons(Cpu &c) {
+    no_weapons();
+    for (std::uint32_t place = 0; place < kMostPlaces; ++place)
+        if (const std::uint32_t k = in_place(place); k != kNobody) load_weapon(c, place, k, 0);
 }
 // The picture of what is on the back, 256 by 128: the blocks 0x2E40 to 0x2EBF of the card's memory are empty in all 88 battles we have saved, 0x3500 to 0x353F too. That is room for
 // half of the second player's: every other dot of a line. Okuni has nothing there, but an umbrella with such a picture
@@ -441,50 +595,73 @@ void back_came(Cpu &c, std::uint32_t at, std::uint32_t place) {
         st32(picture + 0x10, ld32(picture + 0x10) - size / 2), st32(picture + 0x18, size / 2), st16(picture + 0x24, 128);
     }
     Guest g(c);
-    g.arg(0, picture), g.arg(1, place ? 0x3500 : 0x2E40), g.arg(2, place ? 0x3EB0 : 0x2EC0), g.arg(3, 0), g.arg(4, 0), g.call(0x133670);
+    g.arg(0, picture), g.arg(1, place ? 0x3500 : 0x2E40), g.arg(2, place ? 0x3EB0 : 0x2EC0), g.arg(3, 0), g.arg(4, 0), g.call(game().picture_sent);
     st64(at + kBack, g.w.r[2].d[0]);
     if (!ld32(at + kBack + kPointer)) st64(at, g.w.r[2].d[0]), st64(at + kBlock, g.w.r[2].d[0]);  // nothing there: it is the one of the weapon itself, Okuni's umbrella
     Guest f(c);
-    f.arg(0, picture), f.call(0x12E4B0);
+    f.arg(0, picture), f.call(game().freed);
     st32(at + kBackPicture, 0);
+}
+// Empires: a picture that is sent with the drawing. `which`: 0 his weapon's, 1 that of what is on his back (with nothing there it is the weapon's own, Okuni's umbrella)
+void keep_picture(Cpu &c, std::uint32_t place, std::uint32_t which, std::uint32_t picture, std::uint32_t where, std::uint32_t colours) {
+    const std::uint32_t at = weapon_at(place), room = kPicturesHere + place * kPictureEach + which * kPicturePlace;
+    for (std::uint32_t i = 0; i < kPicturePlace; i += 4) st32(room + i, 0);
+    if (!picture) return;
+    Guest g(c);
+    g.arg(0, room), g.arg(1, picture), g.arg(2, where), g.arg(3, colours), g.call(game().picture_kept);
+    const std::uint64_t tex = g.w.r[2].d[0];
+    if (!which) for (const std::uint32_t block : {0u, kBlock, kThird}) st64(at + block, tex);
+    else if (st64(at + kBack, tex); !ld32(at + kBack + kPointer)) st64(at, tex), st64(at + kBlock, tex);
+}
+void picture_goes(Cpu &c, std::uint32_t block) {  // this block is about to be drawn
+    if (!empires()) return;
+    const std::uint32_t place = (block - kWeaponsHere) / kWeaponPlace, rooms = kPicturesHere + place * kPictureEach;
+    if (block < kWeaponsHere || place >= kMostPlaces) return;
+    const std::uint32_t which = ld64(block) == ld64(rooms + kPicturePlace + 0x110) && ld32(rooms + kPicturePlace + 0x118) ? 1 : 0, room = rooms + which * kPicturePlace;
+    if (!ld32(room + 0x118)) return;
+    Guest g(c);
+    g.arg(0, (here().packet + ld32(0x70003FF0) * 0x20) & 0x0FFFFFFF), g.arg(1, room), g.call(game().picture_drawn);
 }
 // The picture of a weapon goes where the game keeps the one of a player's second model (0x1CB1xx: 0x3400 and 0x3440 for the two players, the colours at 0x3D10 and
 // 0x3D18). None of them has such a model, so his player's place is free
 std::uint32_t weapons_came(Cpu &c) {  // 0x1C8EB0: they are in the memory
-    for (std::uint32_t place = 0; on() && place < 2; ++place) {
-        const std::uint32_t at = kWeapons + place * kWeaponPlace, picture = ld32(at + kPicture);
-        if (picture) {
+    for (std::uint32_t place = 0; on() && place < places(); ++place) {
+        const std::uint32_t at = weapon_at(place), picture = ld32(at + kPicture);
+        if (empires()) {  // the picture stays in the memory and goes to the card whenever the weapon is drawn, all to the same place (picture_goes)
+            keep_picture(c, place, 0, picture, 0x3400, 0x3D10), keep_picture(c, place, 1, ld32(at + kBackPicture), 0x2E40, 0x2EC0);
+        } else if (picture) {
             Guest h(c);
             h.arg(0, picture), h.arg(1, 0x3400 + place * 0x40), h.arg(2, 0x3D10 + place * 8), h.arg(3, 0), h.arg(4, 0);
-            h.call(0x133670);
+            h.call(game().picture_sent);
             for (const std::uint32_t block : {0u, kBlock, kThird}) st64(at + block, h.w.r[2].d[0]);
             Guest f(c);
-            f.arg(0, picture), f.call(0x12E4B0);
+            f.arg(0, picture), f.call(game().freed);
             st32(at + kPicture, 0);
         }
-        back_came(c, at, place);
+        if (!empires()) back_came(c, at, place);
         for (const std::uint32_t block : {0u, kBlock, kThird, kBack})
             if (ld32(at + block + kPointer)) {
                 Guest g(c);
-                g.arg(0, at + block), g.call(0x1CAF40);
+                g.arg(0, at + block), g.call(game().model_ready);
             }
     }
     return 0;
 }
 std::uint32_t weapons_go(Cpu &c) {  // 0x1C8E30
-    for (std::uint32_t i = 0; on() && i < 8; ++i)
+    for (std::uint32_t i = 0; on() && i < 4 * places(); ++i)
         for (const std::uint32_t part : {kPointer, kParts})
-            if (const std::uint32_t at = kWeapons + i / 4 * kWeaponPlace + (i % 4 == 2 ? kThird : i % 4 == 3 ? kBack : i % 4 * kBlock) + part; ld32(at)) {
+            if (const std::uint32_t at = weapon_at(i / 4) + (i % 4 == 2 ? kThird : i % 4 == 3 ? kBack : i % 4 * kBlock) + part; ld32(at)) {
                 Guest g(c);
-                g.arg(0, ld32(at)), g.call(0x12E4B0);
+                g.arg(0, ld32(at)), g.call(game().freed);
                 st32(at, 0);
             }
-    for (std::uint32_t place = 0; on() && place < 2; ++place)
-        if (const std::uint32_t at = kWeapons + place * kWeaponPlace + kJoints; ld32(at)) {
-            Guest g(c);
-            g.arg(0, ld32(at)), g.call(0x12E4B0);
-            st32(at, 0);
-        }
+    for (std::uint32_t place = 0; on() && place < places(); ++place)
+        for (const std::uint32_t what : {kJoints, kPicture, kBackPicture})  // (in XL the pictures have been given back at once)
+            if (const std::uint32_t at = weapon_at(place) + what; ld32(at)) {
+                Guest g(c);
+                g.arg(0, ld32(at)), g.call(game().freed);
+                st32(at, 0);
+            }
     return 0;
 }
 std::uint32_t weapon_given(Cpu &c) {  // 0x1CF0BC: v1 the weapon's values, a1 what is drawn, which has just got its weapon
@@ -492,20 +669,39 @@ std::uint32_t weapon_given(Cpu &c) {  // 0x1CF0BC: v1 the weapon's values, a1 wh
     if (c.r[3].w[0] < kAllItems || k == kNobody) return 0;
     const std::uint32_t weapon = weapon_of(item % kLevels);
     std::uint32_t at = 0;
-    for (std::uint32_t place = 0; place < 2; ++place)
-        if (!at && ld32(kWeapons + place * kWeaponPlace + kWhose) == k + 1) at = kWeapons + place * kWeaponPlace;
+    for (std::uint32_t place = 0; place < places(); ++place)
+        if (!at && ld32(weapon_at(place) + kWhose) == k + 1) at = weapon_at(place);
     if (!at || ld32(at + kWhich) != weapon) std::fprintf(stderr, "[dw5] %s gets weapon %u, which is not loaded (%u is)\n", man(k).head.name, weapon, at ? ld32(at + kWhich) : 99u);
     for (std::uint32_t side = 0; side < 2; ++side) {
         const std::uint32_t block = at + side * kBlock;
-        st32(body + 0x3868 + side * 4, at && ld32(block + kPointer) ? block : 0), st32(body + 0x3860 + side * 4, at ? at + kBoxes + side * 24 : 0);
+        st32(body + game().held + 8 + side * 4, at && ld32(block + kPointer) ? block : 0), st32(body + game().held + side * 4, at ? at + kBoxes + side * 24 : 0);
     }
     return 0;
 }
 
+// In a scene everybody gets what he holds anew in every picture, by two numbers of models that the scene has taken out of the row of his weapon (the first two bytes). In the rows of ours these are not theirs:
+// up to 1.29 they held arrows or claws there. What a scene puts into their hands for itself has other numbers and stays. `entry` is what the scene knows of him, `drawn` what he is drawn with
+void hands_in_scene(std::uint32_t entry, std::uint32_t drawn, std::uint32_t person) {
+    const std::uint32_t body = ld32(drawn + 0x34), a = ld8(entry + 2), b = ld8(entry + 3);
+    if (!on() || !body || (a == 0xFF && b == 0xFF)) return;
+    const std::uint32_t k = of_record(ld32(character(person) + 0x19C));
+    if (k == kNobody) return;
+    bool his = false;
+    for (std::uint32_t i = 0; i < kLevels; ++i) {
+        const std::uint8_t *row = man(k).head.items + i * kItemSize;
+        his |= (row[0] == a && row[1] == b) || (row[1] == a && row[0] == b);
+    }
+    for (std::uint32_t place = 0; his && place < places(); ++place)
+        if (const std::uint32_t at = weapon_at(place); ld32(at + kWhose) == k + 1) {
+            for (std::uint32_t side = 0; side < 2; ++side) st32(body + game().held + 8 + side * 4, ld32(at + side * kBlock + kPointer) ? at + side * kBlock : 0);
+            return;
+        }
+}
+
 // Whose weapon this is, by the model in the right hand
 std::uint32_t whose(std::uint32_t block) {
-    for (std::uint32_t place = 0; place < 2; ++place)
-        if (block == kWeapons + place * kWeaponPlace && on() && ld32(block + kPointer)) return ld32(block + kWhose) - 1;
+    for (std::uint32_t place = 0; place < places(); ++place)
+        if (block == weapon_at(place) && on() && ld32(block + kPointer)) return ld32(block + kWhose) - 1;
     return kNobody;
 }
 
@@ -513,14 +709,14 @@ std::uint32_t whose(std::uint32_t block) {
 
 // 0x362B08 points at the table, 48 bytes each, 63 in the game. Theirs follow from the number 0x40 on, in a copy
 std::uint32_t thrown_read(Cpu &) {  // 0x1E26F4: the table has been read
-    if (!on() || !ld32(kThrown)) return 0;
-    copy(kAllThrown, ld32(kThrown), kGameThrown * kThrownSize);
+    if (!on() || !ld32(game().thrown)) return 0;
+    copy(kAllThrown, ld32(game().thrown), kGameThrown * kThrownSize);
     for (std::uint32_t i = 0; i < kThrownSize; i += 4) st32(kAllThrown + kGameThrown * kThrownSize + i, 0);
     for (std::uint32_t i = (kGameThrown + 1) * kThrownSize; i < 256 * kThrownSize; i += 4) st32(kAllThrown + i, 0);
     for (std::uint32_t k = 0; k < kOfDw5; ++k) put(kAllThrown + (kFirstThrown + k * kMostThrown) * kThrownSize, man(k).head.thrown, kMostThrown * kThrownSize);
     for (std::uint32_t i = 0; i < 64; ++i) st8(kStarted + i, 0);
-    st32(kThrown, kAllThrown);
-    for (std::uint32_t player = 0; player < 2; ++player) player_throws(player);
+    st32(game().thrown, kAllThrown);
+    for (std::uint32_t place = 0; place < places(); ++place) player_throws(place);
     swmoves::forget();
     return 0;
 }
@@ -529,13 +725,13 @@ std::uint32_t thrown_read(Cpu &) {  // 0x1E26F4: the table has been read
 void begin(Cpu &c, std::uint32_t who, std::uint32_t what, std::uint32_t bone, bool away) {
     const std::uint32_t man = character(who), drawn = ld8(man + 0x196), now = ld32(0x70003FF0) & 1;
     if (drawn == 0xFF) return;
-    const std::uint32_t body = (ld32(0x3623C0) >= 0x2000000 ? 0x7619DC0u : 0x559DC0u) + drawn * 0x40, page = ld8(body + 0x2C + (now ^ 1)) ? now ^ 1 : now;
+    const std::uint32_t body = drawing_records() + drawn * kDrawnSize, page = ld8(body + 0x2C + (now ^ 1)) ? now ^ 1 : now;
     const std::uint32_t row = kAllThrown + what * kThrownSize, flags = ld32(row + 0x20), how = ld8(row + 0x2C);  // how: of Samurai Warriors only (mods/build_sw1.py, thrown)
     if (how & 2) bone = 34;  // the breast: the cannon on his back hangs there
     const std::uint32_t at = ld32(ld32(body + 0x10) + bone * 0x90 + page * 4 + 0x80) + 0x30;
     Guest g(c), side(c);
     side.arg(0, who);
-    const std::uint32_t whose_side = side.call(0x1C8C30), pos = g.scratch, angles = pos + 16;
+    const std::uint32_t whose_side = side.call(game().side_of), pos = g.scratch, angles = pos + 16;
     const float x = f32(at) - f32(man), y = f32(at + 4) - (flags & 1 ? 30.f : 0.f) - f32(man + 4), z = f32(at + 8) - f32(man + 8);
     put_f(pos, f32(at)), put_f(pos + 4, f32(man + 4) + y), put_f(pos + 8, f32(at + 8)), put_f(pos + 12, 1);
     put_f(angles, std::atan2(-y, std::hypot(x, z))), put_f(angles + 4, away ? std::atan2(x, z) : f32(man + 0x84)), st32(angles + 8, 0), st32(angles + 12, 0);
@@ -551,13 +747,18 @@ void begin(Cpu &c, std::uint32_t who, std::uint32_t what, std::uint32_t bone, bo
         put_f(angles, turn(0x2F)), put_f(angles + 4, std::remainder(yaw, 6.28318531f));
     }
     g.arg(0, pos), g.arg(1, man), g.arg(2, angles), g.arg(3, who), g.arg(4, what), g.arg(5, whose_side);
-    g.call(0x1E47F0);
+    g.call(game().throws);
 }
 
 std::uint32_t thrown_from(Cpu &c) {  // 0x1BA770: a0 is in the pictures of his attack in which it throws something
     const std::uint32_t who = c.r[4].w[0], person = character(who), attack = ld32(person + 0x60), move = ld16(person + 0x40);
     std::uint32_t what = ld8(attack + 0x1A), k = kNobody;
-    if (what >= kPlayerThrown && what != 0xFF && on()) k = which(ld8(person + 0x192), kBody), what += k != plays(0) ? kPlayerThrows : 0;  // the file has the numbers of the first player
+    if (what >= kPlayerThrown && what != 0xFF && on()) {  // the file has the numbers XL's first player has
+        k = which(ld8(person + 0x192), kBody);
+        const std::uint32_t place = place_of(k);
+        if (place == kNobody || what - kPlayerThrown >= throws_many(place)) return 0;
+        what += throws_from(place) - kPlayerThrown;
+    }
     else k = thrower(what);
     if (k == kNobody || move < 150 || move > 255) return 0;
     const std::uint8_t *t = man(k).thrown_from(move);
@@ -613,6 +814,24 @@ std::uint32_t text_of(std::uint32_t k, std::uint32_t n) {  // each line has a pl
     put(at, text.c_str(), static_cast<std::uint32_t>(text.size() + 1));
     return at;
 }
+// Empires has the number and the size of the recording behind each text, and its voices are for all officers: there the one who speaks is known by his record (dw4ce_empires_samurai.cpp)
+constexpr std::uint32_t kSaidByThem = 0x5A000000;
+bool sentence(std::uint32_t samurai, std::uint32_t n, std::uint32_t at) {
+    const std::uint32_t k = kOfDw5 + samurai;
+    if (!on() || n >= kLines || !man(k).head.lines[n][0]) return false;
+    const Head &h = man(k).head;
+    std::string text = h.texts + h.lines[n][0];
+    if (const std::size_t mark = text.rfind('@'); mark != std::string::npos) text.resize(mark);
+    const std::uint32_t size = static_cast<std::uint32_t>(text.size() + 1), i = (h.lines[n][1] - h.first) * 2, words = (at + size + 3) & ~3u;
+    put(at, text.c_str(), size);
+    st32(words, kSaidByThem + samurai * 64 + n), st32(words + 4, i < man(k).files.size() ? man(k).files[i + 1] : 0);
+    return true;
+}
+std::uint32_t spoken(Cpu &c, std::uint32_t number) {
+    const std::uint32_t k = (number - kSaidByThem) / 64, n = number % 64;
+    return number >= kSaidByThem && k < kOfSw1 && n < kLines && on() ? recording(c, kOfDw5 + k, man(kOfDw5 + k).head.lines[n][1]) : 0;
+}
+std::uint32_t cries_of(Cpu &c, std::uint32_t samurai, std::uint32_t part) { return recording(c, kOfDw5 + samurai, man(kOfDw5 + samurai).head.cries[part]); }
 std::uint32_t duel_line(std::uint32_t voice) { return text_of(speaker(voice), kLines - 1); }
 void listed(std::uint32_t voice, const std::uint32_t (&lists)[3]) {  // the addresses of his texts, list by list
     const std::uint32_t k = speaker(voice);
@@ -633,8 +852,15 @@ std::uint32_t swing(Cpu &c) {
     static const bool silent = std::getenv("DW4_SWING") && *std::getenv("DW4_SWING") == '0';  // for tests: the same run without them
     if (silent && (c.r[4].w[0] == 2 || c.r[4].w[0] == 12)) return set(c.r[5], 0x3FF), 0;
     if (c.r[5].w[0] < 0x100) return 0;
-    if (const std::uint32_t bank = c.r[4].w[0]; bank == 2 || bank == 12) set(c.r[4], ld32(0x3623B8 + (bank == 12 ? 4 : 0))), set(c.r[5], c.r[5].w[0] - 0x100);
+    if (const std::uint32_t bank = c.r[4].w[0]; bank == 2 || bank == 12) set(c.r[4], ld32((empires() ? 0x3C7E40 : 0x3623B8) + (bank == 12 ? 4 : 0))), set(c.r[5], c.r[5].w[0] - 0x100);
     else set(c.r[5], 1);
+    return 0;
+}
+
+// 0x20E610 in Xtreme Legends, 0x20ADB4 in Empires
+std::uint32_t scene_hands(Cpu &c) {
+    if (empires()) hands_in_scene(c.r[17].w[0], c.r[19].w[0], c.r[18].w[0]);
+    else hands_in_scene(c.r[19].w[0], c.r[16].w[0], c.r[21].w[0]);
     return 0;
 }
 
@@ -661,7 +887,7 @@ std::uint32_t weapon_named(Cpu &c) {
 std::uint32_t names_loaded(Cpu &c) {
     constexpr std::uint32_t kLetters = 0x300980, kWidths = 0x300600, kWide = 512, kNamePointers = 0x3345B0, kGameNames = 286;
     const std::uint32_t file = c.r[2].w[0];
-    if (!on() || ld32(file) != 0x324D4954 || ld16(file + 0x24) != kWide) return 0;
+    if (!on() || empires() || ld32(file) != 0x324D4954 || ld16(file + 0x24) != kWide) return 0;
     for (std::uint32_t k = 0; k < kOfDw5; ++k) {
         if (!present(k)) continue;
         std::uint32_t along = 0;
@@ -693,10 +919,10 @@ std::uint32_t names_loaded(Cpu &c) {
 
 // The names of the others: behind the 36 the game paints itself (0x160 to 0x183, one a place) their picture has room for 60 more lines, that is twelve places with two names each,
 // as the large picture has them. For the game they are names of the large picture 36 places on, and where the picture is is put right afterwards
-constexpr std::uint32_t kNamesAt = 0x38C0, kNamesAs = 72, kNamePicture = 0x458F40;
+constexpr std::uint32_t kNamesAt = 0x38C0, kNamesAs = 72;
 static_assert(kNamesAs + kOfSw1 + kLentNames <= 96);
 void paint_names(const Cpu &c, std::uint32_t first, const char *one, const char *other) {
-    constexpr std::uint32_t kLetters = 0x300980, kWidths = 0x300600, kRoom = 0x458A40;
+    const std::uint32_t kLetters = game().letters, kWidths = game().widths, kRoom = game().name_room;
     for (std::uint32_t i = 0; i < 0x500; i += 4) st32(kRoom + i, 0);
     for (std::uint32_t half = 0; half < 2; ++half) {
         std::uint32_t along = 0;
@@ -711,7 +937,7 @@ void paint_names(const Cpu &c, std::uint32_t first, const char *one, const char 
     }
     Guest g(c);
     g.arg(0, kRoom), g.arg(1, kNamesAt), g.arg(2, 8), g.arg(3, 0x14), g.arg(4, first / 2 % 4 * 128), g.arg(5, (kNamesAs / 2 + first / 2) / 4 * 20), g.arg(6, 128), g.arg(7, 20);
-    g.call(0x132F70);
+    g.call(game().picture_part);
 }
 const char *last_name() { return on() && present(kMen - 1) ? man(kMen - 1).head.name : nullptr; }
 std::uint32_t names_painted(Cpu &c) {  // 0x138C60: a0 one of the 36; with the last of them ours
@@ -720,16 +946,17 @@ std::uint32_t names_painted(Cpu &c) {  // 0x138C60: a0 one of the 36; with the l
     for (std::uint32_t j = 0; j < kOfSw1; j += 2) paint_names(c, j, of(j), of(j + 1));
     return 0;
 }
-std::uint32_t name_drawn(Cpu &c, std::uint32_t routine) {  // 0x1386B0, 0x138830, 0x1389A0, 0x138B20: a0 the packet, a1 the name
-    const std::uint32_t name = c.r[5].w[0], k = of_name(name);
+std::uint32_t name_drawn(Cpu &c, std::uint32_t routine, std::uint32_t two) {  // 0x1386B0, 0x138830, 0x1389A0, 0x138B20: a0 the packet, a1 the name. Empires 0x1389B0 (two): a0 and a1 two packets, for the letters and their shadow, a2 the name
+    const std::uint32_t name = c.r[5 + two].w[0], k = of_name(name);
     const bool lent = name - kLentName < kLentNames && running() == Game::Xl;
     if (!lent && (k == kNobody || k < kOfDw5)) return 0;
-    const std::uint32_t as = kNamesAs + name - kSamuraiName, packet = c.r[4].w[0];
-    const std::uint64_t large = ld64(kNamePicture + (as & 1) * 8), ours = (large & ~(0x3FFFull | 0xFull << 30)) | kNamesAt | 8ull << 30;
+    const std::uint32_t as = kNamesAs + name - kSamuraiName;
+    const std::uint64_t large = ld64(game().name_picture + (as & 1) * 8), ours = (large & ~(0x3FFFull | 0xFull << 30)) | kNamesAt | 8ull << 30;
     Guest g(c);
-    g.arg(1, as), g.call(routine);
-    for (std::uint32_t i = 0; i < 0xC0; i += 8)
-        if (ld64(packet + i) == large) st64(packet + i, ours);
+    g.arg(static_cast<int>(1 + two), as), g.call(routine);
+    for (std::uint32_t k = 0; k <= two; ++k)
+        for (std::uint32_t i = 0, packet = c.r[4 + k].w[0]; i < 0xC0; i += 8)
+            if (ld64(packet + i) == large) st64(packet + i, ours);
     return c.r[31].w[0] | kReturn;
 }
 
@@ -746,16 +973,17 @@ bool weapons_shown(Cpu &c) {
     constexpr std::uint32_t kArchive = 7, kPackSectors = 97;
     const std::uint32_t k = c.r[4].w[0] == kArchive && c.r[5].w[0] % kPackSectors == 0 ? which(c.r[5].w[0] / kPackSectors, kKind) : kNobody;
     if (k == kNobody) return false;
-    set(c.r[5], sectors(k, man(k).head.pictures[6]) - ld32(kGameTable + kArchive * 8));
+    set(c.r[5], sectors(k, man(k).head.pictures[6]) - ld32(game().files + kArchive * 8));
     return true;
 }
 
-// 0x130B70: a part of an archive to a place, a0 the archive, a2 from which sector of it on. The sixth has the pictures of all weapons, 8 sectors each, five of a kind
+// 0x130B70 (Empires 0x131010, and there it is the 13th): a part of an archive to a place, a0 the archive, a2 from which sector of it on. The sixth has the pictures of all weapons, 8 sectors each, five of a kind
 std::uint32_t weapon_picture(Cpu &c) {
-    constexpr std::uint32_t kArchive = 6, kPictureSectors = 8;
+    constexpr std::uint32_t kPictureSectors = 8;
+    const std::uint32_t kArchive = empires() ? 0xD : 6;
     const std::uint32_t number = c.r[6].w[0] / kPictureSectors, k = c.r[4].w[0] == kArchive ? which(number, kKind * kWeaponNames, kWeaponNames) : kNobody;
     if (k == kNobody) return 0;
-    set(c.r[6], sectors(k, man(k).head.pictures[2 + std::min(number % kWeaponNames, 3u)]) - ld32(kGameTable + kArchive * 8));
+    set(c.r[6], sectors(k, man(k).head.pictures[2 + std::min(number % kWeaponNames, 3u)]) - ld32(game().files + kArchive * 8));
     return 0;
 }
 
@@ -790,12 +1018,17 @@ std::uint32_t row_picture() {
     return file.empty() ? 0 : kRowPicture;
 }
 
+std::uint32_t painting_from(std::uint32_t samurai) {
+    const std::uint32_t k = kOfDw5 + samurai;
+    return kSectors + k * kSectorsEach + man(k).files[(man(k).head.pictures[1] - man(k).head.first) * 2];
+}
 const std::vector<std::uint8_t> *painting(std::uint32_t face) {
     const std::uint32_t k = which(face, kFace);
     return k == kNobody ? nullptr : &man(k).painting;
 }
 
 constexpr std::uint32_t kEmptyPainting = 44, kPaintings = 0x48D820, kPaintingPlace = 0x50, kPaintWide = 448, kPaintHigh = 336;
+const std::uint8_t *narrow_name_of(std::uint32_t samurai) { return man(kOfDw5 + samurai).portrait.data() + 2 * (0x400 + 64 * 80) + kPaintWide * kPaintHigh * 4; }
 // His name in the narrow letters of the versus screen and the rankings, behind the large painting; the large one, then the small one
 const std::uint8_t *narrow_name(std::uint32_t name) {
     const std::uint32_t k = of_name(name);
@@ -863,13 +1096,16 @@ std::uint32_t g_drawn = 0, g_corded = ~0u, g_cord = 0;  // whose weapon is being
 // 0x1DE1C0: the weapon of a0 is to be drawn, if he shows one
 std::uint32_t weapon_of_whom(Cpu &c) {
     g_drawn = c.r[4].w[0] & 0xFFFF, g_corded = ~0u;
-    g_model = c.r[31].w[0] == 0x1DDC08 ? c.r[18].w[0] : c.r[31].w[0] == 0x1DDDA0 ? c.r[16].w[0] : 0;  // called from two places
+    g_model = 0;  // called from two places
+    for (std::uint32_t i = 0; i < 2; ++i)
+        if (c.r[31].w[0] == game().weapon_back[i]) g_model = c.r[static_cast<std::size_t>(game().weapon_model[i])].w[0];
     return 0;
 }
 
 // One more weapon on somebody whose weapon is about to be drawn: this is what the game does for the one in the hand
 void hold(Cpu &c, std::uint32_t block, std::uint32_t bone) {
-    const std::uint32_t list = (0x44DD80 + ld32(0x70003FF0) * 0x20) & 0x0FFFFFFF;
+    picture_goes(c, block);
+    const std::uint32_t list = (here().packet + ld32(0x70003FF0) * 0x20) & 0x0FFFFFFF;
     Guest g(c);
     const std::uint32_t pair = g.scratch;
     const auto call = [&](std::uint32_t f, std::uint32_t a = 0, std::uint32_t b = 0, std::uint32_t d = 0, std::uint32_t e = 0) {
@@ -886,7 +1122,7 @@ void hold(Cpu &c, std::uint32_t block, std::uint32_t bone) {
         if (ld32(parts + n * 16 + 4)) call(0x102DC0, ld32(parts + n * 16 + 8), ld32(parts + n * 16 + 4));
 }
 void hold_begins(Cpu &c) {
-    const std::uint32_t list = (0x44DD80 + ld32(0x70003FF0) * 0x20) & 0x0FFFFFFF;
+    const std::uint32_t list = (here().packet + ld32(0x70003FF0) * 0x20) & 0x0FFFFFFF;
     Guest g(c);
     const auto call = [&](std::uint32_t f, std::uint32_t a = 0, std::uint32_t b = 0) { g.arg(0, list), g.arg(1, a), g.arg(2, b), g.arg(3, 0), g.arg(4, 0), g.arg(5, 0), g.call(f); };
     call(0x102D68), call(0x103030, 2, 0), call(0x1030B0, 0x11000000), call(0x102D10);
@@ -896,7 +1132,6 @@ void hold_begins(Cpu &c) {
 // weapon's motion is always at the same picture as the body's. The game's own routines move them, in our memory; the program on the card gets their matrices in the place
 // of the body's (as 0x1DE750 sends those: what stands before them, the matrices, start 0, which makes them ready for the view), and the body's back afterwards. The memory of a player: a word (whether the joints are there), then the joints as the game has those of a body, then two times
 // (for the two pictures it works on) the matrices of the weapon and of the body, each behind what comes before them in the body's
-std::uint32_t joints_of(std::uint32_t at) { return kJointed + (at - kWeapons) / kWeaponPlace * kJointedRoom + 0x10; }
 void jointed(Cpu &c, std::uint32_t at, std::uint32_t block, const Head &h) {
     static struct {
         std::uint32_t move;
@@ -904,11 +1139,11 @@ void jointed(Cpu &c, std::uint32_t at, std::uint32_t block, const Head &h) {
         std::uint64_t frame;
         std::uint32_t blends;
     } was[2]{};
-    const std::uint32_t file = ld32(at + kJoints), n = ld32(file), motions = ld32(file + 4), person = character(g_drawn), drawn = kDrawn + ld8(person + 0x196) * kDrawnSize, now = ld32(0x70003FF0) & 1;
+    const std::uint32_t file = ld32(at + kJoints), n = ld32(file), motions = ld32(file + 4), person = character(g_drawn), drawn = drawing_records() + ld8(person + 0x196) * kDrawnSize, now = ld32(0x70003FF0) & 1;
     const std::uint32_t joints = joints_of(at), body = ld32(drawn + 0x10), matrices = joints + kMostJoints * kBone, size = kBefore + 0x10 + kMostJoints * 64, move = std::min<std::uint32_t>(ld16(person + 0x40), 255);
     static_assert(0x10 + kMostJoints * kBone + 4 * (kBefore + 0x10 + kMostJoints * 64) <= kJointedRoom);
     if (!n || n > kMostJoints || !motions || !body || !g_model || ld16(g_model + 0x398) != g_drawn) return;
-    auto &w = was[(at - kWeapons) / kWeaponPlace];
+    auto &w = was[joint_room(at)];
     const bool fresh = !ld32(joints - 0x10);
     if (fresh) {
         for (std::uint32_t i = 0; i < n; ++i) {
@@ -931,7 +1166,7 @@ void jointed(Cpu &c, std::uint32_t at, std::uint32_t block, const Head &h) {
         Guest g(c);
         g.argf(0, length <= picture + 0.0001f ? length - 1 : picture), g.argf(1, 1.f);
         g.arg(0, 0), g.arg(1, n), g.arg(2, w.blends), g.arg(3, joints), g.arg(4, motion);
-        w.blends = g.call(0x1E51E0) & 0xFF;
+        w.blends = g.call(game().motion_put) & 0xFF;
         w.move = move, w.picture = picture;
     }
     if (moved || w.frame != frame_count()) {
@@ -945,7 +1180,7 @@ void jointed(Cpu &c, std::uint32_t at, std::uint32_t block, const Head &h) {
             put_f(m + 60, 1.f);
             st8(to + 0x8C, 0);
         }
-        for (std::uint32_t i = 0; i < n; ++i) g.arg(0, joints + i * kBone), g.call(0x1DB670);
+        for (std::uint32_t i = 0; i < n; ++i) g.arg(0, joints + i * kBone), g.call(game().joint_ready);
         copy(matrices + (now * 2 + 1) * size + kBefore + 0x10, ld32(drawn + 8 + now * 4) + 0x10, n * 64);
     }
     static const bool say = std::getenv("DW4_JOINTS") != nullptr;
@@ -956,7 +1191,7 @@ void jointed(Cpu &c, std::uint32_t at, std::uint32_t block, const Head &h) {
                      f32(hand), f32(hand + 4), f32(hand + 8), f32(first), f32(first + 4), f32(first + 8), f32(last), f32(last + 4), f32(last + 8));
     }
     const auto send = [&](std::uint32_t which) {
-        const std::uint32_t list = (0x44DD80 + now * 0x20) & 0x0FFFFFFF, at = matrices + (now * 2 + which) * size;
+        const std::uint32_t list = (here().packet + now * 0x20) & 0x0FFFFFFF, at = matrices + (now * 2 + which) * size;
         copy(at, ld32(g_model + now * 4), kBefore);
         st32(at + 0xE8, n), st64(at + kBefore, 0), st64(at + kBefore + 8, (0x6C000010ull | n * 4 << 16) << 32);
         Guest g(c);
@@ -969,12 +1204,15 @@ void jointed(Cpu &c, std::uint32_t at, std::uint32_t block, const Head &h) {
 // Samurai Warriors changes what is in the hands with the move (build_sw1.py, `hands`). s1 the right, s0 the left one, as the game has chosen: only if these are his own
 void change_hands(Cpu &c) {
     const std::uint32_t right = c.r[17].w[0], left = c.r[16].w[0], person = character(g_drawn);
-    for (std::uint32_t at = kWeapons; at < kWeapons + 2 * kWeaponPlace && on(); at += kWeaponPlace) {
+    for (std::uint32_t at = weapon_at(0); at < weapon_at(places()) && on(); at += kWeaponPlace) {
         const std::uint32_t k = ld32(at + kWhose) - 1;
         if ((!right && !left) || (right && right != at) || (left && left != at + kBlock) || k < kOfDw5 || k >= kMen) continue;
         const Head &h = man(k).head;
         const std::uint8_t(&how)[4] = h.hands[std::min<std::uint32_t>(ld16(person + 0x40), 255)];
         const float picture = f32(person + 0x44);
+        static const bool say = std::getenv("DW4_HANDS") != nullptr;  // for tests: what is in his hands, move by move
+        static std::uint32_t said = 0;
+        if (const std::uint32_t is = ld16(person + 0x40) | k << 16; say && is != said) said = is, std::fprintf(stderr, "[hands] %llu: %s, move %u, motion %u, hands %u %u %u %u\n", static_cast<unsigned long long>(frame_count()), h.name, ld16(person + 0x40), ld16(person + 0x42), how[0], how[1], how[2], how[3]);
         const auto &state = h.hold[how[0] ? 1 : picture >= how[1] && picture <= how[2] ? 2 : 0];
         std::uint32_t hand[2] = {0, 0};
         for (const auto &[which, bone] : state) {
@@ -985,8 +1223,9 @@ void change_hands(Cpu &c) {
             else hold_begins(c), hold(c, block, bone);
         }
         if (!(how[3] & 1) && ld32(at + kBack + kPointer)) hold_begins(c), hold(c, at + kBack, 34);  // the bone 11 of theirs
-        if (h.cord && how[3] & 6) g_corded = g_drawn, g_cord = (at - kWeapons) / kWeaponPlace;
+        if (h.cord && how[3] & 6) g_corded = g_drawn, g_cord = (at - weapon_at(0)) / kWeaponPlace;
         set(c.r[17], hand[0]), set(c.r[16], hand[1]);
+        if (hand[0] || hand[1]) picture_goes(c, hand[0] ? hand[0] : hand[1]);
         return;
     }
 }
@@ -998,7 +1237,7 @@ std::uint32_t weapon_drawn(Cpu &c) {
     if (k == kNobody || k >= kOfDw5) change_hands(c);
     if (k == kNobody) return 0;
     tests(c);
-    if (man(k).head.cord == 1) g_corded = g_drawn, g_cord = (card - kWeapons) / kWeaponPlace;
+    if (man(k).head.cord == 1) g_corded = g_drawn, g_cord = (card - weapon_at(0)) / kWeaponPlace;
     if (!man(k).head.cards) return 0;
     g_card = card;
     constexpr std::uint32_t kFirstBone = 63;
@@ -1030,13 +1269,13 @@ std::uint32_t flying_card() {
 
 // A weapon anywhere: 0x1DF7D0 is how the game draws one that lies or flies by itself (0x1C96D0 before it)
 void draw_alone(Cpu &c, std::uint32_t block, const float (&m)[16]) {
-    const std::uint32_t list = (0x44DD80 + ld32(0x70003FF0) * 0x20) & 0x0FFFFFFF;
+    const std::uint32_t list = (here().packet + ld32(0x70003FF0) * 0x20) & 0x0FFFFFFF;
     Guest g(c);
     const auto call = [&](std::uint32_t f, std::uint32_t a = 0, std::uint32_t b = 0, std::uint32_t d = 0) { g.arg(0, list), g.arg(1, a), g.arg(2, b), g.arg(3, d), g.arg(4, d), g.call(f); };
     call(0x102D68), call(0x103030, 2, 0), call(0x1030B0, 0x11000000), call(0x103030, 2, 0), call(0x102EB0, 7, 0x6C, 4);
-    call(0x103120, 0x319640, 0x10), call(0x103120, 0x319680, 0x10), call(0x102F40), call(0x102D10);
+    call(0x103120, game().mix, 0x10), call(0x103120, game().light, 0x10), call(0x102F40), call(0x102D10);
     for (std::uint32_t i = 0; i < 16; ++i) put_f(g.scratch + i * 4, m[i]);
-    g.arg(0, block), g.arg(1, g.scratch), g.arg(2, 0x80), g.call(0x1DF7D0);
+    g.arg(0, block), g.arg(1, g.scratch), g.arg(2, 0x80), g.call(game().drawn_alone);
 }
 void draw_card(Cpu &c, const float (&place)[3], float turn, float tilt) {
     const float s = std::sin(turn), k = std::cos(turn), u = std::sin(tilt), v = std::cos(tilt);
@@ -1069,12 +1308,13 @@ void draw_piece(Cpu &c, std::uint32_t block, const std::array<float, 3> &from, c
 // here) of a curve that hangs through the more the nearer they are to each other
 std::uint32_t weapon_was_drawn(Cpu &c) {
     if (g_corded == ~0u) return 0;
-    const std::uint32_t at = kWeapons + g_cord * kWeaponPlace, k = whose(at), ours = kCords + g_cord * kCordRoom, bones = ld32(kDrawn + ld8(character(g_corded) + 0x196) * kDrawnSize + 0x10);
+    const std::uint32_t at = weapon_at(g_cord), k = whose(at), ours = (empires() ? kCordsHere : kCords) + g_cord * kCordRoom, bones = ld32(drawing_records() + ld8(character(g_corded) + 0x196) * kDrawnSize + 0x10);
     g_corded = ~0u;
     if (k == kNobody || !bones) return 0;
     const std::uint32_t which = ld32(at + kWhich) & 3;
     const Head &h = man(k).head;
     const std::uint32_t size = h.cord > 1 ? tube(ours + 0x90, h.ends[which]) : sizeof(Head::cords[0]);
+    picture_goes(c, at);
     copy(ours, at, 0x80), st8(ours + 0x70, 1), st32(ours + kParts, ours + 0x80);
     st32(ours + 0x80, 0), st32(ours + 0x84, size / 16), st32(ours + 0x88, ours + 0x90), st32(ours + 0x8C, 0);
     if (h.cord == 1) put(ours + 0x90, h.cords[which], size);
@@ -1130,7 +1370,7 @@ std::uint32_t weapon_was_drawn(Cpu &c) {
 void cards_fly(Cpu &c, std::uint32_t it, bool gather) {
     if (const std::uint32_t k = whose(g_card); k == kNobody || !man(k).head.cards || !flying_card()) return;
     const float age = ld16(it + 0x50), yaw = f32(it + 4), dx = std::sin(yaw), dz = std::cos(yaw);
-    const std::uint32_t slot = (it - ld32(0x362400)) / 0xA0;
+    const std::uint32_t slot = (it - ld32(game().things)) / 0xA0;
     for (std::uint32_t i = 0; i < (gather ? 5u : 8u); ++i) {
         const auto any = [&](std::uint32_t k) { return static_cast<float>((slot * 7919 + i * 104729 + k * 15485863 + 12345) * 2654435761u >> 16) / 65536.f; };  // the same in every picture of a throw
         const float wide = gather ? 180 + any(1) * 50 - 7 * age : 20 + any(1) * 30, round = any(2) * 6.2831853f + age * (gather ? 0.12f : 0.01f + any(3) * 0.15f), ahead = gather ? 220.f : age * (0.75f + any(4) * 5);
@@ -1144,15 +1384,17 @@ void cards_fly(Cpu &c, std::uint32_t it, bool gather) {
 std::uint32_t thrown_drawn(Cpu &c) {
     const std::uint32_t it = c.r[17].w[0], what = ld8(it + 0x5A), k = thrower(what);
     if (k == kNobody) return 0;
-    const std::uint32_t mark = kStarted + (it - ld32(0x362400)) / 0xA0, row = kAllThrown + what * kThrownSize, who = ld32(it + 0x4C);
+    const std::uint32_t mark = kStarted + (it - ld32(game().things)) / 0xA0, row = kAllThrown + what * kThrownSize, who = ld32(it + 0x4C);
     if (ld16(it + 0x50) + 1u < ld16(it + 0x52)) st8(mark, 0);
     else if (ld32(row + 0x20) & 0x1000 && !ld8(mark) && who != 0xFF && ld16(character(who) + 0x40) >= 150)
         st8(mark, 1), begin(c, who, ld8(row + 0x2B), man(k).thrown_from(ld16(character(who) + 0x40))[2], ld32(kAllThrown + ld8(row + 0x2B) * kThrownSize + 0x20) & 0x800);
-    std::uint8_t look = man(k).head.looks[what < kPlayerThrown ? (what - kFirstThrown) % kMostThrown : (what - kPlayerThrown) % kPlayerThrows];
-    if (look < 0xFD && what >= kPlayerThrown && k >= kOfDw5 && swfx::draws(k - kOfDw5, (what - kPlayerThrown) % kPlayerThrows)) look = 0xFC;  // nothing of the game's own
+    std::uint32_t place = 0, which_ = 0;
+    const bool others = k >= kOfDw5 && thrown_of(what, place, which_);
+    std::uint8_t look = man(k).head.looks[others ? which_ : (what - kFirstThrown) % kMostThrown];
+    if (look < 0xFD && others && swfx::draws(k - kOfDw5, which_)) look = 0xFC;  // nothing of the game's own
     if (look >= 0xFD) cards_fly(c, it, look == 0xFD);
     set(c.r[2], look);
-    return ENTER(0x1E39F4);
+    return game().look_on;
 }
 
 // 0x1DCE60: what somebody who is drawn (a0) has about him during an attack. While he gathers strength for a charge (bit 0 of the attack's flags, up to its byte C) the game hangs a white
@@ -1166,7 +1408,9 @@ std::uint32_t charge_drawn(Cpu &c) {
     if (k == kNobody || k < kOfDw5) return 0;
     const std::uint32_t row = ld32(man_ + 0x60), pressed = ld32(man_ + 0x220), at_ = ld32(body + 0x34);
     const float now = f32(man_ + 0x44);
-    Swing &swing_ = g_swings[g_swings[0].at && g_swings[0].at != at_ ? 1 : 0];
+    Swing *his = std::find_if(std::begin(g_swings), std::end(g_swings), [&](const Swing &s) { return s.at == at_ || !s.at; });
+    if (his == std::end(g_swings)) his = g_swings;  // (everybody here has one; more cannot be)
+    Swing &swing_ = *his;
     if (swing_.at != at_) swing_ = {at_, 1};
     if (ld16(man_ + 0x40) >= 150) {
         const std::uint32_t is = ld32(row + 4);
@@ -1192,7 +1436,7 @@ std::uint32_t ribbon_drawn(Cpu &c) {
     const std::uint32_t packet = c.r[5].w[0];
     if (on())
         for (const Swing &s : g_swings)
-            if (s.at && packet >= s.at && packet < s.at + 2 * 0x1C30 && taken() && swfx::ribbon(packet, s.sort)) return ENTER(0x1D62F8);
+            if (s.at && packet >= s.at && packet < s.at + 2 * 0x1C30 && taken() && swfx::ribbon(packet, s.sort)) return game().ribbon_on;
     return 0;
 }
 std::uint32_t charge_flash(Cpu &c) { return g_smoke ? c.r[31].w[0] | kReturn : 0; }
@@ -1254,7 +1498,7 @@ std::uint32_t fingers_rest(Cpu &c) {
 // 0x1D7A90: somebody (a1) makes one of the motions everybody has, a0 what is drawn of him; the game puts the weapon of some of them right for it. DW5 gathers the four
 // other cards in the hand then (0x171BF0)
 std::uint32_t common_motion(Cpu &c) {
-    const std::uint32_t k = on() ? which(ld8(ld32(0x3623C0) + c.r[5].w[0] * 0x230 + 0x192), kBody) : kNobody;
+    const std::uint32_t k = on() ? which(ld8(character(c.r[5].w[0]) + 0x192), kBody) : kNobody;
     if (k == kNobody) return 0;
     for (std::uint32_t half = 0; half < 2; ++half)
         for (std::uint32_t n = 0; man(k).head.common >> half & 1 && n < 6; ++n) put_f(ld32(c.r[4].w[0] + 0x10) + (32 + half) * 0x90 + n / 3 * 16 + n % 3 * 4, man(k).head.put[half][n]);
@@ -1278,6 +1522,7 @@ void tests(Cpu &c) {
     static const char *duel = std::getenv("DW4_DUEL");  // <frame>[:<squad>]: from then on the first enemy (from this squad on) who leads one and may challenge him does
     static bool asked = false;
     for (std::uint32_t squad = duel && std::strchr(duel, ':') ? std::atoi(std::strchr(duel, ':') + 1) : 0; duel && !asked && frame_count() >= std::strtoull(duel, nullptr, 10) && squad < 255; ++squad) {
+        if (empires()) break;
         const std::uint32_t row = 0x490CF0 + 0x6798 + squad * 0x68;
         if (ld8(0x4DD45C + squad) != 9 || !(ld8(row + 0x5C) & 1) || !(ld8(0x46C5BC + ld8(row + 0x55) * 0x1A0 + 0x1040) & 2)) continue;
         asked = true;
@@ -1297,26 +1542,28 @@ std::uint32_t squad_of(std::uint32_t index) {
 // DW4_DW5_LOG=1: every move of the first player, for comparisons: its number, the motion, and how many pictures the one before took
 void every_frame() {
     static const int full = std::getenv("DW4_FULL") ? std::atoi(std::getenv("DW4_FULL")) : 0;  // 1: his Musou is always full; 2: and he has a sixth of his life (the true Musou); 3, 4: the same, but full only until he first uses it
-    if (full && ld32(0x3623C0)) {
+    static const std::uint32_t gauge = std::getenv("DW4_GAUGE") ? static_cast<std::uint32_t>(std::atoi(std::getenv("DW4_GAUGE"))) : 0;  // so much instead of all he has: the two games give them different ones
+    if (full && running() != Game::Other && ld32(here().characters)) {
         static int once[2] = {};
         static bool used[2] = {};
         for (std::uint32_t i = 0; i < people(); ++i) {
-            const std::uint32_t man = character(i), most = ld16(man + 0x1E2), which = ld32(man + 0x19C) - (ld32(0x36267C) - 4u);
+            const std::uint32_t man = character(i), most = ld16(man + 0x1E2), which = ld32(man + 0x19C) - first_player();
             if (which > 1 || !most) continue;
+            if (gauge && most != gauge) st16(man + 0x1E2, static_cast<std::uint16_t>(gauge));  // (a Musou wants a full one)
             used[which] |= full > 2 && ld16(man + 0x40) >= 150 && ld32(ld32(man + 0x60) + 4) & 12;
-            if (!used[which] && !swmoves::lasts(which) && ld16(man + 0x40) < 150) st16(man + 0x1E4, static_cast<std::uint16_t>(most * 16));
+            if (!used[which] && !swmoves::lasts(which) && ld16(man + 0x40) < 150) st16(man + 0x1E4, static_cast<std::uint16_t>((gauge ? gauge : most) * 16));
             if (full % 2 == 0 && ld16(man + 0x1E0) && once[which]++ < 3) st16(man + 0x1DE, static_cast<std::uint16_t>(ld16(man + 0x1E0) / 6));
         }
     }
-    if (static const bool beside = std::getenv("DW4_BESIDE") != nullptr; beside && ld32(0x3623C0)) {  // the second player stands beside the first, for the Musou of two
+    if (static const bool beside = std::getenv("DW4_BESIDE") != nullptr; beside && running() == Game::Xl && ld32(0x3623C0)) {  // the second player stands beside the first, for the Musou of two
         std::uint32_t who[2] = {};
         for (std::uint32_t i = 0; i < people(); ++i)
-            if (const std::uint32_t which = ld32(character(i) + 0x19C) - (ld32(0x36267C) - 4u); which < 2) who[which] = character(i);
+            if (const std::uint32_t which = ld32(character(i) + 0x19C) - first_player(); which < 2) who[which] = character(i);
         if (who[0] && who[1] && ld16(who[1] + 0x40) < 150)
             for (const std::uint32_t k : {0u, 0x90u}) st32(who[1] + k, std::bit_cast<std::uint32_t>(f32(who[0] + k) + 120)), st32(who[1] + k + 8, ld32(who[0] + k + 8)), st32(who[1] + 0x94, ld32(who[0] + 0x94));
     }
     static const bool trace = std::getenv("DW4_TRACE_MAN") != nullptr;  // where the first player is in his move, in every picture (zuoci/sw1/trace.py writes the same of the original)
-    if (trace && running() == Game::Xl && ld32(0x3623C0)) {
+    if (trace && running() != Game::Other && ld32(here().characters)) {
         static const std::uint32_t whom = std::getenv("DW4_TRACE_WHO") ? static_cast<std::uint32_t>(std::atoi(std::getenv("DW4_TRACE_WHO"))) : 0;
         const std::uint32_t man = character(whom);
         const auto v = [man](std::uint32_t at) { return static_cast<double>(f32(man + at)); };
@@ -1324,11 +1571,11 @@ void every_frame() {
     }
     static const bool log = std::getenv("DW4_DW5_LOG") != nullptr;
     static std::uint32_t move = ~0u, since = 0, life = 0;
-    if (!log || running() != Game::Xl || !ld32(here().characters)) return;
+    if (!log || running() == Game::Other || !ld32(here().characters)) return;
     const auto d = [](std::uint32_t at) { return static_cast<double>(f32(at)); };
     const std::uint32_t man = character(0), now = ld16(man + 0x40), row = ld32(man + 0x5C), attack = ld32(man + 0x60);
     static const bool thrown = std::getenv("DW4_THROWN") != nullptr;  // where everything that was thrown is, in every picture
-    for (std::uint32_t i = 0, it = ld32(0x362400); thrown && it && i < 64; ++i, it += 0xA0)
+    for (std::uint32_t i = 0, it = ld32(game().things); thrown && it && i < 64; ++i, it += 0xA0)
         if (ld8(it + 0x56))
             std::fprintf(stderr, "[thrown] %llu: %u kind %02x of %u, picture %u of %u, flags %x, at %.0f %.0f %.0f (he %.0f %.0f %.0f) speed %.0f\n", static_cast<unsigned long long>(frame_count()), i, ld8(it + 0x5A), ld32(it + 0x4C), ld16(it + 0x50), ld16(it + 0x52), ld32(it + 0x48),
                          d(it + 0x20), d(it + 0x24), d(it + 0x28), d(man), d(man + 4), d(man + 8), d(it + 0x44));

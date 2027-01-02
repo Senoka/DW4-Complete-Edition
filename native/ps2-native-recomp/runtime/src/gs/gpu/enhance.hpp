@@ -48,6 +48,7 @@ extern std::atomic<bool> g_refused;  // the device complained; looked at while p
 void await();  // until everything begun by start() is there
 void stop();                    // nothing of it is in use any more: the resolution changes. start() begins anew
 WGPUTextureView kept(int place);  // the distances of a picture, Settings::distances; null: there are none yet
+void moved(WGPUBuffer prepared_textures);  // they lie in another buffer from now on (the Context's `decoded`)
 WGPUBuffer marks();             // for every word of graphics memory and sample: the shape record that was drawn there last (gs.wgsl, "//G")
 // Depth of field of what leaves no depth: the depth value of what is endlessly far away, what comes on top of it at distance 1, and from how far away on. False: not known
 bool lens_depths(const Job &j, float (&to)[3]);

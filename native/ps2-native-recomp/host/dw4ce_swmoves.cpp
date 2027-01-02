@@ -19,6 +19,7 @@
 #include "dw4ce_addresses.hpp"
 #include "dw4ce_dw5.hpp"
 #include "dw4ce_guest.hpp"
+#include "dw4ce_guest_where.hpp"
 #include "dw4ce_swfx.hpp"
 
 #include "ps2/memory.hpp"
@@ -52,12 +53,16 @@ struct Step {
 };
 constexpr std::uint32_t kStart = 169, kTrueStart = 173, kRidingStart = 204, kEnd = 172, kTrueEnd = 176, kRidingEnd = 207, kTrueLast = 181;
 
-// For each of the two players, in the game's memory, so that a saved state has it
+// For each of the two players, in the game's memory, so that a saved state has it; in Empires also for each of the 19 whom the computer plays (dw5::slot_of)
 constexpr std::uint32_t kPlace = own::kGuests.at + 0x340, kPlaceSize = 0x20, kLevel = 0, kRun = 4, kCarried = 8, kSince = 12, kStill = 16, kStillFor = 20;
 constexpr std::uint32_t kView = kPlace + 2 * kPlaceSize;  // the camera as it was before the first cut, 0x58 bytes; then: which cut it is in (+1), for how many pictures
 constexpr std::uint32_t kCut = kView + 0x58, kCutFor = kView + 0x5C;
+constexpr std::uint32_t kPlacesHere = dw5::kOfEmpires + 0x1C00;
+static_assert(kPlacesHere + (dw5::kSlots - 2) * kPlaceSize <= dw5::kOfEmpires + 0x2000);
+constexpr std::uint32_t place(std::uint32_t p) { return p < 2 ? kPlace + p * kPlaceSize : kPlacesHere + (p - 2) * kPlaceSize; }
 // XL's: what the coming step of the game shall do, how long time has stood still, the count with which that is over
-constexpr std::uint32_t kComing = 0x3626F4, kTimeStands = 0x10000, kCounter = 0x362618, kEnough = 0x7E, kStep = 0x3626F0, kDuel = 8;
+constexpr std::uint32_t kTimeStands = 0x10000;
+std::uint32_t step_now() { return here().flags; }  // what the game does in this step; 4 behind it what it shall do in the next
 // of a view
 constexpr std::uint32_t kEye = 0x30, kLooksAt = 0x40, kTilt = 0x28, kAngle = 0x98, kAngleMore = 0x9C, kViewNumber = 0xCC;
 constexpr std::uint32_t kPicturesStart = 102, kPicturesEnd = 61;
@@ -71,31 +76,30 @@ bool logs() {
     return on;
 }
 
-std::uint32_t first_person() { return ld32(0x36267C) - 4u; }
-// Which player somebody is, and only when he plays one of them
+// Whose rules are his: which player he is, when he plays one of them; from 2 on those of one the computer plays
 std::uint32_t player(std::uint32_t man) {
-    const std::uint32_t p = ld32(man + kWho) - first_person();
-    return p < 2 && dw5::steps_of(p) ? p : kNone;
+    const std::uint32_t p = dw5::slot_of(man);
+    return p < dw5::kSlots && dw5::steps_of(p) ? p : kNone;
 }
 const Step &step(std::uint32_t p, std::uint32_t row) { return reinterpret_cast<const Step *>(dw5::steps_of(p))[row & 0xFF]; }
 std::uint32_t attack(std::uint32_t man, std::uint32_t row) { return ld32(man + kAttacks) + (row - kFirstAttack) * 0x20; }
 bool starts(std::uint32_t move) { return move == kStart || move == kTrueStart || move == kRidingStart; }
 
 // Only for one player, and in no duel
-bool scene() { return !two_players() && !(ld32(kStep) & kDuel); }
+bool scene(std::uint32_t p = 0) { return p < 2 && !two_players() && !(ld32(step_now()) & guests::at().duel); }
 
 void time_stands(std::uint32_t p, std::uint32_t pictures) {
-    const std::uint32_t at = kPlace + p * kPlaceSize;
-    st32(at + kStill, 0), st32(at + kStillFor, pictures), st32(kComing, ld32(kComing) | kTimeStands << p);
+    const std::uint32_t at = place(p);
+    st32(at + kStill, 0), st32(at + kStillFor, pictures), st32(step_now() + 4, ld32(step_now() + 4) | kTimeStands << p);
     if (logs()) std::fprintf(stderr, "[swmoves] %llu: time stands still for %u pictures\n", now(), pictures);
 }
 
 // The view as its numbers say; turned: to what it looks at
 void look(Cpu &c, std::uint32_t view, bool turned) {
     Guest g(c);
-    if (turned) g.arg(0, view), g.call(0x13A870);
-    g.arg(0, view), g.call(0x139800);
-    g.arg(0, 0x45B860 + ld32(view + kViewNumber) * 0x40), g.arg(1, view + kEye), g.arg(2, view + 0x10), g.arg(3, view), g.call(0x103810);
+    if (turned) g.arg(0, view), g.call(guests::at().view_looks);
+    g.arg(0, view), g.call(here().view_turned);
+    g.arg(0, guests::at().side_matrices[0] + ld32(view + kViewNumber) * 0x40), g.arg(1, view + kEye), g.arg(2, view + 0x10), g.arg(3, view), g.call(guests::at().matrix_looks);
 }
 
 // Somebody between the camera and him, or right before it
@@ -133,7 +137,7 @@ void cut(Cpu &c, std::uint32_t p, std::uint32_t man, std::uint32_t which) {
     }
     st32(kCut, which + 1), st32(kCutFor, 0);
     if (static const bool joints = std::getenv("DW4_SWJOINTS") != nullptr; joints) {  // where they are, as zuoci/sw1/joints.py tells it of the original
-        const std::uint32_t his = (ld32(0x3623C0) >= 0x2000000 ? 0x7619DC0u : 0x559DC0u) + ld8(man + 0x196) * 0x40u, all = ld32(his + 0x10);
+        const std::uint32_t his = drawing_records() + ld8(man + 0x196) * 0x40u, all = ld32(his + 0x10);
         for (std::uint32_t k = 0; k < 64; ++k)
             if (const std::uint32_t at = ld32(all + k * 0x90 + 0x80); at > 0x10000 && at < 0x10000000) {
                 const float dx = real(at + 0x30) - x, dy = real(at + 0x34) - real(man + 4), dz = real(at + 0x38) - z;
@@ -172,9 +176,16 @@ void then(std::uint32_t man, std::uint32_t row, float from) {
 
 void forget() {
     for (std::uint32_t i = 0; i < 2 * kPlaceSize + 0x60; i += 4) st32(kPlace + i, 0);
+    for (std::uint32_t p = 2; running() == Game::Empires && p < dw5::kSlots; ++p)
+        for (std::uint32_t i = 0; i < kPlaceSize; i += 4) st32(place(p) + i, 0);
 }
 
-bool lasts(std::uint32_t p) { return ld32(kPlace + p * kPlaceSize + kLevel) != 0; }
+bool lasts(std::uint32_t p) { return ld32(place(p) + kLevel) != 0; }
+bool anybody() {
+    for (std::uint32_t p = 0; p < (running() == Game::Empires ? dw5::kSlots : 2u); ++p)
+        if (lasts(p)) return true;
+    return false;
+}
 bool close_up() { return ld32(kCut) != 0; }
 
 bool begins_now() {
@@ -187,13 +198,13 @@ bool begins_now() {
 std::uint32_t buttons(Cpu &c) {
     const std::uint32_t man = c.r[4].w[0], p = player(man);
     if (p == kNone) return 0;
-    const std::uint32_t at = kPlace + p * kPlaceSize, move = ld16(man + kMove), flags = ld32(ld32(man + kRow)), pressed = ld32(man + kPressed), level = ld32(at + kLevel);
+    const std::uint32_t at = place(p), move = ld16(man + kMove), flags = ld32(ld32(man + kRow)), pressed = ld32(man + kPressed), level = ld32(at + kLevel);
     const bool attacks = move >= kFirstAttack;
     const Step &is = step(p, attacks ? move : 0);
     const auto done = [&] { return c.r[2].sd[0] = 1, c.r[31].w[0] | kReturn; };
     if (is.what & runs && (!ld32(at + kRun) || pressed & kPressedAttack)) {
         Guest g(c);
-        g.argf(0, 0), g.arg(0, is.strikes), g.arg(1, ld8(man + kIndex)), g.call(0x1C4F90);
+        g.argf(0, 0), g.arg(0, is.strikes), g.arg(1, ld8_wide(man + kIndex)), g.call(here().motion_begins);
         st32(at + kRun, 0);
         if (logs()) std::fprintf(stderr, "[swmoves] %llu: he has run far enough, now %u\n", now(), is.strikes);
         return done();
@@ -225,14 +236,14 @@ std::uint32_t flash(Cpu &c) {
 std::uint32_t still(Cpu &c) {
     const std::uint32_t man = c.r[5].w[0], p = player(man);
     if (p == kNone) return 0;
-    const std::uint32_t at = kPlace + p * kPlaceSize, pictures = ld32(at + kStillFor), n = ld32(at + kStill) + 1;
+    const std::uint32_t at = place(p), pictures = ld32(at + kStillFor), n = ld32(at + kStill) + 1;
     if (!pictures) return 0;
     st32(at + kStill, n);
     swfx::stands(c);
     if (pictures == kPicturesStart && (n == 51 || n == 66)) cut(c, p, man, n == 51 ? 1 : 2);
     if (pictures == kPicturesStart && n == 86) cut_ends(c);  // (that game counts from 0)
     if (ld32(kCut)) cut_goes_on(c);
-    if (n >= pictures) st32(kCounter, kEnough), st32(at + kStillFor, 0);
+    if (n >= pictures) st32(guests::at().counter, guests::at().enough), st32(at + kStillFor, 0);
     return c.r[31].w[0] | kReturn;
 }
 
@@ -252,14 +263,14 @@ std::uint32_t stick(Cpu &c) {
 // 0x1BC990: what a blow does to him (a2 who; t2, t3: one of the special cases); v0 the move, -1 none
 std::uint32_t struck(Cpu &c) {
     const std::uint32_t man = c.r[6].w[0], p = player(man);
-    if (p == kNone || !ld32(kPlace + p * kPlaceSize + kLevel) || c.r[10].w[0] || c.r[11].w[0]) return 0;
+    if (p == kNone || !lasts(p) || c.r[10].w[0] || c.r[11].w[0]) return 0;
     st32(man + kPush, 0), st32(man + kFalls, 0);
     c.r[2].sd[0] = -1;
     return c.r[31].w[0] | kReturn;
 }
 // 0x1C6790: his life becomes less (a0 his number, a2 whether that may be his end)
 std::uint32_t hurt(Cpu &c) {
-    if (const std::uint32_t p = player(character(c.r[4].w[0] & 0xFFFF)); p != kNone && ld32(kPlace + p * kPlaceSize + kLevel)) c.r[6].sd[0] = 0;
+    if (const std::uint32_t p = player(character(c.r[4].w[0] & 0xFFFF)); p != kNone && lasts(p)) c.r[6].sd[0] = 0;
     return 0;
 }
 
@@ -267,7 +278,7 @@ std::uint32_t hurt(Cpu &c) {
 std::uint32_t gains(Cpu &c) {
     const std::int32_t by = static_cast<std::int16_t>(c.r[5].w[0]);
     if (by <= 0 || by >= 0x1900) return 0;
-    if (const std::uint32_t p = player(character(c.r[4].w[0] & 0xFF)); p != kNone && ld32(kPlace + p * kPlaceSize + kLevel)) c.r[5].sd[0] = 0;
+    if (const std::uint32_t p = player(character(c.r[4].w[0] & 0xFF)); p != kNone && lasts(p)) c.r[5].sd[0] = 0;
     return 0;
 }
 
@@ -281,7 +292,7 @@ std::uint32_t way(Cpu &c) {
 std::uint32_t each_frame(Cpu &c) {
     const std::uint32_t man = character(c.r[4].w[0]), p = player(man);
     if (p == kNone) return 0;
-    const std::uint32_t at = kPlace + p * kPlaceSize, move = ld16(man + kMove), flags = ld32(ld32(man + kRow));
+    const std::uint32_t at = place(p), move = ld16(man + kMove), flags = ld32(ld32(man + kRow));
     const bool attacks = move >= kFirstAttack;
     const Step &is = step(p, attacks ? move : 0);
     const float chain = attacks ? static_cast<float>(ld8(ld32(man + kAttack) + 9)) : 0;
@@ -307,18 +318,18 @@ std::uint32_t each_frame(Cpu &c) {
         if (logs()) std::fprintf(stderr, "[swmoves] %llu: his Musou begins, %u\n", now(), level);
     }
     const auto reaches = [&](float k) { return here_now >= k && before < k; };
-    if (ld32(kCut) && !(move == kTrueStart || is.what & stance || move == kTrueLast)) cut_ends(c);
-    if (move == kTrueStart && reaches(16) && scene()) cut(c, p, man, 0);
+    if (ld32(kCut) && p < 2 && !(move == kTrueStart || is.what & stance || move == kTrueLast)) cut_ends(c);
+    if (move == kTrueStart && reaches(16) && scene(p)) cut(c, p, man, 0);
     if (level == 2) {
         st32(at + kSince, ld32(at + kSince) + 1);
-        if (ld32(at + kSince) == 32 && scene()) time_stands(p, kPicturesStart);  // (two more: it is counted from the picture before his first)
+        if (ld32(at + kSince) == 32 && scene(p)) time_stands(p, kPicturesStart);  // (two more: it is counted from the picture before his first)
     } else if (move == kTrueLast) {
-        if (reaches(20) && scene()) cut(c, p, man, 3);
+        if (reaches(20) && scene(p)) cut(c, p, man, 3);
         if (reaches(30)) {
             swfx::musou(c, p, 2, 2);
-            if (scene()) time_stands(p, kPicturesEnd);
+            if (scene(p)) time_stands(p, kPicturesEnd);
         }
-        if (reaches(45)) cut_ends(c);
+        if (reaches(45) && p < 2) cut_ends(c);
     }
     const std::uint32_t end = level == 1 ? kEnd : level == 2 ? kTrueEnd : kRidingEnd;
     const bool of_two = attacks && ld32(ld32(man + kAttack) + 4) & kOfTwo;  // the one two players do together is XL's, with an end of its own

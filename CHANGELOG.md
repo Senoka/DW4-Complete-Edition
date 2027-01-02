@@ -2,6 +2,37 @@
 
 What is new in each version, the newest first. The download is on the [releases page](../../releases/latest).
 
+## New in 1.30: far less graphics memory, Samurai Warriors and bodyguards in Empires, and DW2 MODE at the right pace
+
+**Graphics memory**
+
+- **The game needs far less of it.** The main menu takes 225 MB instead of 741, a battle at the original settings 300 MB instead of 741, and one at the largest settings about a quarter less. Pictures and speed are the same. If your graphics card has 2 GB or less and even the menus were slow, please try this version.
+
+**DW2 MODE**
+
+- **The armies march as in Dynasty Warriors 2.** They no longer all rush in at the start: only so many fit into one part of the map, the others wait until there is room, and garrisons stay at their posts. How many that is grows with SQUAD SIZE and MASS BATTLES.
+- **Garrisons notice you from as far away** as in Dynasty Warriors 2.
+- **Fixed:** armies did not walk through gates that had opened, and after CONTINUE those gates were shut for them again. At Guan Du and He Fei they walked through gates that were shut. At Yi Ling, Zhou Yu and Lu Xun never came when you fought for Liu Bei. You could leave the map where reinforcements come in.
+- A DW2 battle you interrupted in an older version can be finished, but its reinforcements may come twice or not at all.
+
+**Empires**
+
+- **(OPTIONAL) BODYGUARD FORCE:** up to six squads of your own, chosen before a battle under BODYGUARDS. You get more squads with your merit in the campaign, they gain levels from 1 to 20 by K.O.s, and they take three orders (SELECT). They come on top of your army, and losing them costs no troops.
+- **(OPTIONAL, with the disc of Samurai Warriors: Xtreme Legends) The 19 characters of Samurai Warriors:** they turn up as free officers during the first ten turns, can be recruited, and can lead a force of their own. In VS MODE you can choose all 19, in both costumes (L1/R1). In battle they have their own voices.
+
+**Settings**
+
+- **(OPTIONAL) GATE WALLS:** OFF lets you go in through the gates that enemy reinforcements come from, on foot and on a horse. It only changes that for you, nobody else. In both games.
+- **SETTINGS has a new page, MISCELLANEOUS,** with everything on it at once: gate walls, horse whistle, Musou pause, charge reward, battle fixes, the settings for weapon locks, and in Xtreme Legends turn lock and defeat scenes.
+- **The Bodyguard Manual works with BODYGUARD FORCE:** your squads get 20 % more life, attack and defence. At the highest level, their sword, spear and pike soldiers also fight enemy officers the way the leaders of your squads do.
+
+**Fixed**
+
+- **The end of a campaign in 16:9** (both games): the film and the names flickered between two places, in every version. The scenes of the ending now show more at the sides instead of being stretched.
+- **Black patches on the map before a battle.** With graphics effects on (SHADOWS, LIGHTING and the others), pieces of rock could be missing there, for example on The Yellow Turban Fortress in Free Mode.
+- **Mitsuhide held arrows** in the scene before a duel.
+- **Bodyguard squads could stand so close around you** that they blocked your view when you stood still. They keep their distance now.
+
 ## New in 1.29: Musou attacks as in Samurai Warriors, and weapon locks with a bar
 
 **Characters of Samurai Warriors** (all of it compared with Samurai Warriors itself, picture by picture, for all 19)

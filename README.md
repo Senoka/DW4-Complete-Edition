@@ -55,6 +55,7 @@ At first the game plays as it did on the PlayStation 2; only the horse whistle a
 - **Characters of Samurai Warriors (optional, needs your disc of Samurai Warriors: Xtreme Legends):** all 19, in a row of their own on the character select screen, with their own bodies,
   weapons, moves, voices and two costumes each. They keep their own weapons, which grow with experience, and have the effects of their own game.
   Their Musou attacks work as they do there: everybody but the officers slows down, and you can go on with your normal attacks until the gauge is empty.
+  In Empires they turn up as free officers, can be recruited or lead a force of their own, and are all in VS MODE.
 - **DW2 Mode (optional, needs your disc of Dynasty Warriors 2):** its eight battlefields in Xtreme Legends' main menu, on a timeline from 184 to 234. Each battle opens
   when the one before it is won, and you can fight on either side. The land, castles, gates, water, sky, weather and armies are those of Dynasty Warriors 2, the people
   those of Dynasty Warriors 4. No scenes, just army against army.
@@ -81,11 +82,13 @@ At first the game plays as it did on the PlayStation 2; only the horse whistle a
 - **Stage difficulty** (Extreme Legends): in Free Mode you choose with left and right how hard a stage is.
 - **Bodyguard force** (Extreme Legends): in place of the bodyguards you lead up to six squads. Which soldiers you can choose, how many squads, and whether officers lead them depends on your rank; some kinds have to be earned. With weapon loot on as well, the squads gain levels and carry weapons and items of their own.
   With the order to attack they march the way you face.
+  In Empires, up to six squads come on top of your army (a setting of its own).
 - **Names and life:** the names and life bars of people near you stay on the screen.
 - **Health bars:** as in the original, slim ones as in Dynasty Warriors 2, or one for each squad that shows how many of it are left. Allied soldiers can have them too.
 - **Musou pause:** off lets the battle go on while a Musou attack or a True Musou begins, without the turn of the camera.
 - **Charge reward:** filling the Musou gauge by hand, from half or less, gives some life and a random bonus for 30 seconds.
 - **Smarter CPU:** computer officers have a real parry, and those with a sword go past their fourth blow.
+- **Gate walls:** off lets you go in through the gates enemy reinforcements come from, on foot and on a horse.
 - **Turn lock:** off lets you turn your attacks the way Empires does.
 - **Camera:** turn it with the right stick (up and down can be inverted), or bring it behind you with L1, in the middle of an attack too.
 - **Buttons:** the pictures of a PlayStation or an Xbox controller.

@@ -54,11 +54,13 @@ struct Settings {
     bool clash_camera = false;  // CLASH CAMERA: it goes around the two, as in Dynasty Warriors 3 (dw4ce_camera.cpp)
     bool clash_wave = false;    // CLASH SHOCKWAVE: the winner throws the others around them over
     bool scene_bars = true;     // SCENE BARS: the black bars above and below the scenes of the story, as in the original. Off: the picture goes on there (dw4ce_camera.cpp)
+    bool gate_walls = true;     // GATE WALLS: a player does not get through the gates that reinforcements come from, as in the original. Off: he does, on foot and on a horse (dw4ce_gates.cpp)
     bool unique = false;   // the better known officers have the weapons and moves of characters that suit them (dw4ce_unique.cpp)
     // new ways to play, Xtreme Legends only
     bool loot = false, rare_loot = false;  // WEAPON LOOT, RARE WEAPON LOOT: weapons are found (dw4ce_loot.cpp), the 10th and 11th as well
     bool stage_choice = false;  // STAGE DIFFICULTY: in Free Mode the player says how hard the map is (dw4ce_stage.cpp)
     bool force = false;    // BODYGUARD FORCE: a force of several squads in place of the bodyguards (dw4ce_force.cpp)
+    bool empires_force = false;  // the same in Empires, on top of what the player has there: a setting of its own (dw4ce_empires_force.cpp)
     int turn_speed = 100;  // how fast it does, in percent (graphics::kTurnSpeeds)
     int turn = 0;          // the right stick turns the camera; 2: with up and down the other way round
     bool center_attack = false;  // L1 brings the camera behind the player while he attacks
@@ -130,6 +132,11 @@ bool help_text(ps2::Cpu &), page_open();
 bool file(const ps2::Cpu &, std::uint32_t &number, std::uint32_t back), sky(ps2::Cpu &);
 std::uint32_t name_text(ps2::Cpu &);
 void given_back(), ground_said(const ps2::Cpu &);
+std::uint32_t ways_in(ps2::Cpu &), gates_are(ps2::Cpu &), gates_loaded(ps2::Cpu &), gates_saved(ps2::Cpu &);     // the list of the places where people come in from outside
+std::uint32_t may_enter(ps2::Cpu &), walks_to(ps2::Cpu &), comes_back(ps2::Cpu &), chooses_from(ps2::Cpu &), chosen_within(ps2::Cpu &), player_within(ps2::Cpu &),
+    second_within(ps2::Cpu &), goes_within(ps2::Cpu &), may_be_target(ps2::Cpu &);  // how its armies march (dw4ce_dw2_pace.cpp)
+void think_again(const ps2::Cpu &);   // whose way has filled up meanwhile
+void fell(const ps2::Cpu &);
 std::uint32_t begins(ps2::Cpu &), lines_hold(ps2::Cpu &), thing_hit(ps2::Cpu &), scene(ps2::Cpu &);
 }
 namespace figures { std::uint32_t lines_listed(ps2::Cpu &), part_placed(ps2::Cpu &), parts_placed(ps2::Cpu &); }  // dw4ce_figures.cpp
@@ -170,6 +177,7 @@ void draw_second(const ps2::Cpu &, std::uint32_t view);
 namespace reserve {
 std::uint32_t made(ps2::Cpu &), wanted(ps2::Cpu &), wanted_anywhere(ps2::Cpu &), given(ps2::Cpu &), freed(ps2::Cpu &), patch_full(ps2::Cpu &);
 std::uint32_t take(std::uint32_t size, std::uint32_t align);  // the place, 0: no room
+void give(std::uint32_t at);                                           // and back
 std::uint32_t pieces();                                              // how many are out
 std::uint32_t file_queued(ps2::Cpu &), files_linked(ps2::Cpu &);
 }
@@ -223,35 +231,34 @@ enum Row { to_camera, to_detail, to_effects, to_system,                         
            level_view, troop_view, soldiers, detail_distance, scenery_detail, texture_filter, detail_defaults,                                           // how much there is to see
            effects, fx_shadows, fx_reach, fx_shade, fx_light, fx_surfaces, fx_glow, fx_sunbeams, fx_lens, fx_colors, fx_edges, fx_defaults,              // the effects
            resolution, upscaling, aspect, full_view, vsync, fps_unlock, frame_skip, renderer, cpu_power, buttons, screen_defaults,                       // the screen and the PC
-           squad_size, mass_battles, turn_lock, unique_officers, horse_whistle,                                                                          // the battle, on the games' own pages
-           names_and_life, musou_pause, charge_reward, smarter_cpu, battle_fixes,
-           weapon_loot, rare_weapon_loot, stage_difficulty, bodyguard_force,
-           ally_bars, health_bars,  // (in both games; behind the others for the sake of the pictures with the names)
+           gate_walls, horse_whistle, musou_pause, charge_reward, battle_fixes, clash_bar, clash_camera, clash_shockwave,                                // MISCELLANEOUS, which a row of SETTINGS opens
+           turn_lock, defeat_scenes, misc_defaults,                                                                                                      // (the first two in Xtreme Legends only)
+           squad_size, mass_battles, unique_officers, smarter_cpu, to_misc,                                                                              // the battle, on the games' own pages
+           names_and_life, health_bars, ally_bars, enemy_morale,
+           weapon_loot, rare_weapon_loot, stage_difficulty, bodyguard_force,                                                                             // in Xtreme Legends only
            sounds_at_once, sound_distance,
-           enemy_morale,
-           fps_display,  // only on the page in the pause (dw4ce_pause.cpp), OPTION has no row left
-           defeat_scenes,  // on the SETTINGS page of Xtreme Legends; its name is in the picture of the effects
-           clash_bar, clash_camera, clash_shockwave };  // two officers with their weapons locked, in both games; their names have a picture of their own in Xtreme Legends
-            // on the SETTINGS page of both games, last because the pictures with the names are full: its name stands beside DEFAULT (XL) and SURFACES (Empires)
-                                                                    // these in Xtreme Legends only
-constexpr int kFirst[] = {to_camera, field_of_view, level_view, effects, resolution, squad_size}, kPages = 5, kAllRows = squad_size, kMostRows = resolution - effects;  // where each page begins; and the longest one
-constexpr int page_of(int row) { return row >= resolution ? 4 : row >= effects ? 3 : row >= level_view ? 2 : row >= field_of_view ? 1 : 0; }
+           fps_display, last_row = fps_display };  // only on the page in the pause (dw4ce_pause.cpp), OPTION has no row left
+constexpr int kFirst[] = {to_camera, field_of_view, level_view, effects, resolution, gate_walls, squad_size}, kPages = 5, kMisc = 5, kAllRows = squad_size, kMostRows = resolution - effects;  // where each page begins; the pages of GRAPHICS, and the one beside them; the longest one
+constexpr int page_of(int row) { return row >= gate_walls ? kMisc : row >= resolution ? 4 : row >= effects ? 3 : row >= level_view ? 2 : row >= field_of_view ? 1 : 0; }
 constexpr int first_of(int page) { return kFirst[page]; }
 constexpr int rows_of(int page) { return kFirst[page + 1] - kFirst[page]; }    // the last is DEFAULT, but not on the first page
-static_assert(kMostRows >= rows_of(1) && kMostRows >= rows_of(2) && kMostRows >= rows_of(4));
+static_assert(kMostRows >= rows_of(1) && kMostRows >= rows_of(2) && kMostRows >= rows_of(4) && kMostRows >= rows_of(kMisc));
+bool absent(int row);  // Empires has no such row
 constexpr bool leads(int row) { return row <= to_system; }                     // it opens a page
-constexpr bool resets(int row) { return row == camera_defaults || row == detail_defaults || row == fx_defaults || row == screen_defaults; }
-constexpr int next_row(int row, int way) {                                     // the one below (1) or above (-1), round the page
+constexpr bool resets(int row) { return row == camera_defaults || row == detail_defaults || row == fx_defaults || row == screen_defaults || row == misc_defaults; }
+inline int next_row(int row, int way) {                                        // the one below (1) or above (-1), round the page
     const int page = page_of(row), rows = rows_of(page);
-    return first_of(page) + (row - first_of(page) + way + rows) % rows;
+    do row = first_of(page) + (row - first_of(page) + way + rows) % rows;
+    while (absent(row));
+    return row;
 }
 constexpr int other_page(int row, int way) {                                   // the row beside it on the next one (1) or the one before (-1); the first page is not among them
     const int from = page_of(row);
-    if (!from) return row;
+    if (!from || from == kMisc) return row;
     const int to = (from - 1 + way + kPages - 1) % (kPages - 1) + 1, at = row - first_of(from), last = rows_of(to) - 1;
     return first_of(to) + (resets(row) || at > last ? last : at == last ? last - 1 : at);
 }
-constexpr const char *kPageNames[] = {"", "Camera", "Detail", "Effects", "System"};
+constexpr const char *kPageNames[] = {"", "Camera", "Detail", "Effects", "System", ""};
 constexpr int kTurnSpeeds[] = {50, 75, 100, 150, 200, 300}, kTurnSteps = 6;     // TURN SPEED in percent; 100 is what it was before there was a choice
 int turn_step();
 constexpr int kFilters = 5;       // steps of the texture filter above the original's: blended levels, then 2, 4, 8 and 16 places along a slant
@@ -284,7 +291,7 @@ void input(const ps2::Cpu &c, std::uint32_t man, bool guard_begins, bool guards,
 void raise(const ps2::Cpu &c, std::uint32_t view);      // the matrices of a view are about to be made
 void view_made(const ps2::Cpu &c, std::uint32_t view);  // they have been made
 void land(std::uint32_t clip, std::uint32_t to_screen);  // the land got its copy of them
-std::uint32_t angle_wanted(ps2::Cpu &), follows(ps2::Cpu &), follows_attack(ps2::Cpu &);
+std::uint32_t angle_wanted(ps2::Cpu &), follows(ps2::Cpu &), follows_attack(ps2::Cpu &), ending_view(ps2::Cpu &);
 std::uint32_t scene_lines(ps2::Cpu &);  // SCENE BARS: a hook
 bool clash_before(std::uint32_t view, bool going);  // CLASH CAMERA: the game is about to move this view's camera, which gets its own place back; whether there is anything to do behind that
 void clash_after(const ps2::Cpu &c, std::uint32_t view, std::uint32_t man, bool going);

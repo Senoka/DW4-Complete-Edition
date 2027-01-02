@@ -13,6 +13,7 @@
 #include "dw4ce_swmoves.hpp"
 #include "dw4ce_swslow.hpp"
 #include "dw4ce_loot.hpp"
+#include "dw4ce_gates.hpp"
 #include "dw4ce_gear.hpp"
 #include "dw4ce_force.hpp"
 #include "dw4ce_addresses.hpp"
@@ -819,6 +820,7 @@ constexpr Hook kHooks[] = {
     HOOK(0x139244, camera_matrices),
     HOOK(0x13924C, camera_made),
     HOOK(0x139DC0, camera::angle_wanted),
+    HOOK(0x272540, camera::ending_view),
     HOOK(0x1EFF9C, camera::follows),
     HOOK(0x1F0804, camera::follows),
     HOOK(0x1F01A4, camera::follows_attack),
@@ -875,6 +877,7 @@ constexpr Hook kHooks[] = {
     HOOK(0x19A650, dw5::swing),
     HOOK(0x20827C, dw5::duel_camera),
     HOOK(0x2082DC, dw5::duel_camera),
+    HOOK(0x20E610, dw5::scene_hands),
     HOOK(0x13B740, dw5::weapon_value),
     HOOK(0x1377A8, dw5::names_loaded),
     HOOK(0x138C60, [](Cpu &c) { guards::name_painted(c); return dw5::names_painted(c); }),
@@ -951,14 +954,25 @@ constexpr Hook kHooks[] = {
     HOOK(0x13E490, force::rows_ready),
     HOOK(0x140240, force::last_row),
     HOOK(0x2055C0, force::leader_goes),
+    HOOK(0x15A1A0, force::right_up_to_it),
     HOOK(0x23D198, force::overview_name),
     HOOK(0x623D30, force::guards_page),
     HOOK(0x16F4B4, force::archers_walk),
-    HOOK(0x15FB90, force::may_enter),
+    HOOK(0x1671C0, dw2::ways_in), HOOK(0x165550, dw2::gates_are), HOOK(0x168020, dw2::gates_loaded), HOOK(0x1680D0, dw2::gates_saved),
+    HOOK(0x15FB90, [](Cpu &c) { const std::uint32_t to = dw2::may_enter(c); return to ? to : force::may_enter(c); }),
+    HOOK(0x162100, dw2::walks_to),
+    HOOK(0x1609F0, dw2::comes_back),
+    HOOK(0x246A58, dw2::chooses_from),
+    HOOK(0x246C4C, dw2::chosen_within),
+    HOOK(0x246E84, dw2::player_within),
+    HOOK(0x246FC4, dw2::second_within),
+    HOOK(0x2471DC, dw2::goes_within),
+    HOOK(0x247230, dw2::may_be_target),
     HOOK(0x147FA0, force::middle_saved),
     HOOK(0x14D650, force::briefing_over),
     HOOK(0x1ADF30, xtreme::page),
     HOOK(0x12E830, clash::list_closes),
+    HOOK(0x1D9A30, gates::steps),
     HOOK(0x1AF560, camera::scene_lines),
     HOOK(0x21DF90, pause::asked),
     HOOK(0x21D750, pause::page),
@@ -970,7 +984,7 @@ constexpr Hook kHooks[] = {
     HOOK(0x61AEA0, unlock::legend_opens),
     HOOK(0x61B18C, unlock::legend_chosen),
     HOOK(0x147710, force::set_up),
-    HOOK(0x160938, force::orders),
+    HOOK(0x160938, [](Cpu &c) { dw2::think_again(c); dw2::fell(c); return force::orders(c); }),
     HOOK(0x24ECC0, force::page),
     HOOK(0x19AB00, force::bar_asked),
     HOOK(0x19AC40, bars::point),
@@ -1021,7 +1035,6 @@ constexpr Hook kHooks[] = {
     HOOK(0x20B2D0, dw2::scene),
     HOOK(0x1D9AA8, dw2::lines_hold),
     HOOK(0x130800, officers::file_wanted),
-    HOOK(0x12E4B0, officers::file_freed),
     HOOK(0x19D0C0, officers::event_next),
     HOOK(0x20D250, officers::duel_line),
     HOOK(0x1FD350, officers::own_line),
@@ -1082,7 +1095,7 @@ constexpr Hook kHooks[] = {
     HOOK(0x12E6E0, reserve::given),
     HOOK(0x130184, reserve::file_queued),
     HOOK(0x130490, reserve::files_linked),
-    HOOK(0x12E4B0, reserve::freed),
+    HOOK(0x12E4B0, [](Cpu &c) { const std::uint32_t to = officers::file_freed(c); return to ? to : reserve::freed(c); }),  // (two hooks at one place: only the last one counts)
     HOOK(0x1CB0C0, looks::parts_loaded),
     HOOK(0x1CABA0, looks::parts_placed),
     HOOK(0x1C99E0, looks::parts_freed),
@@ -1181,7 +1194,10 @@ void use_hooks(Game game) {
     if (game == Game::Empires) g_hooks = empires::hooks(count);
     g_beyond.clear();
     for (std::size_t i = 0; i < count; ++i)
-        if (const std::uint32_t at = g_hooks[i].pc - kFirst; at < kLast - kFirst) g_index[at / 4] = static_cast<std::uint16_t>(i + 1);
+        if (const std::uint32_t at = g_hooks[i].pc - kFirst; at < kLast - kFirst) {
+            if (g_index[at / 4]) std::fprintf(stderr, "[hooks] two at %X, the first one never runs\n", g_hooks[i].pc);
+            g_index[at / 4] = static_cast<std::uint16_t>(i + 1);
+        }
         else g_beyond.push_back(&g_hooks[i]);
 }
 
@@ -1236,7 +1252,7 @@ const Settings &settings() {
         o.fixes = false;
         o.samurai = false;
         o.clash_bar = o.clash_camera = o.clash_wave = false;
-        o.scene_bars = true;
+        o.scene_bars = o.gate_walls = true;
         return o;
     }();
     const Settings &s = chosen();
@@ -1367,7 +1383,17 @@ void next_to_enemy() {
         }
         std::fprintf(stderr, "[next] a squad %.0f away\n", static_cast<double>(least));
     }
-    if (since < 4) put();
+    // DW4_NEXT_BRING=<k>: not he goes to them, their officer comes to him: the squad that many rows behind their commander's is set down beside him (0 the commander himself)
+    static const char *bring = std::getenv("DW4_NEXT_BRING");
+    if (bring && since < 4) {
+        const std::uint32_t squad = here().squads + ((side == 0 ? kFirstSquadOfSide1 : 0u) + static_cast<std::uint32_t>(std::strtoul(bring, nullptr, 10))) * kSquadSize;
+        if (since == 0) std::fprintf(stderr, "[next] brings squad %u of side %u, %u people, from %.0f %.0f\n", (squad - here().squads) / kSquadSize, ld8(squad + 0x4E), ld8(squad + 0x50), static_cast<double>(ldf(squad + 0x10)), static_cast<double>(ldf(squad + 0x14)));
+        if (ld32(squad) && ld8(squad + 0x50)) stf(squad + 0x10, ldf(man) + 300), stf(squad + 0x14, ldf(man + 8) + 300);
+        for (std::uint32_t i = 1; i < people(); ++i)
+            if (squad_of(i) == squad) place(character(i), ldf(man) + 200 + static_cast<float>(i % 5) * 60, ldf(man + 4), ldf(man + 8) + 200 + static_cast<float>(i % 3) * 60);
+    } else if (since < 4) {
+        put();
+    }
     if (frame_count() < at) return;
     if (element >= 0) st8(man + 0x210, static_cast<std::uint8_t>(element)), st8(man + 0x211, static_cast<std::uint8_t>(step));
     // nobody dies, to see a row of blows to its end; DW4_NEXT_DIE=1: they do; =<life>: they have so much in every picture, so only a blow that takes more finishes them

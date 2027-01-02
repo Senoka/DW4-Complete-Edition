@@ -708,13 +708,15 @@ def recording(number, starts=[], far=[FIRST_SECTOR]):
     return d[:k] + d[k:k + 1] + b'\1' + d[k + 2:k + 16] + b'\x00\x07' + b'\x77' * 14  # it ends as XL's and DW5's do: without the 1 the box with the words never goes
 
 
-def pictures(who, name):
-    """Dot for dot on 640 x 448, as XL has them: the portrait of the menus and of the life bar (file 9, 64 x 72, four expressions for each), the bust of the select screen for the painting there
-    and for the one of the other screens, and the pictures of the weapons (file 27, six for each, 112 x 80)."""
+def face_of(who):
     faces = gets(9)
     face = Image.read(faces, pictures_in(faces)[who * 4])
     assert (face.w, face.h) == (64, 72)
-    small = b''.join(numbers(Image(64, 80, bytearray(4 * 64 * 6) + face.dots + bytearray(4 * 64 * 2)))) * 2
+    return face
+
+
+def bust_of(who):
+    """The bust of the select screen, to be put into a picture of any size: how wide and high that is, where the face shall be, over how many dots it fades out at the sides and below, how large"""
     d = gets(4981 + who)
     bust = Image.read(d, pictures_in(d)[0])
     assert (bust.w, bust.h) == (320, 448)
@@ -734,6 +736,14 @@ def pictures(who, name):
             piece[3::4] = bytes([round(a * v * down) for a, v in zip(piece[3::4], across)])
             big.dots[4 * (line * w + first):4 * (line * w + last)] = piece
         return big
+    return place
+
+
+def pictures(who, name):
+    """Dot for dot on 640 x 448, as XL has them: the portrait of the menus and of the life bar (file 9, 64 x 72, four expressions for each), the bust of the select screen for the painting there
+    and for the one of the other screens, and the pictures of the weapons (file 27, six for each, 112 x 80)."""
+    face, place = face_of(who), bust_of(who)
+    small = b''.join(numbers(Image(64, 80, bytearray(4 * 64 * 6) + face.dots + bytearray(4 * 64 * 2)))) * 2
     big = place(448, 336, 235, 114, 24, 44, 0.82)
     a = bytes(big.dots[3::4])
     for k in range(3):
@@ -895,6 +905,97 @@ def build(who, folder, lettering):
     return '%s: %d files, %.1f MB' % (w.name, len(files), at * SECTOR / 1e6)
 
 
+def empires_pictures(who):
+    """What Empires shows of an officer besides: beside the life bar (56 x 64, three sectors) and when he speaks on the map (192 x 256, 25 sectors)."""
+    def file(im, sectors):
+        colours, dots = numbers(im)
+        head = b'TIM2' + struct.pack('<BBHQ', 4, 0, 1, 0) + struct.pack('<IIIHHBBBBHH', 48 + len(dots) + len(colours), len(colours), len(dots), 48, 256, 0, 1, 3, 5, im.w, im.h) + bytes(24)
+        return (head + dots + colours).ljust(sectors * SECTOR, b'\0')
+    face = face_of(who).cut(4, 3, 60, 67)
+    for y in range(64):  # as theirs, it comes out of nothing at the sides
+        for x in range(4):
+            for at in (4 * (y * 56 + x) + 3, 4 * (y * 56 + 55 - x) + 3):
+                face.dots[at] = face.dots[at] * (x + 1) // 5
+    return file(face, 3) + file(bust_of(who)(192, 256, 98, 84, 14, 40, 0.58), 25)
+
+
+# What they say in Empires when they lead an army (37 occasions there, block 5 of its file 83, and XL asks for none of them) and on the map (23). File 10 has nothing for most of these, but each of them says some hundred
+# things in the stages: in files 455 to 639 (they begin with 5), command 1 of an event is (officer, text), and the text ends with the number of its recording, counted as those of file 10. Chosen by
+# what is said, without names, places and events of Samurai Warriors, and only what the events give to one of them alone. Recording: (occasions).
+LEADING = {
+    0: {3375: (6, 17), 1827: (7, 25), 1065: (9, 16), 2817: (10, 13, 28), 2786: (11,), 2856: (19,), 2855: (20,), 4553: (23,), 2960: (24,), 2962: (26,), 2127: (29,), 1945: (34,), 18: (56,)},
+    1: {1931: (6, 7), 526: (8, 37), 3328: (9, 16, 29), 1872: (10, 28), 620: (12,), 1636: (13,), 3929: (14,), 1336: (15,), 3562: (18,), 2474: (19,), 2421: (20,), 2625: (21, 44),
+        1997: (22,), 1521: (23,), 3834: (24,), 1511: (26,), 619: (30,), 1344: (36,)},
+    2: {745: (6, 17), 4091: (7, 25), 883: (8, 37), 1970: (10, 13, 28), 984: (11, 32), 723: (18,), 2181: (19,), 737: (20,), 863: (23,), 2520: (24,), 1009: (26,), 616: (30,), 4211: (31,),
+        990: (34,), 2570: (36,), 3038: (44,)},
+    3: {806: (6, 17), 687: (7, 25), 2636: (9, 16, 29), 2252: (10,), 2255: (13,), 2250: (14,), 904: (18,), 2243: (19,), 807: (20,), 4349: (23, 28), 2300: (24,), 4500: (30,), 2494: (35,)},
+    4: {3161: (6,), 779: (7, 17), 781: (8, 12, 37, 44), 1517: (10, 28), 1497: (13,), 785: (16,), 3239: (18,), 1323: (19,), 3558: (20,), 2915: (23,), 1325: (30,), 778: (31, 34), 3293: (32,)},
+    5: {1183: (6, 17), 2752: (7, 25), 1110: (8, 37), 1143: (10, 28), 2748: (19,), 2729: (20, 36), 2642: (23,), 1267: (24,), 1276: (26,), 2143: (30,), 1182: (31,), 2746: (34,),
+        4129: (35,), 2626: (44,)},
+    6: {2931: (8, 12, 37, 44), 2991: (10, 28, 34), 3048: (11, 32), 3051: (13,), 3120: (18,), 3053: (19,), 3055: (20,), 3082: (23,), 1661: (26,)},
+    7: {1230: (15,), 1528: (36,), 780: (44,)},
+    8: {4289: (6, 7, 17), 2424: (8, 37), 2768: (10,), 2887: (12,), 3436: (13,), 3287: (14,), 3529: (18,), 1832: (19,), 3528: (20,), 4681: (22,), 3435: (23, 28), 1830: (24,), 3364: (25,),
+        3354: (26,), 4699: (30,), 4118: (31,), 3363: (32,), 1066: (44,), 1195: (56,)},
+    9: {830: (6, 7, 17, 25), 868: (8, 37, 44), 1716: (9, 24, 29, 35), 3776: (10, 13), 893: (12,), 4421: (18,), 3128: (19,), 847: (20,), 867: (22,), 1708: (26,), 3115: (28,),
+        3129: (30, 36), 3777: (31,), 2904: (34,), 3801: (56,)},
+    10: {2737: (6, 17), 1051: (7, 25), 1072: (8, 12, 37), 1259: (9, 29), 3949: (10, 23), 1059: (13,), 1844: (15,), 1815: (18,), 2985: (19,), 1139: (20,), 1939: (24,), 2104: (26,),
+        1802: (28,), 1311: (30,), 2412: (32,), 1250: (33,), 2131: (34,), 1160: (36,)},
+    11: {3679: (6, 15), 1746: (18,), 977: (19,), 3681: (20,), 1738: (23, 28), 3677: (24, 34), 652: (30,), 4253: (31,)},
+    12: {1767: (6, 7, 17), 1752: (8, 37), 3061: (10, 28), 3021: (18,), 3333: (19,), 3057: (20,), 2602: (30,), 1780: (36,), 3155: (44,)},
+    13: {586: (3, 31), 3425: (6, 17), 1825: (7, 25), 579: (8, 14, 37, 44), 683: (9, 16, 29), 1034: (10, 13), 815: (15,), 3647: (18,), 2094: (19,), 3204: (20,), 763: (23,), 3646: (24, 26),
+        3203: (28,), 3951: (30,), 2852: (34,), 1892: (36,)},
+    14: {794: (6, 17), 1437: (7, 25), 1434: (9, 29), 797: (10, 13, 28), 3145: (16,), 835: (18,), 853: (20,), 1488: (24,), 1457: (26,), 1487: (35,)},
+    15: {2254: (6,), 4370: (7, 17), 4489: (9, 29), 4348: (10, 13, 28), 4492: (11,), 3811: (15,), 4610: (16,), 2274: (18,), 2273: (20,), 3925: (23,), 4660: (24, 30), 1644: (25,),
+        2246: (31,), 4603: (36,)},
+    16: {1040: (4, 5), 4262: (6, 7, 17), 4254: (8, 37), 1015: (10, 13), 4134: (11, 32), 4136: (14, 21, 44), 4105: (19,), 976: (20,), 1024: (22,), 1021: (23, 28), 4221: (31,), 4145: (56,)},
+    17: {3888: (6, 7, 17, 25), 4708: (8, 12, 37), 4319: (10, 13, 28, 34), 4082: (14, 44), 3821: (16,), 3955: (18,), 3875: (19,), 4413: (20,), 4560: (22,), 4060: (23,), 4164: (24,),
+        4440: (26,), 3992: (30, 36)},
+    18: {3884: (6, 7, 17, 25), 3851: (8, 12, 37), 3940: (9, 16, 29), 4018: (10, 13, 28), 4709: (14, 44), 3907: (18,), 3846: (19,), 3902: (20,), 4558: (24,), 4569: (26,), 4608: (36,)},
+}
+OCCASIONS = 37 + 23  # and what they say on the map, from 37 on
+
+
+def stage_texts(wanted):
+    out = {}
+    for who in sorted(WHO):  # file 10 has some of them too
+        out.update((n, text[text.find(b'"') + 1:].rstrip(b'"')) for text, n in says(who) if n in wanted)
+    for f in range(455, 640):
+        d = gets(f)
+        if len(d) < 64 or word(d, 0) != 5 or word(d, 4) != 0x18:
+            continue
+        t = word(d, 16)
+        for i in range(word(d, t)):
+            p = t + word(d, t + 4 + 4 * i)
+            text = d[p:d.index(b'\0', p)]
+            number = text.rpartition(b'@')[2]
+            if number.isdigit() and int(number) in wanted:
+                out[int(number)] = b' '.join(text[2:].rpartition(b'@')[0].split())
+    return out
+
+
+def leading(first):
+    """For each of the 19 and each occasion: the sector of the recording (counted from the beginning of the file, `first` is the first free one), its size and where the text is; then the texts and
+    the recordings."""
+    texts, table, pool, sounds, where = stage_texts({n for one in LEADING.values() for n in one}), [], b'\0', b'', {}
+    for who in sorted(WHO):
+        mine = {o: n for n, on in LEADING[who].items() for o in on}
+        for o in range(OCCASIONS):
+            n = mine.get(o)
+            if n not in texts:
+                table.append((0, 0, 0))
+                continue
+            if n not in where:
+                d = recording(n)
+                where[n] = len(sounds) // SECTOR, len(d), len(pool)
+                sounds += d + bytes(-len(d) % SECTOR)
+                pool += texts[n] + b'\0'
+            table.append(where[n])
+    size = 12 * len(table)
+    sectors = -(-(size + len(pool)) // SECTOR)
+    head = b''.join(struct.pack('<3I', s + first + sectors if n else 0, n, t + size if n else 0) for s, n, t in table)
+    return (head + pool).ljust(sectors * SECTOR, b'\0') + sounds, sectors, len(where)
+
+
 # ---------------------------------------------------------------- the picture of their row
 
 def row_picture():
@@ -951,12 +1052,22 @@ def row_picture():
     return bytes(out[i] | out[i + 1] << 4 for i in range(0, len(out), 2)) + kingdoms[p[0] + p[4] + p[5]:][:64]
 
 
+def empires(folder, seen):
+    """For Empires: a sector that says what this is, 28 with the pictures of each, then what they say: where that begins and how long its table and texts are stands in the first sector too"""
+    first = 1 + len(seen) // SECTOR
+    heard, sectors, n = leading(first)
+    with open(os.path.join(folder, 'sw1_emp.bin'), 'wb') as f:
+        f.write(struct.pack('<4s5I', b'SW1E', 2, len(WHO), first, sectors, OCCASIONS).ljust(SECTOR, b'\0') + seen + heard)
+    print('samurai warriors: %d more lines for Empires, %.1f MB' % (n, len(heard) / 1e6), flush=True)
+
+
 def main():
     folder, wanted = sys.argv[5], [int(a) for a in sys.argv[6:]] or sorted(WHO)
     names = tools.narrow_names(xl, [WHO[who].name for who in wanted])
     with concurrent.futures.ProcessPoolExecutor(max(1, min(6, (os.cpu_count() or 2) // 2))) as many:
         for said in many.map(build, wanted, [folder] * len(wanted), names):
             print('samurai warriors: ' + said, flush=True)
+        empires(folder, b''.join(many.map(empires_pictures, sorted(WHO))))
     with open(os.path.join(folder, 'sw1_row.bin'), 'wb') as f:
         f.write(row_picture())
 

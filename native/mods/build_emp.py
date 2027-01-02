@@ -77,6 +77,23 @@ PLUS = [
     # the two buffers for drawing commands
     ('BufferA', 0x2800, '12EA08'),
     ('BufferB', 0x3000, '12EA34'),
+    # where the tables of moves (0x3800E0) and of bodies (0x37D560) lie: in our memory when the characters of Samurai Warriors are there
+    ('StylesAt', 0xe0, '1C6F64 1C7474 1C8054 1C86F4 1FD3A0 21E524 21F8C0 21FA08 21FA78 21FBE8 237440 237D58 3146D0 31493C 314CF8 314FEC 315EE0'),
+    ('StylesAt', 0xe1, '1C1CE0 1C1D20 1C2CA4 1C3E24 1C4C58 1CC420 1CCF8C 1CF634'),
+    ('StylesAt', 0xe3, '1CD10C 237540'),
+    ('StylesAt', 0xe6, '1C322C'),
+    ('StylesAt', 0xe7, '1DF4A8'),
+    ('StylesAt', 0xf2, '1C8C2C'),
+    ('BodiesAt', -0x2aa0, '1C9220 1C99A4 21E16C 21FB20 314574 3148DC 314E64 315120'),
+    ('BodiesAt', -0x2a9e, '1C9AD8'),
+    ('BodiesAt', -0x2a94, '1C9B94 314544 314E34'),
+    ('BodiesAt', -0x2a92, '1C9A18'),
+    ('BodiesAt', -0x2a70, '1C9A84 1C9B78 314E80'),
+    # the end of every loop over the 280 officers of a campaign; 33C014 divides by it
+    ('Officers', 0x118, '''13E028 2DA60C 2DA8AC 2DB07C 2DBF54 2DC054 2DC15C 2DC26C 2DE114 2DE1A4 2E3554 2EA924 2EAEF0 2EDB2C 2EDC1C 2F76F4 2F7CA4 32684C 3268B4 328B54
+        328FEC 34A394 34FC44 34FE6C 3504BC 3504EC 3505BC 350664 35076C 357DBC 359C84 359CB4 35A944 35A994 35A9F4 35AA34 35AED4 35AF4C 34FEF0 34FF70
+        34FFE8 350068 3502E4 3503B4 350E78 33C014'''),
+    ('Officers', 0x119, '33E208 33E23C'),
 ]
 
 # (address, the original instruction, the other one, flag)
@@ -88,6 +105,11 @@ SWITCH = [
     (0x17996C, 0x0050082A, 0x24010001, 'Crowded'),  # slt at, v0, s0 -> 1
     (0x17997C, 0x0202102A, 0x0000102D, 'Crowded'),  # slt v0, s0, v0 -> 0
     (0x15EFDC, 0x0202082A, 0x24010001, 'Crowded'),  # slt at, s0, v0 -> 1
+    # Fictional Mode draws an officer by a random number below 280, a ruler from the 234 behind the characters
+    (0x2ED238, 0x3C02438C, 0x3C024396, 'Samurai'),  # lui v0: 280.0 -> 300.0
+    (0x2EDA64, 0x3C02438C, 0x3C024396, 'Samurai'),
+    (0x2EDDE4, 0x3C02438C, 0x3C024396, 'Samurai'),
+    (0x2EE314, 0x3C02436A, 0x3C02437E, 'Samurai'),  # 234.0 -> 254.0
 ]
 
 

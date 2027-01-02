@@ -47,7 +47,7 @@ constexpr Row kList[] = {
     {effects, "Effects"}, {fx_shadows, "Shadows"}, {fx_reach, "Shadow Distance"}, {fx_shade, "Ambient Occlusion"}, {fx_light, "Lighting"}, {fx_surfaces, "Surfaces"}, {fx_glow, "Glow"},
     {fx_sunbeams, "Sunbeams"}, {fx_lens, "Depth of Field"}, {fx_colors, "Colors"}, {fx_edges, "Anti-Aliasing"},
     {field_of_view, "Field of View"}, {camera_height, "Camera Height"}, {turn_camera, "Turn Camera"}, {turn_speed, "Turn Speed"}, {center_camera, "Center Camera"}, {attack_centering, "Attack Camera"}, {scene_bars, "Scene Bars"},
-    {names_and_life, "Names and Life"}, {health_bars, "Health Bars"}, {ally_bars, "Ally Bars"}, {enemy_morale, "Morale"}, {turn_lock, "Turn Lock"}, {defeat_scenes, "Defeat Scenes"}, {horse_whistle, "Horse Whistle"},
+    {names_and_life, "Names and Life"}, {health_bars, "Health Bars"}, {ally_bars, "Ally Bars"}, {enemy_morale, "Morale"}, {turn_lock, "Turn Lock"}, {defeat_scenes, "Defeat Scenes"}, {horse_whistle, "Horse Whistle"}, {gate_walls, "Gate Walls"},
     {clash_bar, "Clash Bar"}, {clash_camera, "Clash Camera"}, {clash_shockwave, "Clash Shockwave"}, {charge_reward, "Charge Reward"}, {smarter_cpu, "Smarter CPU"}, {sounds_at_once, "Sounds at Once"}, {sound_distance, "Sound Distance"}, {buttons, "Buttons"},
 };
 constexpr int kAll = static_cast<int>(std::size(kList));
@@ -92,7 +92,7 @@ std::string value(int row) {
     case sounds_at_once: return times(s.sounds);
     case sound_distance: return times(s.reach);
     case buttons: return s.xbox ? "Xbox" : "PS2";
-    case fps_display: case ally_bars: case turn_lock: case charge_reward: case smarter_cpu: case defeat_scenes: case clash_bar: case clash_camera: case clash_shockwave: case scene_bars: return on(switched_on(row));
+    case fps_display: case ally_bars: case turn_lock: case charge_reward: case smarter_cpu: case defeat_scenes: case clash_bar: case clash_camera: case clash_shockwave: case scene_bars: case gate_walls: return on(switched_on(row));
     default: break;
     }
     const int l = fx_level(row);

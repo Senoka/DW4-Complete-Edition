@@ -453,6 +453,15 @@ std::uint32_t angle_wanted(Cpu &c) {
     return kReturn | c.r[31].w[0];
 }
 
+// The ends of both games, with the names of who made them, have a camera of their own. Its scenes were only stretched in 16:9, up to 1.29.1: it makes its two matrices (what is cut, and what is left out)
+// from the width and the height of the picture, and f12 is the width
+std::uint32_t ending_view(Cpu &c) {  // Empires 0x26DE30, Xtreme Legends 0x272540
+    const std::uint32_t from = c.r[31].w[0];
+    if (g_options.widescreen && (from == 0x26D97C || from == 0x26D9A0 || from == 0x27207C || from == 0x2720A0))
+        c.f[12] = std::bit_cast<std::uint32_t>(std::bit_cast<float>(c.f[12]) / kNarrow);
+    return 0;
+}
+
 // The camera behind the player gets its angle: f0 the original's, f2 how much more because it is close to him. A wide one needs less of that, 90 degrees nothing
 std::uint32_t follows(Cpu &c) {
     follows_in(c, c.r[18].w[0]), follows_in(c, c.r[20].w[0]);  // in one of the two places the record is in s2, in the other in s4

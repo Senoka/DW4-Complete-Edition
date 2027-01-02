@@ -46,7 +46,7 @@ constexpr std::uint32_t kOurState = 6, kListState = 7;
 constexpr std::uint32_t kHeld = 0x3C86DC, kPressed = 0x3C86E0, kRepeated = 0x3C86E4;
 constexpr std::uint32_t kUp = 0x10, kDown = 0x40, kLeftRight = 0xA0, kRight = 0x20, kCross = 0x4000, kTriangle = 0x1000, kL1R1 = 0xC00, kR1 = 0x800;
 constexpr std::uint32_t kGlowOn = 0x6A6B80, kGlowOff = 0x6A6B60;
-constexpr std::uint32_t kSlideBack = 0x6A7EB0, kPlaySound = 0x195850, kSetHint = 0x1AE710, kSendPicture = 0x1339F0, kTextWidth = 0x138520;
+constexpr std::uint32_t kSlideBack = 0x6A7EB0, kSetState = 0x6A8290, kSettingsOpen = 0x6AB450, kSettingsClose = 0x6AB340, kPlaySound = 0x195850, kSetHint = 0x1AE710, kSendPicture = 0x1339F0, kTextWidth = 0x138520;
 constexpr std::uint32_t kHintChange = 0x12, kHintEnter = 0x22;  // "Select Change Back", "Select Enter Back"
 enum Sound { kChanged, kMoved, kNoSound, kChosen, kBack };
 
@@ -60,9 +60,9 @@ constexpr std::uint32_t kFirstSprite = 50, kSpriteRoom = 50;  // those of the bu
 constexpr std::uint32_t kPictures = 26, kLabels = 10, kWords = 14, kIcons = 15, kRowNames = 8, kChoices = 22, kChoicesLit = 23, kBar = 17, kBarLit = 18;
 
 // ---------------------------------------------------------------- ours: the file, then what has to stay with a saved state
-constexpr std::uint32_t kFile = 0x3E00000, kFileRoom = 0x20000, kMagic = 0x45344544, kVersion = 27;
+constexpr std::uint32_t kFile = 0x3E00000, kFileRoom = 0x20000, kMagic = 0x45344544, kVersion = 28;
 constexpr std::uint32_t kReady = kFile + kFileRoom, kPhase = kReady + 4, kStep = kReady + 8, kRow = kReady + 12, kTex0 = kReady + 16;
-constexpr std::uint32_t kGuests = kReady + 0x40, kGuestsPhase = kGuests + 4, kGuestsStep = kGuests + 8, kGuestsRow = kGuests + 12, kGuestsSay = kGuests + 16, kGuestsSet = kGuests + 20;  // our rows on another page: which page
+constexpr std::uint32_t kGuests = kReady + 0x40, kGuestsPhase = kGuests + 4, kGuestsStep = kGuests + 8, kGuestsRow = kGuests + 12, kGuestsSay = kGuests + 16, kGuestsSet = kGuests + 20, kMiscWait = kGuests + 24;  // our rows on another page: which page; MISCELLANEOUS is opened from there: pictures until that page is gone, 0 it is not
 constexpr std::uint32_t kPageTexture = 0x3100;  // in video memory, between the background (its last page ends at 0x30CC) and the font (0x34C0): on the sheet of the weapons (weapon_sheet)
 constexpr std::uint32_t kOwnTexture = 0x80;     // numbers of pictures from here on are ours: the page's, its words in grey and in yellow
 enum Phase : std::uint32_t { closed, open, closing };
@@ -120,8 +120,8 @@ constexpr struct Name { int row, line, at, w; } kNamesThere[] = {
     {graphics::fx_lens, 17, 0, 160}, {graphics::fx_colors, 18, 0, 58}, {graphics::clash_shockwave, 18, 58, 134}, {graphics::fx_edges, 19, 0, 160}, {graphics::resolution, 20, 0, 90}, {graphics::to_system, 20, 90, 70},
     {graphics::upscaling, 21, 0, 88}, {graphics::to_camera, 21, 88, 72}, {graphics::texture_filter, 22, 0, 160}, {graphics::detail_distance, 23, 0, 160}, {graphics::scenery_detail, 24, 0, 160}, {graphics::aspect, 25, 0, 160},
     {graphics::sound_distance, 26, 0, 160}, {graphics::frame_skip, 27, 0, 84}, {graphics::clash_camera, 27, 84, 108}, {graphics::renderer, 28, 0, 76}, {graphics::turn_speed, 28, 76, 84}, {graphics::buttons, 29, 0, 80}, {graphics::vsync, 29, 80, 80},
-    {graphics::squad_size, 30, 0, 96}, {graphics::clash_bar, 30, 96, 96}, {graphics::mass_battles, 31, 0, 160}, {graphics::unique_officers, 32, 0, 160}, {graphics::horse_whistle, 33, 0, 160}, {graphics::names_and_life, 34, 0, 160},
-    {graphics::musou_pause, 35, 0, 160}, {graphics::charge_reward, 36, 0, 160}, {graphics::smarter_cpu, 37, 0, 160}, {graphics::sounds_at_once, 38, 0, 160}};
+    {graphics::squad_size, 30, 0, 96}, {graphics::clash_bar, 30, 96, 96}, {graphics::mass_battles, 31, 0, 88}, {graphics::bodyguard_force, 31, 88, 104}, {graphics::unique_officers, 32, 0, 160}, {graphics::horse_whistle, 33, 0, 160}, {graphics::names_and_life, 34, 0, 160},
+    {graphics::musou_pause, 35, 0, 98}, {graphics::gate_walls, 35, 98, 94}, {graphics::charge_reward, 36, 0, 160}, {graphics::smarter_cpu, 37, 0, 84}, {graphics::to_misc, 37, 84, 108}, {graphics::sounds_at_once, 38, 0, 160}};
 constexpr int kWordRow = 39;     // the line of that picture with LARGE and HUGE; six more pairs of words below
 constexpr int row_y(int row) {  // the last one stands apart
     const int page = graphics::page_of(row), at = row - graphics::first_of(page);
@@ -211,7 +211,7 @@ void page_number(int page, int of, std::uint32_t alpha) {
 
 void page_name(int page, std::uint32_t alpha) {
     std::string which = std::string(settings().xbox ? "LB RB  " : "L1 R1  ") + graphics::kPageNames[page];
-    if (!page) alpha = 0;
+    if (!page || page == graphics::kMisc) alpha = 0;
     st8(kShortLine, alpha != 0), st8(kShortLine + 1, static_cast<std::uint8_t>(alpha)), st16(kShortLine + 2, 424), st16(kShortLine + 4, 70);
     for (std::uint32_t i = 0; i <= which.size(); ++i) st8(kShortLine + 6 + i, i < which.size() ? static_cast<std::uint8_t>(which[i]) : 0);
 }
@@ -237,7 +237,7 @@ void show(const Cpu &c) {
     const bool list = screens::is_open() && page == 4 && alpha, names = page == 0;  // names: of the pages, with nothing beside them
     for (int i = 0; i < kMostRows; ++i) {  // on the shorter page nothing is seen of the last ones
         const int r = std::min(first + i, last);
-        const float size = first + i <= last ? boxes : 0;
+        const float size = first + i <= last && !absent(first + i) ? boxes : 0;
         box(kBoxes + static_cast<std::uint32_t>(2 * i) * kFrameSize, {kNames, row_y(r), kNameW, kBoxH}, size);
         box(kBoxes + static_cast<std::uint32_t>(2 * i + 1) * kFrameSize, names && i == kMostRows - 1 || !names && r == last ? kSaid : Box{kValues, row_y(r), kValueW, kBoxH}, names ? i == kMostRows - 1 ? boxes : 0 : list && r > full_view && r != last ? 0 : size);
     }
@@ -249,7 +249,8 @@ void show(const Cpu &c) {
     Sprites p{0, alpha, kBoxH / 2};
     if (list) p.under = kList.y, p.under_to = kList.y + kList.h;
     if (alpha) {
-        for (int i = first; i < last + names; ++i) p.grey = off(i), name(p, kNames, row_y(i), i);
+        for (int i = first; i < last + names; ++i)
+            if (!absent(i)) p.grey = off(i), name(p, kNames, row_y(i), i);
         p.grey = off(last);
         if (!names) p.add(kRowNames, {kNames, kLast + p.middle - 12, kNameW, 24}, 0, 24);
         const auto bar_of = [&](int r, int at, int steps) { p.grey = off(r), bar(p, row_y(r), at, steps, 26); };  // the rows stand close
@@ -279,6 +280,13 @@ void show(const Cpu &c) {
         word(p, 244, row_y(turn_camera), false, 0, 48, s.turn == 1), word(p, 328, row_y(turn_camera), true, 0, kOwnH * (kWordRow + 3), s.turn == 2), word(p, 412, row_y(turn_camera), false, 0, 72, !s.turn);
         on_or_off(p, 244, row_y(center_camera), s.center), on_or_off(p, 244, row_y(attack_centering), s.center_attack), on_or_off(p, 244, row_y(scene_bars), s.scene_bars);
     }
+    if (alpha && page == kMisc)
+        for (int r = first; r < last; ++r) {
+            if (absent(r)) continue;
+            p.grey = off(r);
+            if (r != horse_whistle) on_or_off(p, 244, row_y(r), switched_on(r));
+            else word(p, 244, row_y(r), true, 0, kOwnH * (kWordRow + 5), s.whistle == 1), word(p, 328, row_y(r), true, 80, kOwnH * (kWordRow + 5), s.whistle == 2), word(p, 412, row_y(r), false, 0, 72, !s.whistle);
+        }
     for (std::uint32_t i = p.next; i < kSpriteRoom; ++i) st8(kSprites + (kFirstSprite + i) * kSpriteSize + 3, 0);
     if (list) {  // three rows above the chosen one and three below it, each three one text; there are no more texts, so nothing is said meanwhile
         std::string above, below;  // (a break is not followed by an empty row: the game's routine leaves out what comes after it)
@@ -332,7 +340,10 @@ void buttons(const Cpu &c) {
         if (!screens::is_open()) hint(c, row);
         return;
     }
-    if ((pressed & 0x1000) && page_of(row)) {  // back to the names
+    if ((pressed & 0x1000) && page_of(row) == kMisc) {  // back to GAME SETTINGS, once this page is gone (option_frame)
+        save(), play(c, kBack);
+        st32(kPhase, closing), st32(kStep, 0);
+    } else if ((pressed & 0x1000) && page_of(row)) {  // back to the names
         save();
         row = page_of(row) - 1;
         st32(kRow, static_cast<std::uint32_t>(row));
@@ -375,7 +386,7 @@ struct Guests {
     bool says;
 };
 constexpr Guests kGuestRows[] = {
-    {0, 0x6AE064, 1, 2, {{graphics::squad_size, graphics::mass_battles, graphics::unique_officers}, {graphics::names_and_life, graphics::health_bars, graphics::ally_bars}, {graphics::horse_whistle, graphics::musou_pause, graphics::charge_reward}, {graphics::smarter_cpu, graphics::battle_fixes, graphics::enemy_morale}, {graphics::clash_bar, graphics::clash_camera, graphics::clash_shockwave}}, {214, 253, 292}, 3, 5, {60, 0, 160, 28}, {232, 0, 358, 28}, 5, 5, 0, true},
+    {0, 0x6AE064, 1, 2, {{graphics::squad_size, graphics::mass_battles, graphics::bodyguard_force}, {graphics::unique_officers, graphics::smarter_cpu, graphics::to_misc}, {graphics::names_and_life, graphics::health_bars, -1}, {graphics::ally_bars, graphics::enemy_morale, -1}}, {214, 253, 292}, 3, 4, {60, 0, 160, 28}, {232, 0, 358, 28}, 5, 5, 0, true},
     {2, 0x6AE07C, 2, 4, {{graphics::sounds_at_once, graphics::sound_distance}}, {233, 267}, 2, 1, {50, 0, 160, 28}, {222, 0, 368, 28}, 0, 0, 9, false},
 };
 int row_of(const Guests &g, int i) { return g.rows[ld32(kGuestsSet) % static_cast<std::uint32_t>(g.sets)][i]; }
@@ -415,7 +426,7 @@ void show_guests(const Cpu &c, const Guests &g) {
     for (int i = 0; i < g.count; ++i) {
         const float there = row_of(g, i) < 0 ? 0 : boxes;
         box(kBoxes + (g.first_box + static_cast<std::uint32_t>(2 * i)) * kFrameSize, at(g.name, g.y[i]), there);
-        box(kBoxes + (g.first_box + static_cast<std::uint32_t>(2 * i + 1)) * kFrameSize, at(g.value, g.y[i]), there);
+        box(kBoxes + (g.first_box + static_cast<std::uint32_t>(2 * i + 1)) * kFrameSize, at(g.value, g.y[i]), row_of(g, i) == to_misc ? 0 : there);
     }
     const std::uint32_t glow = kGlows + g.glow * kGlowSize;
     st8(glow, opens && row != 0);
@@ -435,7 +446,7 @@ void show_guests(const Cpu &c, const Guests &g) {
             else if (r == health_bars) word(p, 232, y, false, 0, 96, !s.bars), word(p, 316, y, true, 0, kOwnH * (kWordRow + 6), s.bars == 1), word(p, 400, y, true, 80, kOwnH * (kWordRow + 6), s.bars == 2);
             else if (r == sounds_at_once) bar(p, y, s.sounds, kMostSounds);
             else if (r == sound_distance) bar(p, y, s.reach, kMostReach);
-            else on_or_off(p, 232, y, switched_on(r));
+            else if (r != to_misc) on_or_off(p, 232, y, switched_on(r));
         }
     for (std::uint32_t i = p.next; i < 14; ++i) st8(kSprites + (kFirstSprite + i) * kSpriteSize + 3, 0);  // no more than ours: the last of the others are the SOUND page's
 
@@ -480,6 +491,7 @@ void guest_buttons(const Cpu &c, const Guests &g) {
     if (g.sets > 1 && (pressed & kL1R1)) {
         st32(kGuestsSet, (ld32(kGuestsSet) + (pressed & kR1 ? 1 : static_cast<std::uint32_t>(g.sets) - 1)) % static_cast<std::uint32_t>(g.sets));
         if (now > static_cast<std::uint32_t>(count_of(g))) st32(kGuestsRow, static_cast<std::uint32_t>(count_of(g)));
+        if (const std::uint32_t is = ld32(kGuestsRow)) hint(c, row_of(g, static_cast<int>(is) - 1));
         play(c, kMoved), taken(kUp | kDown | kLeftRight | kCross | kL1R1);
     } else if (to != static_cast<int>(now)) {
         if (!now) glows(kGlowOff, games);
@@ -489,8 +501,15 @@ void guest_buttons(const Cpu &c, const Guests &g) {
         // the line at the foot of the picture: while the sound test plays there is one more button in it
         const std::uint32_t lines = g.state == 0 ? 0x6ACBB0 : ld32(0x6AE084) == 0x28 ? 0x6ACAE0 : 0x6ACB00;
         Guest w(c);
-        w.arg(0, ld32(lines + static_cast<std::uint32_t>(row) * 4)), w.arg(1, 0), w.arg(2, 1), w.call(kSetHint);
+        w.arg(0, to && row_of(g, to - 1) == to_misc ? kHintEnter : ld32(lines + static_cast<std::uint32_t>(row) * 4)), w.arg(1, 0), w.arg(2, 1), w.call(kSetHint);
         play(c, kMoved);
+        taken(kUp | kDown | kLeftRight | kCross);
+    } else if (now && (pressed & kCross) && row_of(g, static_cast<int>(now) - 1) == to_misc) {
+        // The game's page is closed as for its own way out, but the state is ours then, and nothing slides back into the list
+        Guest w(c);
+        w.arg(0, kOurState), w.call(kSetState);
+        Guest(c).call(kSettingsClose);
+        play(c, kChosen), st32(kMiscWait, kClosed + 10);
         taken(kUp | kDown | kLeftRight | kCross);
     } else if (now) {
         if ((repeated & kLeftRight) && change(row_of(g, static_cast<int>(now) - 1), repeated & kRight ? 1 : -1)) play(c, kChanged);
@@ -585,7 +604,7 @@ void renew(const Cpu &c) {
 // 0x6A51F0: the menu's pictures are in memory and about to be sent to video memory
 std::uint32_t option_pictures(Cpu &) {
     if (!here_now()) return 0;
-    st32(kReady, 0), st32(kPhase, closed), st32(kGuests, 0);
+    st32(kReady, 0), st32(kPhase, closed), st32(kGuests, 0), st32(kMiscWait, 0);
     if (ld32(ld32(kArchive)) != kPictures) return 0;
     if (!load_file()) {
         std::fprintf(stderr, "[graphics] no menu_emp.bin of version %u in %s: no GRAPHICS in Empires' OPTIONS\n", kVersion, g_options.game_dir.c_str());
@@ -614,12 +633,14 @@ std::uint32_t option_frame(Cpu &c) {
     if (ld32(kPhase) == closed) {
         guests(c, c.r[2].w[0]);
         if (c.r[2].w[0] != kOurState) return 0;
-        st32(kPhase, open), st32(kStep, 0), st32(kRow, 0);
+        const std::uint32_t wait = ld32(kMiscWait);
+        if (wait > 1) return st32(kMiscWait, wait - 1), 0;
+        st32(kPhase, open), st32(kStep, 0), st32(kRow, static_cast<std::uint32_t>(wait ? graphics::first_of(graphics::kMisc) : 0));
         st32(kCount, 0), st32(kCountTo, kOpened);
     } else if (ld32(kPhase) == open) {
         if (ld32(kStep) < kOpened) {
             st32(kStep, ld32(kStep) + 1);
-            if (ld32(kStep) == kOpened) glow_from(1, 0xFF), hint(c, 0);
+            if (ld32(kStep) == kOpened) glow_from(1, 0xFF), hint(c, static_cast<int>(ld32(kRow)));
         } else {
             buttons(c);
         }
@@ -629,6 +650,12 @@ std::uint32_t option_frame(Cpu &c) {
             st32(kPhase, closed);
             st8(kFrames, 0);
             give_back(0, 2 * graphics::kMostRows, 0), give_back_lines(), give_back_line(kShortLine), give_back_line(kOtherLine), st8(kBoxes + kListEntry * kFrameSize, 0);
+            if (ld32(kMiscWait)) {  // it was MISCELLANEOUS: GAME SETTINGS comes up again
+                st32(kMiscWait, 0);
+                Guest w(c);
+                w.arg(0, 0), w.call(kSetState);
+                Guest(c).call(kSettingsOpen);
+            }
             return 0;
         }
     }

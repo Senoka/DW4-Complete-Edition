@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 
-// Weapons, items and levels of the player's squads (dw4ce_gear.cpp). Xtreme Legends only, with BODYGUARD FORCE and WEAPON LOOT both on
+// Weapons, items and levels of the player's squads (dw4ce_gear.cpp): in Xtreme Legends with BODYGUARD FORCE and WEAPON LOOT both on, in Empires with BODYGUARD FORCE (the levels alone)
 namespace dw4ce::gear {
 
 enum Family : std::uint8_t { sword, spear, pike, bow, crossbow, bombs, engine, charm, families };
@@ -62,7 +62,7 @@ void take(const ps2::Cpu &, Item, const char *how);
 void undress();
 int by_level(std::uint32_t squad, int of);  // what its level adds to that
 void allow_items(bool);  // some stages have none (dw4ce_force.cpp)
-int dress(std::uint32_t squad, std::uint32_t who, int unit);  // says how much life its items give
+int dress(std::uint32_t squad, std::uint32_t who, int unit, bool manual);  // says how much life its items give. manual: the player wears the Bodyguard Manual, which also counts without WEAPON LOOT
 void lead(std::uint32_t squad, std::uint32_t record, const loot::Weapon &);  // who leads it has a weapon of the characters, with all its power
 void first_picture();                            // the squads have been made
 double luck();                                   // of all squads that are there, for what officers leave
@@ -70,6 +70,8 @@ void models_wanted(const ps2::Cpu &);            // those of the weapons the squ
 void battle_over();              // written down, and whoever has got on is told on the page of the results
 void forget();
 void give(const ps2::Cpu &, std::uint32_t who);
+// What the hooks of both games tell: somebody was hit by somebody and may have fallen; out of sight v0 is how much one squad hurts another, and so many of the other fell
+void met(std::uint32_t by, std::uint32_t whom, bool fell), far_met(ps2::Cpu &, std::uint32_t attacker, std::uint32_t other), far_fell(std::uint32_t squad, std::uint32_t many);
 std::uint32_t created(ps2::Cpu &), worked_out(ps2::Cpu &), struck(ps2::Cpu &), far_blow(ps2::Cpu &), far_beaten(ps2::Cpu &), far_leader(ps2::Cpu &);
 
 }  // namespace dw4ce::gear

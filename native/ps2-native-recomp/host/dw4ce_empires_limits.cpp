@@ -40,9 +40,10 @@ enum Var : std::uint32_t {
     List, ListCount, ListShift, ListAt,                                                    // who is near enough to be drawn
     FrameDown, FrameUp, FrameFlags, FrameModels, BarsAt, BarsView, BarsFlag, BarsSecond,   // buffers with a place for each model
     PoolAt, Lights, RoomSideTwo, RoomSide, RoomTwo, Room,
-    RanksA, RanksB, Places, PlacesMarching, LineSquads, LinePeople, BufferA, BufferB
+    RanksA, RanksB, Places, PlacesMarching, LineSquads, LinePeople, BufferA, BufferB,
+    StylesAt, BodiesAt, Officers                                                           // the characters of Samurai Warriors (dw4ce_empires_samurai.cpp)
 };
-enum Flag : std::uint32_t { Large, Crowded };
+enum Flag : std::uint32_t { Large, Crowded, Samurai };
 constexpr std::uint32_t kVars = 0x7C00, kFlags = kVars + 0x1C0, kSize = kVars + 0x1F0;  // kSize: 1 for a battle with the larger tables
 
 void set(Var v, std::uint32_t value) { st32(kVars + v * 4, value); }
@@ -347,6 +348,8 @@ void limits_every_frame() {
     set(Large, big), set(Crowded, s.crowded);
     set(LineSquads, s.crowded ? 0x70 : 0), set(LinePeople, big || s.crowded ? 0x7000 : 0);
 }
+
+void guest_tables(std::uint32_t styles, std::uint32_t bodies, std::uint32_t officers) { set(StylesAt, styles), set(BodiesAt, bodies), set(Officers, officers), set(Samurai, officers != 0); }
 
 void limits_forget() { g_fog = {}, g_allowed = 0; }
 

@@ -70,6 +70,7 @@ int troop_steps() { return static_cast<int>(std::size(kTroops)); }
 int fov_steps() { return (kFovMost - kFov) / kFovStep + 1; }
 int fov_step() { return (settings().fov - kFov) / kFovStep; }
 bool wide() { return widescreen_wanted() && !settings_held(); }
+bool absent(int row) { return running() == Game::Empires && (row == turn_lock || row == defeat_scenes); }
 bool off(int row) { return (row == fx_reach && !settings().shadows) || (row == turn_speed && !settings().turn) || settings_held() && !leads(row) && row != resolution && row != upscaling && row != full_view && row != vsync && row != frame_skip && row != renderer && row != screen_defaults; }  // how the picture gets to the screen is not the game's
 int squad_step() { return settings().squad <= 0 ? 0 : settings().squad < 20 ? 1 : 2; }
 int turn_step() { return static_cast<int>(std::lower_bound(kTurnSpeeds, kTurnSpeeds + kTurnSteps - 1, settings().turn_speed) - kTurnSpeeds); }
@@ -159,7 +160,7 @@ void save() {
                     "# From the SETTINGS page: people in a squad (0: 4 to 6 as in the original), and whether every squad joins the fight at once.\nsquad_size = %d\nmass_battles = %d\n"
                     "# 0: the stick turns you while you attack, as in Empires. 1: attacks turn to the enemy, as in the original Xtreme Legends.\nturn_lock = %d\n"
                     "# 1: the better known officers have weapons and moves that suit them. 0: plain ones, as in the original.\nunique_officers = %d\n"
-                    "# Xtreme Legends only, with the disc of Samurai Warriors Xtreme Legends. 1: its 19 characters have a row of their own on the character select screen. 0: they are not there.\nsamurai = %d\n"
+                    "# With the disc of Samurai Warriors Xtreme Legends. 1: its 19 characters have a row of their own on the character select screen of Xtreme Legends, and in Empires they are officers of the campaign and stand on the select page of its VS MODE. 0: they are not there.\nsamurai = %d\n"
                     "# Your horse comes when you call it, and held down the button also puts you on it: 1 with L3, 2 with up on the D-pad (which then no longer walks), 0 never, as in the original.\nhorse_whistle = %d\n"
                     "# 1: the names and life bars over people near you are always shown. 2: only those of officers, captains and messengers are. 0: they come and go, as in the original.\nnames_and_life = %d\n"
                     "# 1: soldiers of your side have life bars like the enemy's.\nally_bars = %d\n"
@@ -174,10 +175,12 @@ void save() {
                     "# Xtreme Legends only. 1: a scene follows when a well-known enemy officer falls, as in the original. 0: the battle goes on; other scenes stay.\ndefeat_scenes = %d\n"
                     "# When two officers clash, their weapons locked. 1: a bar shows who is winning. 1: the camera goes around them, as in Dynasty Warriors 3. 1: whoever wins throws the enemies around them back.\nclash_bar = %d\nclash_camera = %d\nclash_shockwave = %d\n"
                     "# 1: black bars above and below the scenes of the story, as in the original. 0: the picture goes on there.\nscene_bars = %d\n"
+                    "# 1: a player does not get through the gates that reinforcements come from, as in the original. 0: he does, on foot and on a horse.\ngate_walls = %d\n"
                     "# Xtreme Legends only. 1: weapons with bonuses are found in battle, and everybody can use all of them; they no longer grow with experience.\nweapon_loot = %d\n"
                     "# 1: the 10th and 11th weapons are found like the others, on hard maps. 0: by the conditions of the original.\nrare_weapon_loot = %d\n"
                     "# 1: in Free Mode you choose how hard the map is.\nstage_difficulty = %d\n"
                     "# 1: a force of several squads that grows with your rank, in place of the bodyguards.\nbodyguard_force = %d\n"
+                    "# The same in Empires, where nobody has bodyguards: the squads come on top of the army.\nempires_bodyguards = %d\n"
                     "# From the SOUND page: how many times the original's sounds may play at once.\nsounds_at_once = %d\n"
                     "# And from how many times as far away they are heard, 1 to 4.\nsound_distance = %d\n"
                     "# The second GRAPHICS page, 0 is as in the original: 0 to 3, sunbeams 0 or 1.\nshadows = %d\nshadow_distance = %d\nambient_occlusion = %d\nlighting = %d\nsurfaces = %d\nglow = %d\ncolors = %d\nsunbeams = %d\ndepth_of_field = %d\nanti_aliasing = %d\n"
@@ -189,7 +192,7 @@ void save() {
                     "# 1: the game fills the whole screen (F11 switches too). 2: exclusive, the screen itself is set for the game.\nfull_screen = %d\n"
                     "# To what 2 sets it: size, and pictures a second. 0: the desktop's size, and the best rate for 60 pictures a second (60, 120, 240).\nexclusive_width = %d\nexclusive_height = %d\nexclusive_hertz = %d\n"
                     "# 1: the games show the buttons of an Xbox controller.\nxbox_buttons = %d\n",
-                 s.level_view, s.troop_view, s.troops, s.fov, s.height, s.turn, s.turn_speed, s.center ? 1 : 0, s.center_attack ? 1 : 0, s.power, filter_places(s.filter), s.detail, s.objects, s.squad, s.crowded ? 1 : 0, s.turn_lock ? 1 : 0, s.unique ? 1 : 0, s.samurai ? 1 : 0, s.whistle, s.names, s.ally_bars ? 1 : 0, s.morale_row ? 1 : 0, s.fps_shown ? 1 : 0, s.locked ? 1 : 0, s.bars, s.musou_pause ? 1 : 0, s.charge_reward ? 1 : 0, s.smart_cpu ? 1 : 0, s.fixes ? 1 : 0, s.defeat_scenes ? 1 : 0, s.clash_bar ? 1 : 0, s.clash_camera ? 1 : 0, s.clash_wave ? 1 : 0, s.scene_bars ? 1 : 0, s.loot ? 1 : 0, s.rare_loot ? 1 : 0, s.stage_choice ? 1 : 0, s.force ? 1 : 0, s.sounds, s.reach, s.shadows, s.shadow_reach, s.shade, s.light, s.surfaces, s.glow, s.colors, s.sunbeams, s.lens, s.edges, s.vulkan ? 1 : 0, s.vsync ? 1 : 0, s.fps > 0 ? kFps[std::min(s.fps, kFpsSteps)] : 0, s.frame_skip ? 1 : 0, s.upscaling, full_screen::mode(s.full), full_screen::width.load(), full_screen::height.load(), full_screen::hertz.load(), s.xbox ? 1 : 0);
+                 s.level_view, s.troop_view, s.troops, s.fov, s.height, s.turn, s.turn_speed, s.center ? 1 : 0, s.center_attack ? 1 : 0, s.power, filter_places(s.filter), s.detail, s.objects, s.squad, s.crowded ? 1 : 0, s.turn_lock ? 1 : 0, s.unique ? 1 : 0, s.samurai ? 1 : 0, s.whistle, s.names, s.ally_bars ? 1 : 0, s.morale_row ? 1 : 0, s.fps_shown ? 1 : 0, s.locked ? 1 : 0, s.bars, s.musou_pause ? 1 : 0, s.charge_reward ? 1 : 0, s.smart_cpu ? 1 : 0, s.fixes ? 1 : 0, s.defeat_scenes ? 1 : 0, s.clash_bar ? 1 : 0, s.clash_camera ? 1 : 0, s.clash_wave ? 1 : 0, s.scene_bars ? 1 : 0, s.gate_walls ? 1 : 0, s.loot ? 1 : 0, s.rare_loot ? 1 : 0, s.stage_choice ? 1 : 0, s.force ? 1 : 0, s.empires_force ? 1 : 0, s.sounds, s.reach, s.shadows, s.shadow_reach, s.shade, s.light, s.surfaces, s.glow, s.colors, s.sunbeams, s.lens, s.edges, s.vulkan ? 1 : 0, s.vsync ? 1 : 0, s.fps > 0 ? kFps[std::min(s.fps, kFpsSteps)] : 0, s.frame_skip ? 1 : 0, s.upscaling, full_screen::mode(s.full), full_screen::width.load(), full_screen::height.load(), full_screen::hertz.load(), s.xbox ? 1 : 0);
     std::fclose(f);
 }
 
@@ -264,11 +267,16 @@ static std::string about(int row) {
     case clash_camera: return s.clash_camera ? "The camera circles a clash,\nas in Dynasty Warriors 3." : "The camera stays behind you\nin a clash, as in the original.";
     case clash_shockwave: return s.clash_wave ? "The winner of a clash throws\nback the enemies around." : "Winning a clash pushes only\nthe loser, as in the original.";
     case scene_bars: return s.scene_bars ? "Story scenes have black bars,\nas in the original." : "Story scenes fill\nthe whole picture.";
+    case gate_walls: return s.gate_walls ? "The gates of reinforcements\nhold you, as in the original." : "You can go through the gates\nreinforcements come from.";
+    case to_misc: return std::string("Gates, horse, Musou, clashes\nand more. ") + (s.xbox ? "A" : "X") + " opens it.";
+    case misc_defaults: return "Sets this page back\nto its defaults.";
     case battle_fixes: return s.fixes ? "Mistakes in some attacks\nare corrected." : "Attacks with their mistakes,\nas in the original.";
     case weapon_loot: return s.loot ? "Officers drop weapons that\nanybody can use." : "Weapons grow with experience,\nas in the original.";
     case rare_weapon_loot: return s.rare_loot ? "10th and 11th weapons drop\non hard stages." : "10th and 11th weapons are won\nas in the original.";
     case stage_difficulty: return s.stage_choice ? "Choose how hard a stage is\nin Free Mode." : "Every stage is as hard\nas in the original.";
-    case bodyguard_force: return s.force ? "You lead a force of squads\nthat grows with your rank." : "One squad of bodyguards,\nas in the original.";
+    case bodyguard_force:
+        if (running() == Game::Empires) return s.empires_force ? "Squads of your own follow you.\nChoose them before a battle." : "Your army alone,\nas in the original.";
+        return s.force ? "You lead a force of squads\nthat grows with your rank." : "One squad of bodyguards,\nas in the original.";
     case sound_distance: return "From how far away you hear.\n" + times(s.reach);
     case turn_lock: return s.turn_lock ? "Attacks turn to the enemy,\nas in the original." : "Attacks go where you steer,\nas in Empires.";
     case resolution: return "Sharpness of the picture.\n" + picture_size(scale()) + (scale() <= 1 ? ", the original." : ".");
@@ -316,10 +324,11 @@ bool switched_on(int row) {
     case clash_camera: return s.clash_camera;
     case clash_shockwave: return s.clash_wave;
     case scene_bars: return s.scene_bars;
+    case gate_walls: return s.gate_walls;
     case weapon_loot: return s.loot;
     case rare_weapon_loot: return s.rare_loot;
     case stage_difficulty: return s.stage_choice;
-    case bodyguard_force: return s.force;
+    case bodyguard_force: return running() == Game::Empires ? s.empires_force : s.force;
     default: return false;
     }
 }
@@ -347,7 +356,7 @@ void measure_descriptions(const std::function<int(const std::string &)> &width, 
         std::replace(shown.begin(), shown.end(), '\n', '|');
         std::fprintf(stderr, "[texts] %s row %d, %d lines, %d of %d: %s\n", fits ? "fits" : "TOO LONG", row, lines, widest, most, shown.c_str());
     };
-    for (int row = 0; row <= clash_shockwave; ++row)
+    for (int row = 0; row <= last_row; ++row)
         for (int n = 0; n < 0x20; ++n) {
             Settings &s = chosen();
             s = before, s.original = n & 0x10, s.xbox = n & 8;
@@ -358,7 +367,7 @@ void measure_descriptions(const std::function<int(const std::string &)> &width, 
             s.fov = v ? std::min(kFov + (v - 1) * kFovStep, kFovMost) : kFovMost;
             s.whistle = s.turn = v % 3, s.fps = v % (kFpsSteps + 1), s.turn_speed = kTurnSpeeds[v % kTurnSteps];
             if (row == turn_speed) s.turn = 1;
-            s.clash_bar = s.clash_camera = s.clash_wave = s.scene_bars = s.defeat_scenes = s.morale_row = v & 1;
+            s.clash_bar = s.clash_camera = s.clash_wave = s.scene_bars = s.gate_walls = s.defeat_scenes = s.morale_row = v & 1;
             s.center = s.center_attack = s.crowded = s.turn_lock = s.unique = s.names = s.ally_bars = s.musou_pause = s.charge_reward = s.smart_cpu = s.fixes = s.loot = s.rare_loot = s.stage_choice = s.force = s.vsync = s.frame_skip = s.vulkan = s.full = v & 1, s.bars = 0;
             if (row == effects && v < 4) put_set(s, v);
             if (row == soldiers) for (const int t : kTroops) s.troops = t, look(row);
@@ -397,10 +406,11 @@ bool change(int row, int step) {
     case clash_camera: s.clash_camera = !s.clash_camera; break;
     case clash_shockwave: s.clash_wave = !s.clash_wave; break;
     case scene_bars: s.scene_bars = !s.scene_bars; break;
+    case gate_walls: s.gate_walls = !s.gate_walls; break;
     case weapon_loot: s.loot = !s.loot; break;
     case rare_weapon_loot: s.rare_loot = !s.rare_loot; break;
     case stage_difficulty: s.stage_choice = !s.stage_choice; break;
-    case bodyguard_force: s.force = !s.force; break;
+    case bodyguard_force: (running() == Game::Empires ? s.empires_force : s.force) ^= true; break;
     case horse_whistle: s.whistle = (s.whistle + step + 3) % 3; break;
     case resolution: set_video_scale(static_cast<std::uint32_t>(std::clamp(scale() + step, 1, 4))); break;
     case texture_filter: s.filter = std::clamp(s.filter + step, 0, kFilters); break;
@@ -449,6 +459,11 @@ bool set_defaults(int row) {
         set_fps(s.fps), set_video_scale(1), set_vsync(s.vsync), set_frame_skip(s.frame_skip), set_upscaling(s.upscaling);
         if (!settings_held()) set_widescreen(false);
         break;
+    case kMisc:
+        s.gate_walls = first.gate_walls, s.whistle = first.whistle, s.musou_pause = first.musou_pause, s.charge_reward = first.charge_reward, s.fixes = first.fixes;
+        s.clash_bar = first.clash_bar, s.clash_camera = first.clash_camera, s.clash_wave = first.clash_wave;
+        if (running() == Game::Xl) s.turn_lock = first.turn_lock, s.defeat_scenes = first.defeat_scenes;  // Empires has no such rows
+        break;
     default: return false;
     }
     return true;
@@ -457,10 +472,10 @@ void set_battle_defaults() {
     if (settings_held()) return;
     Settings &s = chosen();
     const Settings first;
-    s.squad = first.squad, s.crowded = first.crowded, s.turn_lock = first.turn_lock, s.unique = first.unique, s.whistle = first.whistle;
-    s.names = first.names, s.ally_bars = first.ally_bars, s.bars = first.bars, s.morale_row = first.morale_row, s.musou_pause = first.musou_pause, s.charge_reward = first.charge_reward, s.smart_cpu = first.smart_cpu, s.fixes = first.fixes;
-    s.clash_bar = first.clash_bar, s.clash_camera = first.clash_camera, s.clash_wave = first.clash_wave;
-    if (running() == Game::Xl) s.loot = first.loot, s.rare_loot = first.rare_loot, s.stage_choice = first.stage_choice, s.defeat_scenes = first.defeat_scenes, s.force = first.force;  // Empires has no such rows
+    s.squad = first.squad, s.crowded = first.crowded, s.unique = first.unique, s.smart_cpu = first.smart_cpu;  // (MISCELLANEOUS has a DEFAULT of its own)
+    s.names = first.names, s.ally_bars = first.ally_bars, s.bars = first.bars, s.morale_row = first.morale_row;
+    if (running() == Game::Xl) s.loot = first.loot, s.rare_loot = first.rare_loot, s.stage_choice = first.stage_choice, s.force = first.force;  // Empires has no such rows
+    else s.empires_force = first.empires_force;
 }
 void set_sound_defaults() {
     if (!settings_held()) chosen().sounds = Settings{}.sounds, chosen().reach = Settings{}.reach;
@@ -478,7 +493,7 @@ constexpr std::uint32_t kEffectsPixels = kMenu + 0x84, kEffectsHeight = kMenu + 
 constexpr std::uint32_t kSettingsPixels = kMenu + 0x8C, kSettingsHeight = kMenu + 0x90;  // our rows of the Settings page, and the words of their choices
 
 constexpr std::uint32_t kDetailPixels = kMenu + 0x9C, kDetailHeight = kMenu + 0xA0;
-constexpr std::uint32_t kClashPixels = kMenu + 0xA4, kClashHeight = kMenu + 0xA8;        // the names of the rows about a clash and that of SCENE BARS
+constexpr std::uint32_t kMiscPixels = kMenu + 0xA4, kMiscHeight = kMenu + 0xA8;        // the page MISCELLANEOUS
 constexpr std::uint32_t kScreenPixels = kMenu + 0x94, kScreenHeight = kMenu + 0x98;      // the third page
 constexpr std::uint32_t kOpen = 0x05F00000, kRows = 0x05F00004, kRow = 0x05F00008;  // which page is open; rows of the list; row of the page
 constexpr std::uint32_t kGraphicsPage = 1, kSettingsPage = 2;
@@ -490,27 +505,27 @@ constexpr std::uint32_t kList = 0x4610, kListRow = 0x98FC, kFade = 0x9870;
 constexpr std::uint32_t kPressed = 0x362D18, kRepeated = 0x362D1C;  // buttons of player 1
 
 constexpr std::uint32_t kState = 11, kScreenAdjust = 3;  // our state number in the menu, and the one our row stands below
-constexpr int kLabelRow = 30, kCell = 96, kWideCell = 124, kCellRow = 32, kPageTbp = 0x2580, kWordAtLabel = 132;  // from there on EXCLUSIVE stands beside BUTTONS and DEFAULT (AT_LABEL in build_menu.py)
-enum Word { normal, large, huge, no, yes, narrow_picture, wide_picture, fsr, ps2_buttons, xbox_buttons, directx, with_l3 = 5, with_up, invert = 5, by_squad, like_dw2, only_named };  // the words of the choices; with_l3 and with_up are those of HORSE WHISTLE on the Settings page, invert is on the first page
+constexpr int kLabelRow = 30, kCell = 96, kWideCell = 124, kCellRow = 32, kPageTbp = 0x2580, kWordAtLabel = 132, kMoraleAt = 152;  // from there on EXCLUSIVE stands beside BUTTONS and DEFAULT (AT_LABEL in build_menu.py)
+enum Word { normal, large, huge, no, yes, narrow_picture, wide_picture, fsr, ps2_buttons, xbox_buttons, directx, with_l3 = 5, with_up, invert = 5, by_squad = 5, like_dw2, only_named };  // the words of the choices; with_l3 and with_up are on MISCELLANEOUS, invert on the first page, the last three on the Settings page
 
 using namespace graphics;
 using namespace draw;
 
 // where a row of the pages stands: the last one apart
 constexpr int label_y(int row) { return resets(row) ? 360 : 86 + (row - first_of(page_of(row))) * (page_of(row) >= 3 ? 22 : 30); }  // the last two are long, and the box with the words begins below them
-// The lettering is in six pictures, each made of a list in build_menu.py, whose order this is: what is on the first page, the camera, the SOUND page and two of the SETTINGS page; the effects
-// and one more of the SETTINGS page; the system; the other rows of the SETTINGS page; the detail; its fifth set, and SCENE BARS of the camera
-enum Letters { first_page, second_page, third_page, settings_rows, detail_page, clash_rows };
+// The lettering is in six pictures, each made of a list in build_menu.py, whose order this is: the first page, the camera and the SOUND page; the effects; the system; our rows of the SETTINGS page;
+// the detail; MISCELLANEOUS
+enum Letters { first_page, second_page, third_page, settings_rows, detail_page, misc_page };
 constexpr int kReachAt = 84;
 const std::vector<int> kSheets[] = {
-    {to_camera, to_detail, to_effects, to_system, field_of_view, camera_height, turn_camera, turn_speed, center_camera, attack_centering, camera_defaults, sounds_at_once, sound_distance, ally_bars, health_bars, enemy_morale},
-    {effects, fx_shadows, fx_reach, fx_shade, fx_light, fx_surfaces, fx_glow, fx_sunbeams, fx_lens, fx_colors, fx_edges, fx_defaults, defeat_scenes},
+    {to_camera, to_detail, to_effects, to_system, field_of_view, camera_height, turn_camera, turn_speed, center_camera, attack_centering, camera_defaults, sounds_at_once, sound_distance, scene_bars},
+    {effects, fx_shadows, fx_reach, fx_shade, fx_light, fx_surfaces, fx_glow, fx_sunbeams, fx_lens, fx_colors, fx_edges, fx_defaults},
     {resolution, upscaling, aspect, full_view, vsync, fps_unlock, frame_skip, renderer, cpu_power, buttons, screen_defaults},
-    {squad_size, mass_battles, turn_lock, unique_officers, horse_whistle, names_and_life, musou_pause, charge_reward, smarter_cpu, battle_fixes, weapon_loot, rare_weapon_loot, stage_difficulty, bodyguard_force},
+    {squad_size, mass_battles, unique_officers, smarter_cpu, to_misc, names_and_life, health_bars, ally_bars, enemy_morale, weapon_loot, rare_weapon_loot, stage_difficulty, bodyguard_force},
     {level_view, troop_view, soldiers, detail_distance, scenery_detail, texture_filter, detail_defaults},
-    {clash_bar, clash_camera, clash_shockwave, scene_bars}};
-constexpr int beside(int row) { return row == enemy_morale ? camera_defaults : row == fx_reach ? fx_glow : -1; }  // in whose line it stands (BESIDE there)
-constexpr Letters kPageSheets[] = {first_page, first_page, detail_page, second_page, third_page};
+    {gate_walls, horse_whistle, musou_pause, charge_reward, battle_fixes, clash_bar, clash_camera, clash_shockwave, turn_lock, defeat_scenes, misc_defaults}};
+constexpr int beside(int row) { return row == enemy_morale ? ally_bars : row == fx_reach ? fx_glow : -1; }  // in whose line it stands (BESIDE there)
+constexpr Letters kPageSheets[] = {first_page, first_page, detail_page, second_page, third_page, misc_page};
 int lines_of(Letters sheet) { return static_cast<int>(std::count_if(kSheets[sheet].begin(), kSheets[sheet].end(), [](int r) { return beside(r) < 0; })); }  // the words of the choices are below them
 struct Label {
     Letters sheet;
@@ -529,17 +544,16 @@ Label label_of(int row) {
 }
 Letters sheet_of(int row) { return label_of(row).sheet; }
 draw::Box label_box(int row) {  // where it is in its picture
-    const int x = row == enemy_morale ? kWordAtLabel : row == fx_reach ? kReachAt : 0;
-    const int to = row == camera_defaults || row == buttons || row == screen_defaults ? kWordAtLabel : row == fx_glow ? kReachAt : 256;  // MORALE, EXCLUSIVE in grey and in yellow, SHADOW DISTANCE begin there
+    const int x = row == enemy_morale ? kMoraleAt : row == fx_reach ? kReachAt : 0;
+    const int to = row == ally_bars ? kMoraleAt : row == buttons || row == screen_defaults ? kWordAtLabel : row == fx_glow ? kReachAt : 256;  // MORALE, EXCLUSIVE in grey and in yellow, SHADOW DISTANCE begin there
     return {x, label_of(row).line * kLabelRow, to - x, kLabelRow};
 }
 std::uint32_t end_of(int row) { return ld32(kEnds + static_cast<std::uint32_t>(label_of(row).number) * 4); }  // and its width
 
-// The Settings page: the game's rows are DIFFICULTY, EVENTS and DEFAULT, ours up to five before the last. We have five pages of them: L1 and R1 change them over
+// The Settings page: the game's rows are DIFFICULTY, EVENTS and DEFAULT, ours up to five before the last. We have three pages of them: L1 and R1 change them over
 enum SettingsRow { difficulty, events, our_first, our_last = our_first + 4, settings_default };
-constexpr int kOurs = our_last - our_first + 1, kOurSets = 5;
-constexpr int kOrder[kOurSets][kOurs] = {{squad_size, mass_battles, turn_lock, unique_officers, horse_whistle}, {names_and_life, health_bars, ally_bars, enemy_morale, -1}, {musou_pause, charge_reward, smarter_cpu, battle_fixes, defeat_scenes},
-                                         {weapon_loot, rare_weapon_loot, stage_difficulty, bodyguard_force, -1}, {clash_bar, clash_camera, clash_shockwave, -1, -1}};  // -1: not there
+constexpr int kOurs = our_last - our_first + 1, kOurSets = 3;
+constexpr int kOrder[kOurSets][kOurs] = {{squad_size, mass_battles, unique_officers, smarter_cpu, to_misc}, {names_and_life, health_bars, ally_bars, enemy_morale, -1}, {weapon_loot, rare_weapon_loot, stage_difficulty, bodyguard_force, -1}};  // -1: not there
 int g_our_set = 0;
 int g_enters = -1;  // whether the line at the foot of GRAPHICS speaks of Enter or of Change
 constexpr int kSettingsRows = 8, kSettingsY[kSettingsRows] = {88, 158, 189, 220, 251, 282, 313, 344}, kChoiceX[3] = {285, 370, 455}, kSquadX[3] = {285, 377, 464};
@@ -551,7 +565,7 @@ std::uint32_t grey(int row, std::uint32_t alpha) { return off(row) ? alpha * 3 /
 
 // A state saved by an older build brings that build's lettering along, which has other rows: the file's is put back
 void renew_lettering() {
-    constexpr std::uint32_t kVersion = 33;  // build_menu.py's
+    constexpr std::uint32_t kVersion = 34;  // build_menu.py's
     static bool tried = false;
     if (tried || (ld32(kMenu) != kMagic && ld32(kOldMenu) != kMagic) || ld32(kMenu + 4) == kVersion) return;  // (it lay elsewhere up to version 1.2)
     std::FILE *f = os::open(g_options.game_dir + "/menu.bin", "rb");
@@ -620,7 +634,7 @@ void panel(Packet &p, Box b, std::uint32_t alpha) {
 std::uint64_t send_letters(Letters which = first_page) {
     if (which == settings_rows) upload(own_upload(4, 47, ld32(kSettingsPixels), 256, ld32(kSettingsHeight), true, ld32(kPageClut), kPageTbp));
     else if (which == detail_page) upload(own_upload(6, 47, ld32(kDetailPixels), 256, ld32(kDetailHeight), true, ld32(kPageClut), kPageTbp));
-    else if (which == clash_rows) upload(own_upload(7, 47, ld32(kClashPixels), 256, ld32(kClashHeight), true, ld32(kPageClut), kPageTbp));
+    else if (which == misc_page) upload(own_upload(7, 47, ld32(kMiscPixels), 256, ld32(kMiscHeight), true, ld32(kPageClut), kPageTbp));
     else if (which == third_page) upload(own_upload(5, 47, ld32(kScreenPixels), 256, ld32(kScreenHeight), true, ld32(kPageClut), kPageTbp));
     else if (which == second_page) upload(own_upload(3, 47, ld32(kEffectsPixels), 256, ld32(kEffectsHeight), true, ld32(kPageClut), kPageTbp));
     else upload(own_upload(0, 47, ld32(kPagePixels), 256, ld32(kPageHeight), true, ld32(kPageClut), kPageTbp));
@@ -656,7 +670,7 @@ void page_number(Packet &p, int page, int of, std::uint32_t alpha) {
 
 void page_name(Packet &p, int page, std::uint32_t alpha) {
     const bool xbox = settings().xbox;
-    if (page) line(p, std::string(xbox ? "LB / RB:  " : "L1 / R1:  ") + kPageNames[page], xbox ? 424 : 444, 36, xbox ? 210 : 190, alpha);
+    if (page && page != kMisc) line(p, std::string(xbox ? "LB / RB:  " : "L1 / R1:  ") + kPageNames[page], xbox ? 424 : 444, 36, xbox ? 210 : 190, alpha);
 }
 
 void draw_page() {
@@ -669,7 +683,7 @@ void draw_page() {
     const std::uint64_t letters = send_letters(sheet);
     Packet a(kPackets + buffer * kPacketRoom);
     for (int i = first; i < end; ++i)
-        if (i != scene_bars) sprite(a, letters, label_box(i), {74, label_y(i), label_box(i).w, kLabelRow}, grey(i, alpha));
+        sprite(a, letters, label_box(i), {74, label_y(i), label_box(i).w, kLabelRow}, grey(i, alpha));
     for (int i = first; i < end; ++i) underline(a, lines, 88, label_y(i), alpha);
     const auto choice = [&](int r, int place, Word w, bool chosen) { word(a, letters, kChoiceX[place], label_y(r), w, chosen, grey(r, alpha), sheet); };
     if (which == 3) {
@@ -690,18 +704,14 @@ void draw_page() {
         on_or_off(a, letters, label_y(center_camera), settings().center, grey(center_camera, alpha));
         on_or_off(a, letters, label_y(attack_centering), settings().center_attack, grey(attack_centering, alpha));
         on_or_off(a, letters, label_y(scene_bars), settings().scene_bars, grey(scene_bars, alpha));
+    } else if (which == kMisc) {
+        for (int r = first; r < end - 1; ++r)
+            if (r != horse_whistle) on_or_off(a, letters, label_y(r), switched_on(r), grey(r, alpha), sheet);
+        for (int i = 0; i < 3; ++i) word(a, letters, kSquadX[i], label_y(horse_whistle), i == 2 ? no : i ? with_up : with_l3, s.whistle == (i + 1) % 3, grey(horse_whistle, alpha), sheet);
     }
     std::uint32_t quads = a.close();
     link(a.start, quads);
-    std::uint32_t done = a.at;
-    if (which == 1) {  // SCENE BARS has its name in the picture of the rows about a clash
-        const std::uint64_t names = send_letters(clash_rows);
-        Packet m((done + 0x3F) & ~0x3Fu);
-        sprite(m, names, label_box(scene_bars), {74, label_y(scene_bars), 256, kLabelRow}, grey(scene_bars, alpha));
-        quads = m.close();
-        link(m.start, quads);
-        done = m.at;
-    }
+    const std::uint32_t done = a.at;
 
     for (const int picture : {8, 2, 3}) upload(w + kUpload + picture * kUploadSize);
     Packet b((done + 0x3F) & ~0x3Fu);
@@ -737,50 +747,20 @@ void draw_settings() {
     const std::uint64_t letters = send_letters(settings_rows);
     Packet a(kPackets + buffer * kPacketRoom);
     const Settings &s = settings();
-    bool others = false;  // names from the other picture
     for (std::uint32_t r = our_first; ours(r) && !unused(r); ++r) {
-        if (sheet_of(setting_of(r)) == settings_rows) sprite(a, letters, label_box(setting_of(r)), {74, kSettingsY[r], 256, kLabelRow}, grey(setting_of(r), alpha));
-        else if (sheet_of(setting_of(r)) == first_page) others = true;  // (an empty packet breaks all that follow)
-        underline(a, lines, kSettingsY[0], kSettingsY[r], alpha);
         const int which = setting_of(r), y = kSettingsY[r];
-        if (which == squad_size) for (int i = 0; i < 3; ++i) word(a, letters, kSquadX[i], y, static_cast<Word>(normal + i), squad_step() == i, grey(which, alpha), settings_rows);
-        else if (which == horse_whistle) for (int i = 0; i < 3; ++i) word(a, letters, kSquadX[i], y, i == 2 ? no : i ? with_up : with_l3, s.whistle == (i + 1) % 3, grey(which, alpha), settings_rows);
-        else if (which == enemy_morale) word(a, letters, kSquadX[0], y, normal, !s.morale_row, grey(which, alpha), settings_rows);  // DW2 likewise
-        else if (which == health_bars) word(a, letters, kSquadX[0], y, normal, !s.bars, grey(which, alpha), settings_rows);  // the other two words are in the other picture
-        else if (which == names_and_life) word(a, letters, kSquadX[0], y, yes, s.names == 1, grey(which, alpha), settings_rows), word(a, letters, kSquadX[2], y, no, !s.names, grey(which, alpha), settings_rows);  // and NAMED between them
-        else on_or_off(a, letters, y, switched_on(which), grey(which, alpha), settings_rows);
+        const auto one_of = [&](int place, Word what, bool is) { word(a, letters, kSquadX[place], y, what, is, grey(which, alpha), settings_rows); };
+        sprite(a, letters, label_box(which), {74, y, label_box(which).w, kLabelRow}, grey(which, alpha));
+        underline(a, lines, kSettingsY[0], y, alpha);
+        if (which == squad_size) for (int i = 0; i < 3; ++i) one_of(i, static_cast<Word>(normal + i), squad_step() == i);
+        else if (which == enemy_morale) one_of(0, normal, !s.morale_row), one_of(1, like_dw2, s.morale_row);
+        else if (which == health_bars) one_of(0, normal, !s.bars), one_of(1, by_squad, s.bars == 1), one_of(2, like_dw2, s.bars == 2);
+        else if (which == names_and_life) one_of(0, yes, s.names == 1), one_of(1, only_named, s.names == 2), one_of(2, no, !s.names);
+        else if (which != to_misc) on_or_off(a, letters, y, switched_on(which), grey(which, alpha), settings_rows);
     }
     std::uint32_t quads = a.close();
     link(a.start, quads);
-    Packet n((a.at + 0x3F) & ~0x3Fu);
-    if (others) {
-        const std::uint64_t names = send_letters(first_page);
-        for (std::uint32_t r = our_first; ours(r) && !unused(r); ++r)
-            if (sheet_of(setting_of(r)) == first_page) sprite(n, names, label_box(setting_of(r)), {74, kSettingsY[r], label_box(setting_of(r)).w, kLabelRow}, grey(setting_of(r), alpha));
-        for (std::uint32_t r = our_first; ours(r) && !unused(r); ++r)
-            if (setting_of(r) == names_and_life) word(n, names, kSquadX[1], kSettingsY[r], only_named, s.names == 2, grey(names_and_life, alpha));
-            else if (setting_of(r) == enemy_morale) word(n, names, kSquadX[1], kSettingsY[r], like_dw2, s.morale_row, grey(enemy_morale, alpha));
-            else if (setting_of(r) == health_bars)
-                for (int i = 1; i < 3; ++i) word(n, names, kSquadX[i], kSettingsY[r], i == 1 ? by_squad : like_dw2, s.bars == i, grey(health_bars, alpha));
-        quads = n.close();
-        link(n.start, quads);
-    }
-    std::uint32_t done = n.at;
-    if (g_our_set == 2) {  // DEFEAT SCENES: its name is the last one in the picture of the effects
-        const std::uint64_t names = send_letters(second_page);
-        Packet m((done + 0x3F) & ~0x3Fu);
-        sprite(m, names, label_box(defeat_scenes), {74, kSettingsY[our_last], 256, kLabelRow}, grey(defeat_scenes, alpha));
-        quads = m.close();
-        link(m.start, quads);
-        done = m.at;
-    } else if (sheet_of(setting_of(our_first)) == clash_rows) {  // the last set has all its names in a picture of its own
-        const std::uint64_t names = send_letters(clash_rows);
-        Packet m((done + 0x3F) & ~0x3Fu);
-        for (std::uint32_t r = our_first; ours(r) && !unused(r); ++r) sprite(m, names, label_box(setting_of(r)), {74, kSettingsY[r], 256, kLabelRow}, grey(setting_of(r), alpha));
-        quads = m.close();
-        link(m.start, quads);
-        done = m.at;
-    }
+    const std::uint32_t done = a.at;
     upload(w + kUpload + 8 * kUploadSize);
     Packet b((done + 0x3F) & ~0x3Fu);
     if (ours(row)) said(b, setting_of(row), alpha);
@@ -889,6 +869,10 @@ std::uint32_t settings_input(Cpu &c) {
     if (pressed & 0x1000) return save(), 0;
     if (pressed & 0x4000) {
         if (row == settings_default) set_battle_defaults();
+        if (ours(row) && setting_of(row) == to_misc) {  // a page of its own, the one GRAPHICS has its rows on
+            st32(kOpen, kGraphicsPage), st32(kRow, first_of(kMisc)), g_enters = -1;
+            return with_sound(c, 3);
+        }
         return ours(row) ? 0x62C534 : 0;
     }
     if (repeated & 0x50) {
@@ -897,7 +881,7 @@ std::uint32_t settings_input(Cpu &c) {
         st32(kRow, row);
         st32(ld32(kWork) + kSettingsRow, row == settings_default ? 2 : row == difficulty ? 0 : 1);
         Guest g(c);
-        g.arg(0, row == settings_default ? 0x1D : 0x1E), g.arg(1, 0x10), g.arg(2, 1), g.call(0x1B0660);  // the line at the foot of the picture
+        g.arg(0, row == settings_default || (ours(row) && setting_of(row) == to_misc) ? 0x1D : 0x1E), g.arg(1, 0x10), g.arg(2, 1), g.call(0x1B0660);  // the line at the foot of the picture
         return with_sound(c, 0);
     }
     if (pressed & 0xC00) {  // L1, R1: our other rows
@@ -933,6 +917,12 @@ std::uint32_t input(Cpu &c) {
     } else if (pressed & 0x1000) {
         save();
         if (!page_was) return 0;  // the page's own way out
+        if (page_was == kMisc) {  // back to SETTINGS, where it was opened
+            std::uint32_t at = our_first;
+            for (g_our_set = 0; at < our_last && setting_of(at) != to_misc;) ++at;
+            st32(kOpen, kSettingsPage), st32(kRow, at);
+            return with_sound(c, 4);
+        }
         st32(kRow, static_cast<std::uint32_t>(page_was - 1)), sound = 4;  // back to the names
     } else if (repeated & 0x50) {
         st32(kRow, static_cast<std::uint32_t>(next_row(row, repeated & 0x40 ? 1 : -1)));
@@ -1133,6 +1123,7 @@ void open_settings(const std::string &path) {
         else if (n == "morale_row") s.morale_row = value != 0;
         else if (n == "clash_bar") s.clash_bar = value != 0;
         else if (n == "scene_bars") s.scene_bars = value != 0;
+        else if (n == "gate_walls") s.gate_walls = value != 0;
         else if (n == "clash_camera") s.clash_camera = value != 0;
         else if (n == "clash_shockwave") s.clash_wave = value != 0;
         else if (n == "health_bars") s.bars = std::clamp(static_cast<int>(value), 0, 2);
@@ -1144,6 +1135,7 @@ void open_settings(const std::string &path) {
         else if (n == "rare_weapon_loot") s.rare_loot = value != 0;
         else if (n == "stage_difficulty") s.stage_choice = value != 0;
         else if (n == "bodyguard_force") s.force = value != 0;
+        else if (n == "empires_bodyguards") s.empires_force = value != 0;
         else if (n == "battle_fixes") s.fixes = value != 0;
         else if (n == "defeat_scenes") s.defeat_scenes = value != 0;
         else if (n == "sounds_at_once") s.sounds = std::clamp(value, 1, kMostSounds);

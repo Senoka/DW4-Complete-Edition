@@ -596,7 +596,7 @@ def land(b):
 
 
 def walls(b):
-    """.lb -> part 9: lines nobody gets over: 16 x 16 squares of 10,000, x first, pairs of points, closed by 9999. (A line stops who comes from its left: both ways here.)"""
+    """.lb -> part 9: lines nobody gets over: 16 x 16 squares of 10,000, x first, pairs of points, closed by 9999. (A line stops who comes from its left: the walls stand here both ways.)"""
     p, near = 16, [[] for _ in range(256)]
     for _ in range(U('<I', b, 12)[0]):
         k, = U('<I', b, p)
@@ -618,8 +618,12 @@ def walls(b):
             p += 12
             i += 1
         for (a, _), (c, kind) in zip(pts, pts[1:]):
-            if kind == 0 and (a[0], a[2]) != (c[0], c[2]):       # (1 stops only some, 2 only riders)
-                line = struct.pack('<16f', a[0], -1000, a[2], 1, c[0], -1000, c[2], 1, c[0], -1000, c[2], 1, a[0], -1000, a[2], 1)
+            # Whom a line stops (DW2's 0x24F598 and who calls it): 0 everybody, 1 the player alone, on foot and on a horse, 2 riders. 1 lies across every way reinforcements come in by, 5,000 before the
+            # edge, and holds only who goes out (0x250460). Left out up to 1.29.1: he could walk off the land. Riders are not asked for here
+            if kind < 2 and (a[0], a[2]) != (c[0], c[2]):
+                line = struct.pack('<8f', a[0], -1000, a[2], 1, c[0], -1000, c[2], 1)
+                if kind == 0:
+                    line += struct.pack('<8f', c[0], -1000, c[2], 1, a[0], -1000, a[2], 1)
                 for x in range(int(min(a[0], c[0]) // 10000), int(max(a[0], c[0]) // 10000) + 1):
                     for z in range(int(min(a[2], c[2]) // 10000), int(max(a[2], c[2]) // 10000) + 1):
                         if 0 <= x < 16 and 0 <= z < 16:

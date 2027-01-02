@@ -14,7 +14,9 @@
 
 #include "dw4ce.hpp"
 #include "dw4ce_addresses.hpp"
+#include "dw4ce_dw5.hpp"
 #include "dw4ce_guest.hpp"
+#include "dw4ce_guest_where.hpp"
 #include "dw4ce_swmoves.hpp"
 
 #include "ps2/memory.hpp"
@@ -62,18 +64,19 @@ void put(std::uint32_t at, float v) { st32(at, std::bit_cast<std::uint32_t>(v));
 bool wanted() {
     static int left = 0;
     static const char test = [] { const char *v = std::getenv("DW4_SWSLOW"); return v ? *v : ' '; }();
-    left = swmoves::lasts(0) || swmoves::lasts(1) ? 30 : std::max(left - 1, 0);
+    left = swmoves::anybody() ? 30 : std::max(left - 1, 0);
     return test != '0' && (left > 0 || test == '2');
 }
+std::uint32_t first_player() { return guests::at().first_player ? guests::at().first_player : ld32(0x36267C) - 4u; }
 // Somebody the slowness is for
 bool of_those(std::uint32_t man) {
     const std::uint32_t who = ld32(man + kWho);
-    if (who < kOfficers || who - (ld32(0x36267C) - 4u) < 2) return false;
+    if (who < kOfficers || who - first_player() < 2) return false;
     if (who >= kHorsesEnd) return true;
     const std::uint32_t rider = ld8_wide(man + kCarries);
     return rider == kNobody || of_those(character(rider));
 }
-std::uint32_t everybody() { return std::min(ld32(0x3623C4), kMost); }  // with the horses
+std::uint32_t everybody() { return std::min(ld32(here().characters + 4), kMost); }  // with the horses
 bool there(std::uint32_t i) { return ld8_wide(character(i) + kIndex) == i; }
 bool slow(std::uint32_t i) { return g_on && i < kMost && of_those(character(i)); }
 std::uint32_t number_of(std::uint32_t man) { return (man - ld32(here().characters)) / here().character_size; }
@@ -115,7 +118,7 @@ void all_fall(Cpu &c) {
         const std::uint32_t man = character(i);
         if (!g[i].hit || !there(i) || static_cast<std::int16_t>(ld16(man + kLife)) <= 0 || ld32(ld32(man + kRow)) & (kInTheAir | kRiding)) continue;
         Guest g2(c);
-        g2.argf(0, 0), g2.arg(0, kFallings[static_cast<std::uint32_t>(std::rand()) % std::size(kFallings)]), g2.arg(1, i), g2.call(0x1C4F90);
+        g2.argf(0, 0), g2.arg(0, kFallings[static_cast<std::uint32_t>(std::rand()) % std::size(kFallings)]), g2.arg(1, i), g2.call(here().motion_begins);
         put(man + kStands, static_cast<float>(std::rand() % 5)), ++how_many;
     }
     if (std::getenv("DW4_DW5_LOG")) std::fprintf(stderr, "[swslow] frame %llu: over, %u fall\n", static_cast<unsigned long long>(frame_count()), how_many);
@@ -132,7 +135,7 @@ std::uint32_t begins(Cpu &c) {
     if (on && std::getenv("DW4_DW5_LOG")) {
         std::uint32_t slowed = 0, all = 0;
         for (std::uint32_t i = 0; i < everybody(); ++i) all += there(i), slowed += there(i) && slow(i);
-        std::fprintf(stderr, "[swslow] frame %llu: begins, %u of %u are slow (players from %X)\n", static_cast<unsigned long long>(frame_count()), slowed, all, ld32(0x36267C) - 4u);
+        std::fprintf(stderr, "[swslow] frame %llu: begins, %u of %u are slow (players from %X)\n", static_cast<unsigned long long>(frame_count()), slowed, all, first_player());
         for (std::uint32_t i = 0; i < everybody() && i < 24; ++i)
             if (there(i)) std::fprintf(stderr, "[swslow] %u is %X, slow %d, carries %u\n", i, ld32(character(i) + kWho), slow(i), ld8_wide(character(i) + kCarries));
     }
@@ -152,7 +155,7 @@ std::uint32_t goes_on(Cpu &c) {
         if (!real(man + kTurns)) return;
         const float speed = real(man + kSpeed);
         put(man + kSpeed, speed * kShare);
-        other(c, 0x1C52E0, man);
+        other(c, guests::at().turns, man);
         put(man + kSpeed, speed);
     };
     if (++s.part < kPart) {
@@ -161,7 +164,7 @@ std::uint32_t goes_on(Cpu &c) {
         s.part = 0;
         const float turns = real(man + kTurns);
         const std::uint32_t move = ld16(man + kMove);
-        put(man + kTurns, 0), itself(c, 0x1C0190);
+        put(man + kTurns, 0), itself(c, guests::at().goes_on);
         if (ld16(man + kMove) == move && real(man + kTurns) == 0) put(man + kTurns, turns), turn();
     }
     s.move = ld16(man + kMove), s.picture = ld32(man + kPicture);
@@ -188,14 +191,14 @@ std::uint32_t walks_by(Cpu &c, std::uint32_t routine) {
     for (std::size_t k = 0; k < was.size(); ++k) put(man + kAll[k], k == 0 && !g[i].part ? was[k] * 0.5f : was[k]);  // (a push is half as strong after every step)
     return back(c);
 }
-std::uint32_t walks(Cpu &c) { return walks_by(c, 0x1D8AA0); }
-std::uint32_t rides(Cpu &c) { return walks_by(c, 0x1D90D0); }
+std::uint32_t walks(Cpu &c) { return walks_by(c, guests::at().walks); }
+std::uint32_t rides(Cpu &c) { return walks_by(c, guests::at().rides); }
 
 namespace {
 // DW4_SWSLOW_AIR=1: everybody who is in the air and everything that flies, in every picture
 void tell_air() {
     static const bool on = std::getenv("DW4_SWSLOW_AIR") != nullptr;
-    if (!on || !ld32(0x3623C0)) return;
+    if (!on || !ld32(here().characters)) return;
     const auto now = static_cast<unsigned long long>(frame_count());
     std::uint32_t lives = 0;
     for (std::uint32_t i = 0; i < everybody(); ++i) lives += there(i) ? static_cast<std::uint32_t>(std::max<int>(0, static_cast<std::int16_t>(ld16(character(i) + kLife)))) : 0;
@@ -203,7 +206,7 @@ void tell_air() {
     std::fill(std::begin(g_asked), std::end(g_asked), 0);
     for (std::uint32_t i = 0; i < everybody(); ++i)
         if (const std::uint32_t man = character(i); there(i) && ld32(ld32(man + kRow)) & kInTheAir) std::fprintf(stderr, "[air] %llu %u %u %.2f %.1f %.2f who %X slow %d part %d was %.2f carries %u back %X row %X\n", now, i, ld16(man + kMove), static_cast<double>(real(man + kPicture)), static_cast<double>(real(man + 0x94)), static_cast<double>(real(man + kFalls)), ld32(man + kWho), slow(i), g[i].part, static_cast<double>(g[i].falls), ld8_wide(man + kCarries), ld32(man + 0x1A0), ld32(ld32(man + kRow)));
-    if (const std::uint32_t all = ld32(0x362400))
+    if (const std::uint32_t all = ld32(guests::at().things))
         for (std::uint32_t i = 0; i < kThings; ++i)
             if (const std::uint32_t it = all + i * kThing; ld8(it + 0x56)) std::fprintf(stderr, "[fly] %llu %u %u %X %d %.1f %.1f %.1f\n", now, i, ld32(it + 0x4C), ld8(it + 0x5A), ld16(it + 0x50), static_cast<double>(real(it + 0x20)), static_cast<double>(real(it + 0x24)), static_cast<double>(real(it + 0x28)));
 }
@@ -229,18 +232,18 @@ std::uint32_t after_ground(Cpu &) {
 // 0x1D7650 (a0 the number of his record): how he stands in this picture
 std::uint32_t stands(Cpu &c) {
     if (t_inside || !g_on) return 0;
-    const std::uint32_t all = ld32(0x3623C0) >= 0x2000000 ? 0x7619DC0u : 0x559DC0u, i = ld32(all + c.r[4].w[0] * 0x40 + 0x28);
+    const std::uint32_t all = drawing_records(), i = ld32(all + c.r[4].w[0] * 0x40 + 0x28);
     if (i == kNobody || !again(i) || real(character(i) + kStands) > 0) return 0;
     const std::uint32_t at = character(i) + kPicture, was = ld32(at);
     put(at, real(at) + real(character(i) + kSpeed) * kShare * static_cast<float>(g[i].part));
-    itself(c, 0x1D7650);
+    itself(c, guests::at().stands);
     st32(at, was);
     return back(c);
 }
 
 // 0x1E2D20: what flies
 std::uint32_t flies(Cpu &c) {
-    const std::uint32_t all = ld32(0x362400);
+    const std::uint32_t all = ld32(guests::at().things);
     if (t_inside || !g_on || !all) return 0;
     static std::uint32_t pictures = 0;
     const bool step = ++pictures % kPart == 0;
@@ -251,7 +254,7 @@ std::uint32_t flies(Cpu &c) {
         of[i] = ld8(it + 0x56) && who < kMost && who != kNobody && slow(who);
         if (of[i]) std::memcpy(was[i].data(), g_ram + it, sizeof was[i]);
     }
-    itself(c, 0x1E2D20);
+    itself(c, guests::at().flies);
     for (std::uint32_t i = 0; i < kThings; ++i) {
         const std::uint32_t it = all + i * kThing;
         if (!of[i] || !ld8(it + 0x56) || ld32(it + 0x4C) != was[i][0x4C / 4]) continue;
@@ -283,9 +286,9 @@ std::uint32_t meets(Cpu &c) {
 std::uint32_t struck(Cpu &c) {
     const std::uint32_t from = c.r[5].w[0], man = c.r[6].w[0];
     if (t_inside || !g_on || c.r[10].w[0] || c.r[11].w[0]) return 0;
-    const std::uint32_t p = from == kNobody || from >= everybody() ? 2 : ld32(character(from) + kWho) - (ld32(0x36267C) - 4u), i = number_of(man);
-    if (!slow(i) || !(g[i].hit || (p < 2 && swmoves::lasts(p))) || ld32(ld32(man + kRow)) & kRiding) return 0;  // (who staggers goes on with that, whoever hits him: 0x15C150)
-    std::uint32_t move = run(c, 0x1BC990);
+    const std::uint32_t p = from == kNobody || from >= everybody() ? dw5::kSlots : dw5::slot_of(character(from)), i = number_of(man);
+    if (!slow(i) || !(g[i].hit || (p < dw5::kSlots && swmoves::lasts(p))) || ld32(ld32(man + kRow)) & kRiding) return 0;  // (who staggers goes on with that, whoever hits him: 0x15C150)
+    std::uint32_t move = run(c, guests::at().struck);
     if (move != ~0u) {
         if (ld32(ld32(man + kRow)) & kInTheAir) {
             move = 25, put(man + kFalls, -0.2f);

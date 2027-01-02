@@ -1,0 +1,39 @@
+diff --git a/src/conv.rs b/src/conv.rs
+index f7e51f9..28a0720 100644
+--- a/src/conv.rs
++++ b/src/conv.rs
+@@ -467,6 +467,22 @@ unsafe fn map_native_display_handle(
+ }
+ 
+ #[inline]
++fn memory_blocks() -> wgt::MemoryHints {
++    const MB: u64 = 1024 * 1024;
++    let told = std::env::var("PS2_GPU_BLOCKS").unwrap_or_default();
++    if told == "0" {
++        return wgt::MemoryHints::Performance;
++    }
++    match told.split_once('-').map(|(a, b)| (a.parse::<u64>(), b.parse::<u64>())) {
++        Some((Ok(from), Ok(to))) => wgt::MemoryHints::Manual {
++            suballocated_device_memory_block_size: from * MB..to * MB,
++        },
++        _ => wgt::MemoryHints::Manual {
++            suballocated_device_memory_block_size: 4 * MB..16 * MB,
++        },
++    }
++}
++
+ pub(crate) unsafe fn map_device_descriptor<'a>(
+     des: &native::WGPUDeviceDescriptor,
+     base_limits: wgt::Limits,
+@@ -491,8 +507,9 @@ pub(crate) unsafe fn map_device_descriptor<'a>(
+                 },
+                 None => base_limits,
+             },
+-            // TODO(wgpu.h)
+-            memory_hints: Default::default(),
++            // DW4 Complete Edition: blocks of 4 to 16 MB. By default the card's memory is taken in blocks of 128 and then 256 MB, for buffers, textures and render
++            // targets apart: 955 MB where 420 were needed, half of a small card. PS2_GPU_BLOCKS=<from>-<to> (MB) for tests; =0 as before
++            memory_hints: memory_blocks(),
+             trace: Default::default(),
+             experimental_features: wgt::ExperimentalFeatures::disabled(),
+         },

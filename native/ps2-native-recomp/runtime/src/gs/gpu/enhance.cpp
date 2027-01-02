@@ -171,6 +171,13 @@ int half_of(const Job &j) { return j.y0 > 0 ? 1 : 0; }
 
 WGPUStringView text(const char *s) { return {s, std::strlen(s)}; }
 
+// The prepared textures move to a larger buffer when they need one (decoded_grow in gpu.cpp), also while this part of the program is still being started
+std::atomic<WGPUBuffer> g_prepared{nullptr};
+WGPUBuffer prepared() {
+    const WGPUBuffer now = g_prepared.load();
+    return now ? now : g_c.decoded;
+}
+
 WGPUBuffer buffer(std::uint64_t bytes, WGPUBufferUsage usage) {
     WGPUBufferDescriptor d = WGPU_BUFFER_DESCRIPTOR_INIT;
     d.size = bytes;
@@ -529,7 +536,7 @@ void encode_light(WGPUCommandEncoder enc, WGPUBuffer data, const Job &j, std::si
     run(pass, kWeldClear, {{9, g_weld}}, {}, gx, gy);
     linear(j.shapes, gx, gy);
     run(pass, kWeldAdd, {{3, data}, {9, g_weld}}, {{0, uniform}}, gx, gy);
-    run(pass, kGrass, {{3, data}, {7, g_c.decoded}, {9, g_weld}, {10, g_setups}}, {{0, uniform}}, gx, gy);
+    run(pass, kGrass, {{3, data}, {7, prepared()}, {9, g_weld}, {10, g_setups}}, {{0, uniform}}, gx, gy);
     run(pass, kFieldBlur, {{9, g_weld}}, {{19, nullptr, g_field.view}}, kField / 8, kField / 8);
     run(pass, kSurfaces, {{0, g_c.vram}, {1, g_c.tables}, {3, data}, {8, g_marks}, {9, g_weld}},
         {{0, uniform}, {1, nullptr, g_surface.view}, {2, nullptr, g_distance.view}, {3, nullptr, g_colour.view}, {22, nullptr, g_blocks.view}}, (aw + 7) / 8, (ah + 7) / 8);
@@ -545,7 +552,7 @@ void encode_light(WGPUCommandEncoder enc, WGPUBuffer data, const Job &j, std::si
             land.need(maps, maps, WGPUTextureFormat_Depth32Float, kMapUsage, kMaps);
             layers_of(land, views);
         }
-        WGPUBindGroup zero = group(wgpuRenderPipelineGetBindGroupLayout(g_shadow, 0), {{3, data}, {7, g_c.decoded}, {10, g_setups}, {11, g_weld}});
+        WGPUBindGroup zero = group(wgpuRenderPipelineGetBindGroupLayout(g_shadow, 0), {{3, data}, {7, prepared()}, {10, g_setups}, {11, g_weld}});
         WGPUBindGroup one = group(wgpuRenderPipelineGetBindGroupLayout(g_shadow, 1), {{0, uniform}});
         WGPUBindGroup moving = group(wgpuRenderPipelineGetBindGroupLayout(g_moving, 1), {{0, uniform}, {5, nullptr, g_distance.view}, {17, nullptr, land.view}});
         const std::uint32_t land_shapes = std::min(j.land, j.shapes);
@@ -705,6 +712,7 @@ void stop() {
 }
 
 WGPUBuffer marks() { return g_marks; }
+void moved(WGPUBuffer prepared_textures) { g_prepared.store(prepared_textures); }
 WGPUTextureView kept(int place) { return place >= 0 && g_seen[place].w ? g_seen[place].view : nullptr; }
 std::atomic<bool> g_refused{false};
 bool failed() { return g_state.load() == 3; }

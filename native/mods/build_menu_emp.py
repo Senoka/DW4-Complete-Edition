@@ -15,7 +15,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from build_menu import Picture, cross, from_art, k_of, linkdata_start, narrower, save, y_of
 
-MAGIC, VERSION = 0x45344544, 27  # "DE4E"
+MAGIC, VERSION = 0x45344544, 28  # "DE4E"
 ARCHIVE, SECTOR = 38, 2048
 LABELS, WORDS, ICONS, ROWS, CHOICES = 10, 14, 15, 8, 22  # pictures of the archive: the list, the words behind it, its icons, the rows of the pages, their choices
 ROW_W, ROW_H, CELL_W = 160, 24, 80
@@ -24,9 +24,9 @@ ROW_KEPT = range(1, 23)  # of the 24 lines of a row of the page: the first and t
 PAGE = ['VIEW DISTANCE', 'TROOP DISTANCE', ('SOLDIERS', 'ALLY BARS'), 'FIELD OF VIEW', 'CAMERA HEIGHT', ('TURN CAMERA', 'SCENE BARS'), 'CENTER CAMERA', 'ATTACK CAMERA', ('CPU POWER', 'HEALTH BARS'), ('FPS UNLOCK', 'FULL SCREEN'),  # kNames in dw4ce_empires_menu.cpp has the same order
         ('EFFECTS', 'EXCLUSIVE'), ('SHADOWS', 'NAMED'), 'AMBIENT OCCLUSION', ('LIGHTING', 'BATTLE FIXES'), ('SURFACES', 'MORALE'), ('GLOW', 'SHADOW DISTANCE'), ('SUNBEAMS', 'DETAIL'), 'DEPTH OF FIELD', ('COLORS', 'CLASH SHOCKWAVE'), 'ANTI-ALIASING',
         ('RESOLUTION', 'SYSTEM'), ('UPSCALING', 'CAMERA'), 'TEXTURE FILTER', 'SOLDIER DETAIL', 'SCENERY DETAIL', 'ASPECT RATIO', 'SOUND DISTANCE', ('FRAME SKIP', 'CLASH CAMERA'), ('RENDERER', 'TURN SPEED'), ('BUTTONS', 'VSYNC'),
-        ('SQUAD SIZE', 'CLASH BAR'), 'MASS BATTLES', 'UNIQUE OFFICERS', 'HORSE WHISTLE', 'NAMES AND LIFE', 'MUSOU PAUSE', 'CHARGE REWARD', 'SMARTER CPU', 'SOUNDS AT ONCE']
+        ('SQUAD SIZE', 'CLASH BAR'), ('MASS BATTLES', 'BODYGUARD FORCE'), 'UNIQUE OFFICERS', 'HORSE WHISTLE', 'NAMES AND LIFE', ('MUSOU PAUSE', 'GATE WALLS'), 'CHARGE REWARD', ('SMARTER CPU', 'MISCELLANEOUS'), 'SOUNDS AT ONCE']
 HALVES = {'RESOLUTION': 90, 'SYSTEM': 70, 'UPSCALING': 88, 'CAMERA': 72, 'SUNBEAMS': 88, 'DETAIL': 72, 'RENDERER': 76, 'TURN SPEED': 84, 'GLOW': 42, 'SHADOW DISTANCE': 118, 'COLORS': 58, 'FULL SCREEN': 102, 'CPU POWER': 72, 'HEALTH BARS': 88, 'LIGHTING': 62, 'BATTLE FIXES': 98, 'TURN CAMERA': 100, 'SCENE BARS': 92, 'FPS UNLOCK': 90, 'CLASH SHOCKWAVE': 134,
-          'FRAME SKIP': 84, 'CLASH CAMERA': 108, 'SQUAD SIZE': 96, 'CLASH BAR': 96}  # how wide those are that do not share their row evenly
+          'FRAME SKIP': 84, 'CLASH CAMERA': 108, 'SQUAD SIZE': 96, 'CLASH BAR': 96, 'MASS BATTLES': 88, 'BODYGUARD FORCE': 104, 'MUSOU PAUSE': 98, 'GATE WALLS': 94, 'SMARTER CPU': 84, 'MISCELLANEOUS': 108}  # how wide those are that do not share their row evenly
 CELLS = [['LARGE', 'HUGE'], ['4:3', '16:9'], ['DIRECTX', 'VULKAN'], ['INVERT', 'FSR'], ['PS2', 'XBOX'], ['L3', 'D-PAD'], ['SQUAD', 'DW2']]  # NORMAL, ON, OFF and RESET TO DEFAULT are in the game's pictures
 
 

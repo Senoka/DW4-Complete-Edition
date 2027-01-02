@@ -58,7 +58,7 @@ def samurai(image, there, folder):
     if not os.path.exists(image['SW1']):
         return
     said, note = said_by(('build_sw1.py', 'build_sw1_tools.py', 'build_sw1fx.py', 'build_names.py')), os.path.join(folder, 'sw1.made')
-    files = [os.path.join(folder, 'sw1_%02d.bin' % k) for k in range(19)] + [os.path.join(folder, n) for n in ('sw1_row.bin', 'sw1_fx.bin', os.path.join('swfx', 'program.elf'))]
+    files = [os.path.join(folder, 'sw1_%02d.bin' % k) for k in range(19)] + [os.path.join(folder, n) for n in ('sw1_row.bin', 'sw1_emp.bin', 'sw1_fx.bin', os.path.join('swfx', 'program.elf'))]
     if all(os.path.exists(f) for f in files) and os.path.exists(note) and open(note).read() == said:
         return
     run('mods/build_sw1.py', image['SW1'], image['XL'], os.path.join(there, 'LINKDATA.IDX'), os.path.join(there, 'SLUS_208.12'), folder)

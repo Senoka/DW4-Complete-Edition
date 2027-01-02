@@ -15,8 +15,8 @@
 In the ready-made zip, each under its own licence (the texts are in `native/licenses`, Python's is in its folder):
 [llvm-mingw](https://github.com/mstorsjo/llvm-mingw) with [LLVM](https://llvm.org) and the [mingw-w64](https://www.mingw-w64.org) runtime,
 [Python](https://www.python.org), [SDL2](https://www.libsdl.org), [wgpu-native](https://github.com/gfx-rs/wgpu-native) and the
-[DirectX Shader Compiler](https://github.com/microsoft/DirectXShaderCompiler). Of the compiler only the parts a game needs are there; none
-of these was changed.
+[DirectX Shader Compiler](https://github.com/microsoft/DirectXShaderCompiler). Of the compiler only the parts a game needs are there.
+wgpu-native was changed in two places, so that it takes less of the graphics card's memory (`native/graphics-library`); none of the others was changed.
 
 Dynasty Warriors 4, Xtreme Legends and Empires were made by Omega Force and published by Koei.
 

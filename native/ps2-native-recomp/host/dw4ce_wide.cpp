@@ -561,6 +561,17 @@ struct Screen {
     static bool pause_word(const Shape &s) { return s.z == 0xFFFE && s.prim == 6 && s.texture == 0x3BC0 && s.x1 - s.x0 == 128 && s.y1 - s.y0 == 32 && s.x0 <= 40 && s.y0 > 130 && s.y1 < 390; }
     // The signs of its pages wait beyond the right edge until one is chosen, and stay there in 16:9
     static bool sign_waits(const Shape &s) { return s.z == 0xFFFE && s.prim == 4 && s.texture == 0x3BC0 && s.x0 >= kWidth; }
+    // Empires, before a battle: the line of a page's title waits beyond the right edge until it comes in, and the shine that runs over the name of the battle goes on behind it, where nothing
+    // keeps it to the letters. With BODYGUARD FORCE both are there longer than in the original (its page has no title of that kind, and the battle may be made a second time)
+    static bool line_waits(const Shape &s) { return s.x0 >= kWidth && s.textured && s.texture == kFrames && s.prim == 4 && s.z == 0x50; }
+    static bool shine(const Shape &s) { return s.x1 > kWidth && s.textured && s.texture == kFrames && s.prim == 6 && s.z == 0xFFFE && std::fabs(s.u0 - 440) < 1 && std::fabs(s.v0 - 136) < 1; }
+    static Place up_to_the_edge(const Shape &s) {    // what of it lies beyond the original's picture stays outside ours, or is pushed together up to where that one ends
+        if (s.x0 >= kWidth) return squeezed(kFree);
+        Place p = squeezed(kMiddle);
+        const float a = s.x0 * kSmaller + kMiddle, b = kWidth * kSmaller + kMiddle;
+        p.ax = (b - a) / (s.x1 - s.x0), p.bx = a - p.ax * s.x0;
+        return p;
+    }
     bool in_pause_menu(const Shape &s) const {
         if (!pause_menu || s.z != 0xFFFE || s.y0 < 130 || s.y1 > 390) return false;
         const bool glow = s.prim == 6 && s.texture == kFrames && std::fabs(s.u0 - 328) < 1 && std::fabs(s.v0 - 192) < 1 && s.x0 <= 16;
@@ -851,7 +862,8 @@ struct Screen {
         bool title = !any && !still;    // the title in the opening: letters across the middle and nothing else
         for (int i = 0; i < n; ++i) title &= wide[i] >= 0 || nothing(shapes[i]) || (shapes[i].y0 > 190 && shapes[i].y1 < 258);
         for (int i = 0; i < n; ++i)
-            if (title && wide[i] < 0) places[i] = squeezed(kMiddle);   // the title in the opening, letter by letter
+            if (empires && settings().empires_force && (line_waits(shapes[i]) || shine(shapes[i]))) places[i] = up_to_the_edge(shapes[i]), ruled[i] = 1;
+            else if (title && wide[i] < 0) places[i] = squeezed(kMiddle);   // the title in the opening, letter by letter
             else if (shapes[i].frame == kPicture && !nothing(shapes[i]) && !below[i]) {
                 stays = false;
                 if (!by_itself(i, main_menu, modes, road, ground)) rest.push_back(i);
@@ -893,6 +905,10 @@ struct Screen {
             const Shape &s = shapes[i];
             if (empires && grid(s)) {    // three tiles across, 744 wide in all: from edge to edge, and as much higher
                 places[i] = gridded();
+                continue;
+            }
+            if (empires && settings().empires_force && shine(s)) {    // (once everything is loaded the title counts as the battle's picture)
+                places[i] = up_to_the_edge(s);
                 continue;
             }
             if (s.frame != kPicture || nothing(s) || wide[i] >= 0 || s.y0 >= 224 || glare(i)) continue;
@@ -1054,6 +1070,28 @@ bool pausing(const std::vector<Shape> &shapes) {
     return when.within(1);
 }
 
+// The names of who made the game, behind the ends of both: a scene is drawn into a picture of its own (0x1A40 and 0x2BC0 in turn) and laid on the screen in 70 pieces, over all of it or small at the left.
+// And the screen has two buffers there, 0 and 0x8C0 in turn, as nowhere else. So every second picture was left as it is (a player's report, 2027-01-01). The scene has a wide view already
+// (camera::ending_view) and stays; the names beside it stand in the middle of what it leaves free, as in 4:3; the long list is written into the scene itself and would be stretched with it.
+bool staff_roll(const std::vector<Shape> &shapes, std::vector<Place> &places) {
+    static Seen seen;
+    const auto screen = [](const Shape &s) { return s.frame == 0 || s.frame == kPicture; };
+    const auto scene = [](std::uint32_t at) { return at == 0x1A40 || at == 0x2BC0; };
+    if (shapes.size() >= 70 && screen(shapes[0]) && scene(shapes[0].texture)) {
+        bool all = true;
+        for (std::uint32_t i = 0; i < 70 && all; ++i) all = shapes[i].prim == 6 && shapes[i].textured && shapes[i].z == shapes[0].z && shapes[i].texture == shapes[0].texture + i * 0x20;
+        if (all) return seen.now(), ++g_picture, true;
+    }
+    if (!seen.within(1)) return false;
+    for (std::size_t i = 0; i < shapes.size(); ++i) {
+        const Shape &s = shapes[i];
+        if (s.prim != 6 || !s.textured) continue;
+        if (screen(s) && s.texture == 0x2300 && s.x1 - s.x0 == 256) places[i].how = Place::move, places[i].ax = kSmaller, places[i].bx = (s.x0 + s.x1) / 2 * (1 - kSmaller);
+        else if (scene(s.frame) && s.texture == 0x3840 && s.x0 == 0 && s.x1 == kWidth) places[i].how = Place::move, places[i].ax = kSmaller, places[i].bx = kMiddle;
+    }
+    return true;
+}
+
 void decide(const std::vector<Shape> &given, std::vector<Place> &places, std::uint64_t what) {
     static std::FILE *const kept = std::getenv("DW4_KEEP_SHAPES") ? std::fopen(std::getenv("DW4_KEEP_SHAPES"), "wb") : nullptr;    // for runs/wide_test.cpp, which places them again
     if (kept) {
@@ -1066,6 +1104,7 @@ void decide(const std::vector<Shape> &given, std::vector<Place> &places, std::ui
         if (std::any_of(given.begin(), given.end(), [](const Shape &s) { return s.frame == 0; })) ++g_picture;
         return;
     }
+    if (!(what & kBattle) && staff_roll(given, places)) return;
     const bool paused = what & kBattle && pausing(given), pages = paused && !(what & kEmpires);
     std::vector<Shape> full;
     if (pages) {    // a battle is drawn with half the lines

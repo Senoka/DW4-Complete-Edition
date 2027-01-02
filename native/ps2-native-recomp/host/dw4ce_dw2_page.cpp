@@ -26,6 +26,7 @@
 #include <cstring>
 #include <string>
 #include <map>
+#include <utility>
 #include <vector>
 
 namespace dw4ce::dw2 {
@@ -73,8 +74,10 @@ struct Kept {
     std::uint8_t won[kEight]{};       // bit 0 and 1: with that side
     std::uint8_t stage = 0, side = 0; // where the page stood
     std::uint8_t middle = 0, middle_stage = 0, middle_side = 0;  // the battle that was saved in the middle is one of these
-    std::uint8_t more[3]{};
+    std::uint8_t rules = 0;           // what its events were numbered by: 0 up to 1.29.1, 1 since (mods/build_dw2_armies.py)
+    std::uint8_t more[2]{};
 } g_kept;
+bool g_old_battle = false;            // a battle of 0 goes on
 std::string g_file;
 std::string path() { return g_options.memcard_path.empty() ? std::string{} : g_options.memcard_path + ".dw2"; }
 void load() {
@@ -398,7 +401,8 @@ std::uint32_t free_mode(Cpu &c) {
     load();
     if (c.r[19].w[0] == 0xD) {
         now() = {there() && g_kept.middle != 0, g_kept.middle_stage, g_kept.middle_side};
-        if (now().on) std::fprintf(stderr, "[dw2] goes on with stage %d, side %d\n", now().stage, now().side);
+        g_old_battle = now().on && g_kept.rules == 0;
+        if (now().on) std::fprintf(stderr, "[dw2] goes on with stage %d, side %d%s\n", now().stage, now().side, g_old_battle ? ", saved by an older version" : "");
     } else if (!g_again) now().on = there() && g_menu_has_it;
     g_menu_has_it = false;
     mode_named();
@@ -543,6 +547,7 @@ void tell_pressed() {
 }
 
 void every_frame() {
+    tell_pace();
     tell_armies();
     tell_crossings();
     tell_pressed();
@@ -565,10 +570,11 @@ void won() {
 void middle_saved() {
     if (!there()) return;
     load();
-    g_kept.middle = now().on, g_kept.middle_stage = static_cast<std::uint8_t>(now().stage), g_kept.middle_side = static_cast<std::uint8_t>(now().side);
+    g_kept.middle = now().on, g_kept.middle_stage = static_cast<std::uint8_t>(now().stage), g_kept.middle_side = static_cast<std::uint8_t>(now().side), g_kept.rules = 1;
     save();
 }
 
+bool old_battle() { return std::exchange(g_old_battle, false); }
 void chosen_in_menu(bool ours) { g_menu_has_it = ours; }
 bool page_open() { return g_page.open && g_page.step < 3; }
 void forget() {

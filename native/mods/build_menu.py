@@ -14,7 +14,7 @@ import sys
 BASE = 0x05300000
 WORD_DROP = 0  # how much lower the choices' words stand in their cells
 MAGIC = 0x4D344544  # "DE4M"
-VERSION = 33         # dw4ce_menu.cpp knows it too
+VERSION = 34         # dw4ce_menu.cpp knows it too
 ARCHIVE = 178       # the pictures of the Option menu in LINKDATA
 SELECT_ARCHIVE, SELECT_MODEL = 21, 13  # those of the character select screen; SELECT MODEL among them
 OFFICERS = 0x80     # where in the header the address of SELECT OFFICER is; behind it that of the second page's letters, and their height
@@ -25,18 +25,19 @@ LABEL_ROW, CELL_W, CELL_H = 30, 96, 32
 PAGE_W = 256
 # the labels of the page in the order of its rows, two for the game's own Settings page and one for its Sound page, then the words of the choices
 LABELS = ['CAMERA', 'DETAIL', 'EFFECTS', 'SYSTEM', 'FIELD OF VIEW', 'CAMERA HEIGHT', 'TURN CAMERA', 'TURN SPEED', 'CENTER CAMERA', 'ATTACK CAMERA', 'DEFAULT',
-          'SOUNDS AT ONCE', 'SOUND DISTANCE', 'ALLY BARS', 'HEALTH BARS', 'MORALE']  # two for the SOUND page, three for SETTINGS (kSheets in dw4ce_menu.cpp has the same order)
+          'SOUNDS AT ONCE', 'SOUND DISTANCE', 'SCENE BARS']  # two for the SOUND page, the last one for the camera (kSheets in dw4ce_menu.cpp has the same order)
 DETAIL = ['VIEW DISTANCE', 'TROOP DISTANCE', 'SOLDIERS', 'SOLDIER DETAIL', 'SCENERY DETAIL', 'TEXTURE FILTER', 'DEFAULT']
-WORDS = ['OFF', 'ON', 'INVERT', 'SQUAD', 'DW2', 'NAMED']
-SETTINGS = ['SQUAD SIZE', 'MASS BATTLES', 'TURN LOCK', 'UNIQUE OFFICERS', 'HORSE WHISTLE',
-            'NAMES AND LIFE', 'MUSOU PAUSE', 'CHARGE REWARD', 'SMARTER CPU', 'BATTLE FIXES',
-            'WEAPON LOOT', 'RARE WEAPON LOOT', 'STAGE DIFFICULTY', 'BODYGUARD FORCE']  # our rows of the SETTINGS page, but for the last two of LABELS
-SIZES = ['NORMAL', 'LARGE', 'HUGE', 'OFF', 'ON', 'L3', 'D-PAD']
-EFFECTS = ['EFFECTS', 'SHADOWS', 'SHADOW DISTANCE', 'AMBIENT OCCLUSION', 'LIGHTING', 'SURFACES', 'GLOW', 'SUNBEAMS', 'DEPTH OF FIELD', 'COLORS', 'ANTI-ALIASING', 'DEFAULT', 'DEFEAT SCENES']  # the second page, and one row of SETTINGS
+WORDS = ['OFF', 'ON', 'INVERT']
+SETTINGS = ['SQUAD SIZE', 'MASS BATTLES', 'UNIQUE OFFICERS', 'SMARTER CPU', 'MISCELLANEOUS',
+            'NAMES AND LIFE', 'HEALTH BARS', 'ALLY BARS', 'MORALE',
+            'WEAPON LOOT', 'RARE WEAPON LOOT', 'STAGE DIFFICULTY', 'BODYGUARD FORCE']  # our rows of the SETTINGS page
+SIZES = ['NORMAL', 'LARGE', 'HUGE', 'OFF', 'ON', 'SQUAD', 'DW2', 'NAMED']
+EFFECTS = ['EFFECTS', 'SHADOWS', 'SHADOW DISTANCE', 'AMBIENT OCCLUSION', 'LIGHTING', 'SURFACES', 'GLOW', 'SUNBEAMS', 'DEPTH OF FIELD', 'COLORS', 'ANTI-ALIASING', 'DEFAULT']  # the second page
 SWITCH = ['OFF', 'ON']
-CLASH = ['CLASH BAR', 'CLASH CAMERA', 'CLASH SHOCKWAVE', 'SCENE BARS']  # three rows of SETTINGS and one of the camera; their words come from the other pictures
+MISC = ['GATE WALLS', 'HORSE WHISTLE', 'MUSOU PAUSE', 'CHARGE REWARD', 'BATTLE FIXES', 'CLASH BAR', 'CLASH CAMERA', 'CLASH SHOCKWAVE', 'TURN LOCK', 'DEFEAT SCENES', 'DEFAULT']  # the page that MISCELLANEOUS opens
+MISC_WORDS = ['OFF', 'ON', 'L3', 'D-PAD']
 SCREEN = ['RESOLUTION', 'UPSCALING', 'ASPECT RATIO', 'FULL SCREEN', 'VSYNC', 'FPS UNLOCK', 'FRAME SKIP', 'RENDERER', 'CPU POWER', 'BUTTONS', 'DEFAULT']
-BESIDE = {'MORALE': ('DEFAULT', 132), 'SHADOW DISTANCE': ('GLOW', 84)}  # that picture is as high as it can be: this label stands in the row of a short one, from this column on
+BESIDE = {'MORALE': ('ALLY BARS', 152), 'SHADOW DISTANCE': ('GLOW', 84)}  # that picture is as high as it can be: this label stands in the row of a short one, from this column on
 SCREEN_WORDS = ['OFF', 'ON', '4:3', '16:9', 'FSR', 'PS2', 'XBOX', 'DIRECTX', 'VULKAN']
 AT_LABEL = {'EXCLUSIVE': (132, 'BUTTONS', 'DEFAULT')}  # a word there is no row left for: from this column on beside two short labels, grey and yellow
 WIDE_WORDS, WIDE_CELL = ('DIRECTX', 'VULKAN', 'EXCLUSIVE'), 124  # drawn narrower, like the game's own BEGINNER
@@ -493,6 +494,8 @@ def title_stone(pic, masks):
 # where the letters of the title are: row, bright columns, columns to add in the middle (H comes from a narrower title)
 TITLE = {'G': (8, 132, 150, 0), 'R': (2, 104, 121, 0), 'A': (10, 26, 44, 0), 'P': (0, 48, 63, 0), 'H': (11, 40, 54, 3), 'I': (0, 83, 89, 0),
          'C': (2, 27, 44, 0), 'S': (1, 27, 41, 0)}
+LONG_TITLE = {'M': (6, 26, 50), 'I': (6, 91, 97), 'S': (3, 27, 41), 'C': (2, 27, 44), 'E': (6, 100, 115), 'L': (2, 144, 158), 'A': (10, 26, 44), 'N': (3, 84, 102), 'O': (3, 43, 62), 'U': (3, 65, 81)}
+LONG_FROM, LONG_TO = 27, 208  # as wide as the game's own long titles: the letters are drawn together to that
 
 
 def lettering(p, alphabet, styles, palette, labels, words):
@@ -572,7 +575,7 @@ def main():
     settings, settings_h, rest = lettering(p, alphabet, styles, palette, SETTINGS, SIZES)
     screen, screen_h, last = lettering(p, alphabet, styles, palette, SCREEN, SCREEN_WORDS)
     detail, detail_h, fifth = lettering(p, alphabet, styles, palette, DETAIL, [])
-    clash, clash_h, sixth = lettering(p, alphabet, styles, palette, CLASH, [])
+    misc, misc_h, sixth = lettering(p, alphabet, styles, palette, MISC, MISC_WORDS)
     ends += more + last + rest + fifth + sixth
 
     # 4. the title of the officers' list on the character select screen
@@ -581,14 +584,14 @@ def main():
 
     # the block: header, then the pictures, each at a multiple of 16
     parts = [bytes(listing[i] | listing[i + 1] << 4 for i in range(0, len(listing), 2)), bytes(title), bytes(page),
-             b''.join(struct.pack('<4B', *palette[(k & 0xE7) | ((k & 8) << 1) | ((k & 16) >> 1)]) for k in range(256)), bytes(officer), bytes(effects), bytes(settings), bytes(screen), bytes(detail), bytes(clash)]
+             b''.join(struct.pack('<4B', *palette[(k & 0xE7) | ((k & 8) << 1) | ((k & 16) >> 1)]) for k in range(256)), bytes(officer), bytes(effects), bytes(settings), bytes(screen), bytes(detail), bytes(misc)]
     header, at, blob = [MAGIC, VERSION], HEADER, b''
     for part in parts:
         header.append(BASE + at + len(blob))
         blob += part + bytes(-len(part) % 16)
     sixth, fifth, third, ours, second, officers = header.pop(), header.pop(), header.pop(), header.pop(), header.pop(), header.pop()
     header += [height, page_h, graphics_end]
-    header += [0] * (OFFICERS // 4 - len(header)) + [officers, second, effects_h, ours, settings_h, third, screen_h, fifth, detail_h, sixth, clash_h]
+    header += [0] * (OFFICERS // 4 - len(header)) + [officers, second, effects_h, ours, settings_h, third, screen_h, fifth, detail_h, sixth, misc_h]
     header += [0] * (0x100 // 4 - len(header)) + ends
     assert len(header) <= HEADER // 4
     with open(out_path, 'wb') as out:
@@ -603,9 +606,42 @@ def main():
         save(preview, 'screen', PAGE_W, screen_h, screen, palette)
         save(preview, 'detail', PAGE_W, detail_h, detail, palette)
         save(preview, 'settings', PAGE_W, settings_h, settings, palette)
-        save(preview, 'clash', PAGE_W, clash_h, clash, palette)
+        save(preview, 'misc', PAGE_W, misc_h, misc, palette)
         save(preview, 'officer', model.w, model.h, officer, model.palette)
         save(preview, 'model', model.w, model.h, model.index, model.palette)
+
+
+def long_title(pic, masks, stone, out, row, text):
+    """A title that is too long for its place, its letters drawn together as in the game's SCREEN ADJUST and CHARACTER RESET."""
+    w, rh = pic.w, TITLE_H
+    wide = sum(LONG_TITLE[c][2] - LONG_TITLE[c][1] + 3 for c in text) - 2
+    layer = [[None] * (wide + 8) for _ in range(rh)]  # what the letters have, four columns to the left and right of them
+    x = 4
+    for c in text:
+        r, s, e = LONG_TITLE[c]
+        for dx, sx in enumerate(range(s - 3, e + 4), -3):
+            for y in range(rh):
+                colour = pic.palette[pic.at(sx, r * rh + y)]
+                if not masks[r][y][sx] or (colour[0] > 60 and not s <= sx <= e):  # the stone, or the letter next to it
+                    continue
+                if layer[y][x + dx] is None or colour[0] > layer[y][x + dx][0]:
+                    layer[y][x + dx] = colour
+        x += e - s + 3
+    step = wide / (LONG_TO - LONG_FROM)
+    for y in range(rh):
+        for x in range(w):
+            out[(row * rh + y) * w + x] = stone[y * w + x]
+        for x in range(LONG_FROM - 3, LONG_TO + 4):
+            a, b, cover, colour = 4 + (x - LONG_FROM) * step, 4 + (x + 1 - LONG_FROM) * step, 0.0, [0.0] * 4
+            for k in range(max(int(a), 0), min(int(b) + 1, len(layer[y]))):
+                part = max(0.0, min(b, k + 1) - max(a, k))
+                if part and layer[y][k] is not None:
+                    cover += part
+                    colour = [v + part * n for v, n in zip(colour, layer[y][k])]
+            if cover < 0.02:
+                continue
+            want = [(v + (step - cover) * u) / step for v, u in zip(colour, pic.palette[stone[y * w + x]])]
+            out[(row * rh + y) * w + x] = min(range(len(pic.palette)), key=lambda k: sum((v - u) ** 2 for v, u in zip(pic.palette[k], want)))
 
 
 def make_title(pic):
@@ -632,6 +668,7 @@ def make_title(pic):
                 if pic.palette[out[at]][0] < 150 or pic.palette[k][0] > pic.palette[out[at]][0]:
                     out[at] = k
         x += e - s + 1 + more + 2
+    long_title(pic, masks, stone, out, 1, 'MISCELLANEOUS')  # where SETTINGS is: this picture is only sent for our pages
     return out
 
 
