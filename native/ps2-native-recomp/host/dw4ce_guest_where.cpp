@@ -2,6 +2,7 @@
 
 #include "dw4ce_addresses.hpp"
 #include "dw4ce_guest_where.hpp"
+#include "dw4ce_swguards.hpp"
 
 namespace dw4ce::guests {
 
@@ -9,7 +10,7 @@ namespace dw4ce::guests {
 
 const Where kXl{
     .records = 0x362678, .record_size = 24, .record_weapon = 0x15, .first_player = 0,
-    .items = 0x362AB8, .models = 0x54F2A0, .styles = 0x31CE50, .bodies = kinds::kRows, .swing = 0x362AF8, .files = 0x453320, .thrown = 0x362B08, .things = 0x362400,
+    .items = 0x362AB8, .models = 0x54F2A0, .styles = swguards::kStyleRows, .bodies = kinds::kRows, .swing = 0x362AF8, .files = 0x453320, .thrown = 0x362B08, .things = 0x362400,
     .nothing = 0xAC9,
     .held = 0x3860,
     .duel = 8, .counter = 0x362618, .enough = 0x7E, .half_pictures = 2,

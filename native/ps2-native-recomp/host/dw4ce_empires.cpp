@@ -3,10 +3,12 @@
 // Empires was compiled anew by its makers, so none of the addresses of dw4ce.cpp fit here; what is found in both programs has the same name in
 // both files. native/port.sh takes the HOOK and ENTER lines of this file for port.sh emp, as it takes those of the other files for Xtreme Legends.
 
+#include "dw4ce_swguards.hpp"
 #include "dw4ce_painted.hpp"
 #include "dw4ce_empires.hpp"
 #include "dw4ce_bars.hpp"
 #include "dw4ce_clash.hpp"
+#include "dw4ce_command.hpp"
 #include "dw4ce_force.hpp"
 #include "dw4ce_force_where.hpp"
 #include "dw4ce_gates.hpp"
@@ -96,7 +98,11 @@ constexpr Hook kHooks[] = {
     HOOK(0x1AD680, camera::scene_lines),
     HOOK(0x21AA40, force::empires::asked),  // these three also bring the settings in the pause (dw4ce_pause.cpp)
     HOOK(0x2194B4, force::empires::page),
-    HOOK(0x1ABAB0, force::empires::drawn),
+    HOOK(0x1ABAB0, [](Cpu &c) { command::drawn(c); return force::empires::drawn(c); }),
+    HOOK(0x2237B8, command::page_empires),
+    HOOK(0x22B3F8, command::title_empires),
+    HOOK(0x180590, [](Cpu &c) { command::stage_orders(c); return 0u; }),
+    HOOK(0x1659E0, [](Cpu &c) { command::saved(c); return 0u; }),
     HOOK(0x1F265C, menu_buttons),
     HOOK(0x1F2BF0, menu_drawn),
     HOOK(0x1F28EC, menu_ends),
@@ -109,7 +115,13 @@ constexpr Hook kHooks[] = {
     HOOK(0x13B128, edited::taken_back),
     HOOK(0x13B490, edited::written_empires),
     HOOK(0x1FD3E4, edited::voice_unpacked),
+    HOOK(0x1FD4E8, edited::unpacked_in_empires),
     HOOK(0x6A8A20, edited::empires_files),
+    HOOK(0x6A6A00, empires_editor::moves_set),
+    HOOK(0x6ABA50, empires_editor::place_asked),
+    HOOK(0x143FD0, empires_editor::name_asked),
+    HOOK(0x2370A0, empires_editor::figure_shown),
+    HOOK(0x237400, empires_editor::figure_moves),
     HOOK(0x143F10, edited::voice_named),
     // larger tables
     HOOK(0x16E7F0, tables_made),
@@ -239,7 +251,7 @@ constexpr Hook kHooks[] = {
     HOOK(0x187628, objects::decided_empires),
     HOOK(0x185668, objects::how_solid),
     // the characters of Samurai Warriors: who they are and what belongs to them (dw4ce_dw5.cpp, dw4ce_empires_samurai.cpp)
-    HOOK(0x13D060, dw5::records_in_empires),
+    HOOK(0x13D060, [](Cpu &c) { const std::uint32_t to = dw5::records_in_empires(c); const std::uint32_t was = ld32(0x3C80F4); swguards::records(); if (ld32(0x3C80F4) != was) c.r[2].sd[0] = static_cast<std::int32_t>(ld32(0x3C80F4)); return to; }),  // (the routine goes on with v0, and writes into the records of its officers)
     HOOK(0x130460, samurai::file_wanted),
     HOOK(0x130C80, samurai::file_wanted),
     HOOK(0x13CEB0, samurai::weapon_class),
@@ -247,8 +259,10 @@ constexpr Hook kHooks[] = {
     HOOK(0x1C6B40, dw5::weapons_wanted),
     HOOK(0x1C6AE0, dw5::weapons_came),
     HOOK(0x1C6A40, dw5::weapons_go),
-    HOOK(0x1CD6C0, dw5::weapon_given),
-    HOOK(0x1DC3F0, dw5::weapon_of_whom),
+    HOOK(0x1CD6C0, [](Cpu &c) { swguards::weapon_given(c); return dw5::weapon_given(c); }),
+    HOOK(0x1DC3F0, [](Cpu &c) { const std::uint32_t to = swguards::weapon_of_whom(c); return to ? to : dw5::weapon_of_whom(c); }),
+    HOOK(0x1F072C, swguards::reach_asked),
+    HOOK(0x1E1438, swguards::bolt_drawn),
     HOOK(0x1DC488, dw5::weapon_drawn),
     HOOK(0x1DC948, dw5::weapon_was_drawn),
     HOOK(0x144070, dw5::weapon_named),
@@ -364,6 +378,9 @@ constexpr Hook kHooks[] = {
     HOOK(0x1A1790, swmoves::flash),
     HOOK(0x1EC1A0, swmoves::still),
     HOOK(0x1BE640, swmoves::way),
+    HOOK(0x1B8A14, [](Cpu &c) { return swmoves::reach(c, c.r[19].w[0]); }),
+    HOOK(0x1B8D78, [](Cpu &c) { return swmoves::reach(c, c.r[17].w[0]); }),
+    HOOK(0x1D4034, [](Cpu &c) { return swmoves::reach(c, c.r[19].w[0]); }),
     HOOK(0x1BA330, [](Cpu &c) { const std::uint32_t to = swmoves::struck(c); return to ? to : swslow::struck(c); }),
     HOOK(0x1C3FF0, swmoves::hurt),
     HOOK(0x1C3E50, swmoves::gains),
@@ -389,7 +406,7 @@ constexpr Hook kHooks[] = {
     HOOK(0x6A5638, option_letters),
     HOOK(0x1832FC, bars::morale_empires),
     // the player's own squads
-    HOOK(0x1450C0, force::empires::set_up),
+    HOOK(0x1450C0, [](Cpu &c) { command::begins(); return force::empires::set_up(c); }),
     HOOK(0x1452D0, force::empires::tables_there),
     HOOK(0x145300, force::empires::commanders_there),
     HOOK(0x1416A0, force::empires::groups_made),
@@ -400,8 +417,8 @@ constexpr Hook kHooks[] = {
     HOOK(0x218EBC, force::empires::briefing_made),
     HOOK(0x22B3EC, force::empires::title_drawn),
     HOOK(0x146844, force::empires::briefing_over),
-    HOOK(0x15EDE0, force::empires::every_picture),
-    HOOK(0x15DEE0, force::may_enter),
+    HOOK(0x15EDE0, [](Cpu &c) { command::every_picture(c); return force::empires::every_picture(c); }),
+    HOOK(0x15DEE0, [](Cpu &c) { const std::uint32_t sent = command::may_enter(c); return sent ? sent : force::may_enter(c); }),
     HOOK(0x16D164, force::archers_walk),
     HOOK(0x201BE0, force::leader_goes),
     HOOK(0x156E90, force::right_up_to_it),
@@ -431,10 +448,14 @@ void every_frame() {
     limits_every_frame();
     sheet_every_frame();
     force::empires::words_every_frame();
+    command::every_frame();
 }
 
 }  // namespace dw4ce::empires
 
+namespace dw4ce::command {
+const std::uint32_t kEmpiresLoop = ENTER(0x2237B4), kEmpiresPicture = ENTER(0x2190E0);
+}
 namespace dw4ce::pause {
 const std::uint32_t kEmpiresPage = ENTER(0x2194B4), kEmpiresPicture = ENTER(0x2190E0);
 }

@@ -183,7 +183,9 @@ std::uint16_t half(const Emp &e, int at) { return static_cast<std::uint16_t>(e[a
 // 135. In Empires he still has his type and his skill, 0x3F keeps them.)
 struct Begins { std::uint8_t life, musou, attack, defence, items, run, guard, jump; };
 #include "dw4ce_begins.inc"
-const Begins &by_weapon(std::uint32_t moves, bool woman) {
+const Begins &by_weapon(std::uint32_t moves, bool woman, std::uint32_t of_19 = 0) {
+    static constexpr std::uint8_t kMadeAfter[19] = {0, 1, 11, 14, 5, 16, 37, 30, 13, 19, 10, 18, 29, 25, 6, 26, 15, 2, 21};  // whom mods/build_sw1.py makes each of the 19 after: he runs as that one does
+    if (of_19 - 1 < 19) return kOfCharacters[kMadeAfter[of_19 - 1]];
     if (moves < 42) return kOfCharacters[moves];
     for (const OfEditor &e : kOfEditor)
         if (e.moves == moves) return e.begins[woman];
@@ -200,6 +202,13 @@ std::uint8_t weapon_for(std::uint32_t moves) {
 // The voice: Empires has three bits for its six. The officers' six (6 to 11 here) are in a byte of its form that the game leaves alone, with the nearest of
 // its own in those bits for its editor.
 constexpr int kMoreVoice = 0x17;
+// Whose weapon of the 19 of Samurai Warriors he has, 1 to 19, 0 none: a byte of each form that the games leave alone. What the games read is one of the plain weapons instead, so without that
+// disc, in an older version and wherever the computer plays him he is an officer like any other, and with the disc he has it again
+constexpr std::size_t kOf19 = 0x17;
+constexpr int kOf19InEmpires = 0x16;
+constexpr std::uint8_t kPlainSword = 0x2F, kPlainSpear = 0x33, kPlainPike = 0x35;
+constexpr std::uint8_t kPlainOf19[19] = {kPlainSpear, kPlainPike,  kPlainSword, kPlainSword, kPlainPike,  kPlainSword, kPlainSword, kPlainSpear, kPlainSword, kPlainSpear,
+                                         kPlainSword, kPlainSword, kPlainSword, kPlainSword, kPlainSword, kPlainSpear, kPlainSword, kPlainPike,  kPlainSpear};
 // In the same byte: he is the man or the woman of Xtreme Legends' own editor (6 and 7 there). For Empires he is the hero or the princess, the nearest it has.
 constexpr std::uint8_t kOwnFigure = 0x40;
 std::uint32_t near_figure(std::uint32_t figure) { return figure < 6 ? figure : figure == 6 ? 0 : 3; }
@@ -218,7 +227,7 @@ Xl to_xl(const Emp &e, std::uint32_t number) {
     const std::uint16_t h = half(e, 0x0E);
     const bool woman = (h & 7) >= 3;
     const std::uint8_t moves = static_cast<std::uint8_t>(h >> 10), weapon = weapon_for(moves);
-    const Begins &t = by_weapon(used(e) ? moves : 0x2F, woman);
+    const Begins &t = by_weapon(used(e) ? moves : 0x2F, woman, used(e) ? e[kOf19InEmpires] : 0);
     const std::uint8_t gain[kGain] = {static_cast<std::uint8_t>(used(e)), t.life, t.musou, t.attack, t.defence, weapon, t.items, 0x2E, 0x29, 0x29, 0x29, 0x29, 0x29, 0x29, 0x29, 0x29, 0, 0, 0, 0, 0, 0, 1, 0};
     std::memcpy(x.data(), gain, sizeof gain);
     std::uint8_t *r = x.data() + 0x18;
@@ -232,6 +241,7 @@ Xl to_xl(const Emp &e, std::uint32_t number) {
     if (used(e)) {
         std::memcpy(x.data() + 0x30, e.data() + 9, 4);
         for (int i = 0; i < 8 && e[i]; ++i) x[0x34 + i] = e[i];
+        x[kOf19] = e[kOf19InEmpires];
         mark(x, e);
     }
     return x;
@@ -241,7 +251,7 @@ Xl to_xl(const Emp &e, std::uint32_t number) {
 Xl remade(Xl x) {
     if (!used(x)) return x;
     std::uint8_t *r = x.data() + 0x18;
-    const Begins &t = by_weapon(r[6], r[4] == 0x2B);
+    const Begins &t = by_weapon(r[6], r[4] == 0x2B, x[kOf19]);
     x[1] = t.life, x[2] = t.musou, x[3] = t.attack, x[4] = t.defence, x[6] = t.items;
     r[8] = t.attack, r[9] = t.defence, r[0x0A] = r[0x0B] = r[0x0C] = r[0x0D] = 0x4B, r[0x0E] = t.run, r[0x0F] = t.guard, r[0x10] = t.jump;
     return x;
@@ -260,6 +270,7 @@ Emp from_xl(const Xl &x) {
     e[0x0E] = static_cast<std::uint8_t>(h), e[0x0F] = static_cast<std::uint8_t>(h >> 8);
     e[0x10] = 0x41, e[0x11] = 0xB1, e[0x12] = 0x54, e[0x13] = static_cast<std::uint8_t>((x[0x2A] & 15) | (x[0x3F] & 0x80 ? (x[0x3F] >> 3 & 15) << 4 : 0));
     e[0x14] = x[0x1A] & 3, e[0x15] = x[0x2F] & 15;
+    e[kOf19InEmpires] = x[kOf19];
     if (voice > 5) e[kMoreVoice] = static_cast<std::uint8_t>(0x80 | voice);
     if (shown > 5) e[kMoreVoice] |= kOwnFigure;
     return e;
@@ -271,11 +282,26 @@ void write_made(std::uint32_t at, std::uint32_t slot, const Made &m) {
     Emp e{};
     for (std::uint32_t i = 0; i < 8 && ld8(at + 0x34 + i); ++i) e[i] = ld8(at + 0x34 + i);
     for (std::uint32_t i = 0; i < 4; ++i) e[9 + i] = static_cast<std::uint8_t>(m.parts[i]);
-    const std::uint32_t figure = near_figure(m.figure), h = figure | near_voice(m.voice, figure) << 3 | m.type << 6 | 1u << 9 | m.moves << 10;
+    const std::uint32_t of_19 = m.moves - kMovesOf19 < 19 ? m.moves - kMovesOf19 + 1 : 0, moves = of_19 ? kPlainOf19[of_19 - 1] : m.moves;
+    const std::uint32_t figure = near_figure(m.figure), h = figure | near_voice(m.voice, figure) << 3 | m.type << 6 | 1u << 9 | moves << 10;
+    e[kOf19InEmpires] = static_cast<std::uint8_t>(of_19);
     e[0x0D] = static_cast<std::uint8_t>(m.colour), e[0x0E] = static_cast<std::uint8_t>(h), e[0x0F] = static_cast<std::uint8_t>(h >> 8), e[0x13] = static_cast<std::uint8_t>(m.skill << 4);
     if (m.voice > 5) e[kMoreVoice] = static_cast<std::uint8_t>(0x80 | m.voice);
     if (m.figure > 5) e[kMoreVoice] |= kOwnFigure;
     put(at, to_xl(e, slot));
+}
+
+std::uint32_t moves_of(std::uint32_t slot) {
+    const std::uint32_t at = kSlots + (slot & 3) * kSlot, of_19 = ld8(at + kOf19);
+    return ld8(at) && of_19 - 1 < 19 ? kMovesOf19 + of_19 - 1 : ld8(at + 0x1E);
+}
+std::uint32_t of_19_in_empires(std::uint32_t at) { return ld8(at + kOf19InEmpires) <= 19 ? ld8(at + kOf19InEmpires) : 0; }
+void mark_in_empires(std::uint32_t at, std::uint32_t of_19) { st8(at + kOf19InEmpires, static_cast<std::uint8_t>(of_19)); }
+std::uint32_t plain_of_19(std::uint32_t which) { return kPlainOf19[std::min(which, 18u)]; }
+std::uint32_t weapon_of_19(std::uint32_t number) {
+    if (running() != Game::Xl || !complete_edition() || number - kFirstNumber >= kPlaces) return 0;
+    const std::uint32_t moves = moves_of(number - kFirstNumber), kind = dw5::kFirstKind + moves - kMovesOf19;
+    return moves >= kMovesOf19 && dw5::samurai_kind(kind) ? kind : 0;
 }
 
 namespace {
@@ -283,7 +309,7 @@ namespace {
 // The same person: name, parts, colours, figure, voice, type and moves. The rest says how far he has come
 bool same(const Emp &a, const Emp &b) {
     return used(a) == used(b) && !std::strncmp(reinterpret_cast<const char *>(a.data()), reinterpret_cast<const char *>(b.data()), 9) && !std::memcmp(a.data() + 9, b.data() + 9, 4) &&
-           (a[0x0D] & 15) == (b[0x0D] & 15) && half(a, 0x0E) == half(b, 0x0E) && voice_of(a) == voice_of(b) && a[0x13] >> 4 == b[0x13] >> 4 && (a[kMoreVoice] & kOwnFigure) == (b[kMoreVoice] & kOwnFigure);
+           (a[0x0D] & 15) == (b[0x0D] & 15) && half(a, 0x0E) == half(b, 0x0E) && voice_of(a) == voice_of(b) && a[0x13] >> 4 == b[0x13] >> 4 && a[kOf19InEmpires] == b[kOf19InEmpires] && (a[kMoreVoice] & kOwnFigure) == (b[kMoreVoice] & kOwnFigure);
 }
 
 std::uint32_t file_in(const Places &places, std::uint32_t i) { return ld32(places.mark) == kPlacesMark ? ld8(places.at + i) % kShelf : i; }
@@ -327,7 +353,7 @@ Gained carried(const Xl &was, const Xl &is, const Gained &had) {
     std::copy_n(is.begin(), out.size(), out.begin());
     if (!used(was) || !used(is) || !had[0]) return out;
     for (std::size_t i = 1; i < 5; ++i) out[i] = was[i] == is[i] || had[i] >= kMost[i] ? had[i] : static_cast<std::uint8_t>(std::clamp(had[i] - was[i] + is[i], 1, kMost[i]));
-    if (was[0x1E] == is[0x1E]) {
+    if (was[0x1E] == is[0x1E] && was[kOf19] == is[kOf19]) {
         std::copy(had.begin() + 5, had.end(), out.begin() + 5);
         out[6] = std::max(had[6], is[6]);
         return out;
@@ -750,6 +776,21 @@ std::uint32_t voice_unpacked(Cpu &c) {
     return 0;
 }
 
+// 0x1FD4E8: the record (s0) is done. He has the moves and the weapon of one of the 19 if the byte says so and they are there
+std::uint32_t unpacked_in_empires(Cpu &c) {
+    constexpr std::uint32_t kStyle = 6, kWeapon = 0x16;
+    const std::uint32_t k = ld8(c.r[2].w[0] + kOf19InEmpires) - 1u, to = c.r[16].w[0];
+    if (complete_edition() && k < 19 && dw5::samurai_kind(dw5::kFirstKind + k)) st8(to + kStyle, static_cast<std::uint8_t>(dw5::kFirstMovesInEmpires + k)), st8(to + kWeapon, static_cast<std::uint8_t>(dw5::kFirstKind + k));
+    return 0;
+}
+void arm_in_empires(std::uint32_t place, bool with) {
+    const std::uint32_t at = kEmpSlots + place * kEmpSlot, k = ld8(at + kOf19InEmpires) - 1u;
+    if (!used(from<Emp>(at)) || k >= 19 || !dw5::samurai_kind(dw5::kFirstKind + k)) return;
+    if (with) return dw5::arm(kFirstNumber + place, k);
+    const std::uint32_t record = ld32(0x3C80F4) + (kFirstNumber + place) * 26;
+    st8(record + 6, kPlainOf19[k]), st8(record + 0x16, weapon_for(kPlainOf19[k]));
+}
+
 // 0x143F10, its editor asks what voice a0 is called: one of the officers' has its name from here
 std::uint32_t voice_named(Cpu &c) {
     constexpr std::uint32_t kMade = 0x3C8C28, kPerson = 0x99C0, kText = 0x3E201E0;
@@ -787,6 +828,7 @@ std::uint32_t empires_files(Cpu &c) {
         else if ((slot == 0 && moved & kUp) || (slot == 3 && moved & kDown && !(moved & kUp))) turn_page(c, moved & kUp ? -1 : 1);
     }
     empires_help();
+    empires_editor::offer();
     return 0;
 }
 
@@ -804,6 +846,7 @@ bool opens_editor(Cpu &c) {
 // 0x12E104 in the main loop: mode s3 begins. After the editor it would be the menu, but who came for the editor goes back
 std::uint32_t mode_begins(Cpu &c) {
     battle_is_over();
+    if (c.r[19].w[0] == kEditMode) empires_editor::begins();
     if (complete_edition() && !chosen().original && c.r[19].w[0] == kEditMode) empires_help();  // before SELECT FILE sets its line for the first time
     if (!complete_edition() || c.r[19].w[0] != kMenuMode || ld32(kCameForThis) != 1) return 0;
     st32(kCameForThis, 0);

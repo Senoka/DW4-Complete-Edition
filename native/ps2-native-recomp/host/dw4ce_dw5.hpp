@@ -18,11 +18,16 @@ constexpr std::uint32_t kSamurai = 9;               // their "kingdom"
 constexpr std::uint32_t kEmpiresRecord = 281;       // Empires: they are the officers from here on (dw4ce_empires_samurai.cpp)
 constexpr std::uint32_t kFirstBody = 84, kFirstKind = 56;  // the number of their first body and of their first kind of weapon
 constexpr std::uint32_t kSlots = 2 + kOfSw1;        // whose moves go by their own rules: the two players, and in Empires each of the 19 whom the computer plays
-constexpr std::uint32_t kOfEmpires = 0xFEC6000, kOfEmpiresSize = 0x3A000;  // the last part of own::kGuests: free in XL
+constexpr std::uint32_t kFirstMovesInEmpires = 69;   // their rows in Empires' table of moves (kFirstStyle of dw4ce_dw5.cpp)
+constexpr std::uint32_t kOfEmpires = 0xFEC6000, kOfEmpiresSize = 0x3A000;  // the last part of own::kGuests. In XL it is for those who lead a squad with a weapon of theirs
+constexpr std::uint32_t kLeadFiles = kOfEmpires + 0x31000, kLeadFilesSize = 0x800;  // (dw4ce_swlead.cpp)
 
 bool on();                                          // at least one is there, and the settings want them
 bool present(std::uint32_t man);                    // this one: his file is there
 bool is(std::uint32_t record);                      // this record is of one of them, or the copy of it a battle has
+bool samurai(std::uint32_t record);                 // the same, and of Samurai Warriors
+bool samurai_kind(std::uint32_t kind);              // a kind of weapon of one of the 19 who are there
+bool ours(std::uint32_t block);                     // this model in somebody's hand is one of ours (XL)
 std::uint32_t force(std::uint32_t record);          // his kingdom, as the select screen counts them
 std::uint32_t gained(std::uint32_t record, bool xtreme);  // where what he has gained stands
 std::uint32_t name_text(std::uint32_t name);        // 0: not one of theirs
@@ -45,6 +50,11 @@ std::uint32_t row_picture();  // where the picture of the row Samurai lies, or 0
 bool weapons_shown(ps2::Cpu &c);
 void figure(ps2::Cpu &c, std::uint32_t record);
 void wear(std::uint32_t record, std::uint32_t look);
+// Xtreme Legends: somebody of this game with the weapon of one of the 19, in the menus (the created officers)
+std::uint32_t moves_in_menu(std::uint32_t kind);                       // their moves stand in the row of the table this returns
+void figure_armed(ps2::Cpu &c, std::uint32_t kind, int level);        // the select screen: the figure is about to be loaded (level -1: as he has fought)
+void weapon_now(ps2::Cpu &c, std::uint32_t kind, std::uint32_t level), weapon_gone(ps2::Cpu &c);  // the officer editor: what is loaded goes, this one is there at once
+std::uint32_t picture_from(std::uint32_t kind, std::uint32_t tier);   // the sector at which the small picture of such a weapon begins (8 of them)
 bool second_look(std::uint32_t look);                  // whether a number for the look of the 19 (Empires counts six: three bodies in two colours) is their second costume
 std::uint32_t swing_of(std::uint32_t body, std::uint32_t look);  // Empires: where the row is for how his hair and clothes swing, 0: it is none of the 19
 void figure_of(ps2::Cpu &c, std::uint32_t k);          // Empires: he is about to be shown on a page of a campaign, and nobody else is there
@@ -66,7 +76,17 @@ const std::uint8_t *narrow_name_of(std::uint32_t samurai);  // the same for one 
 const std::uint8_t *narrow_name(std::uint32_t name);  // null: not one of theirs
 std::uint32_t large_wanted(ps2::Cpu &), large_done(ps2::Cpu &);
 const std::uint8_t *steps_of(std::uint32_t slot);   // of his moves, eight bytes for each, when he plays one of Samurai Warriors (dw4ce_swmoves.cpp); nullptr else
+void lead(std::uint32_t record, std::uint32_t squad, std::uint32_t kind, std::uint32_t level);  // XL: in this battle the officer with this record leads this squad with a weapon of theirs
+std::uint32_t leads();                              // how many do
+void no_leads();                                    // a battle is set up. (Not in battle(): with UNIQUE OFFICERS on that runs once more behind the leaders, and they stood there without a weapon)
+std::uint32_t slots();                              // as many slots may have somebody
+std::uint32_t person_in(std::uint32_t slot);         // his number on the field; ~0: he is not there
 std::uint32_t slot_of(std::uint32_t person);        // whose rules those of somebody in the battle are (where he stands in the memory)
+std::uint32_t carried_by(std::uint32_t record);      // Empires: whose weapon of the 19 the officer with this record has (0 to 18, kOfSw1: none of theirs): each of them his own, a created officer whom he has chosen
+void weapon_in_editor(ps2::Cpu &c, std::uint32_t k);  // Empires' officer editor: the weapon of one of them (0 to 18) is there at once; the one before goes with the next, its last picture may still be drawn
+constexpr std::uint32_t kOfEditor = 0xFC00, kOfEditorSize = 0x200;  // behind kOfEmpires: what that editor needs (dw4ce_empires_editor.cpp, the last quarter of it dw4ce_dw5.cpp)
+void arm(std::uint32_t record, std::uint32_t k);     // Empires: this record gets the moves and the weapon of one of them (those of a created officer)
+std::uint32_t record_in_slot(std::uint32_t slot);    // Empires: the record of whoever fights with that weapon and is not played
 std::uint32_t samurai_in(std::uint32_t place);      // which of the 19 has this place in the battle: in XL the two players', in Empires each who fights there
 std::uint32_t place_of_body(std::uint32_t body);
 bool thrown_of(std::uint32_t what, std::uint32_t &place, std::uint32_t &which);  // whose this is that flies, by its number, and his how many-th

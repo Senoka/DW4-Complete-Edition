@@ -5,6 +5,7 @@
 #include "dw4ce.hpp"
 #include "dw4ce_bars.hpp"
 #include "dw4ce_clash.hpp"
+#include "dw4ce_command.hpp"
 #include "dw4ce_guest.hpp"
 #include "dw4ce_wide_rests.hpp"
 
@@ -755,6 +756,7 @@ struct Screen {
         if (!empires && s.z <= editor::kFrontDepth && s.z + 4 >= editor::kFrontDepth && editor::on()) return places[i] = squeezed(0), true;    // the officer editor's page, also with a question over it
         if (!empires && editor::question(s.z, s.x0, s.y0, s.x1, s.y1)) return places[i] = squeezed(kMiddle), true;    // its questions, also over the panel of SELECT FILE
         if (in_pause_menu(s)) return places[i] = squeezed(0), true;
+        if (s.z == command::kDepth) return places[i] = squeezed(kMiddle), true;    // the order over his name, however long it is
         if (in_header(i)) return places[i] = squeezed(at_right(s) ? kFree : 0), true;
         if (in_book(s)) return places[i] = squeezed(!s.textured || s.texture == 0x2CE0 || (s.x0 + s.x1) / 2 >= book ? kFree : 0), true;
         // the archive's word while it loads, at the lower right, and the dots that come after it one by one: with each of them the word was longer and went a little to the left
@@ -933,6 +935,10 @@ struct Screen {
             }
             if (s.frame != kPicture || nothing(s) || wide[i] >= 0 || s.y0 >= 224 || glare(i)) continue;
             if (s.z == clash::kDepth && s.texture == kFrames) {    // the bar of a clash, in the middle whatever it touches
+                places[i] = squeezed(kMiddle);
+                continue;
+            }
+            if (s.z == command::kDepth) {    // (the pause of Empires comes through here)
                 places[i] = squeezed(kMiddle);
                 continue;
             }

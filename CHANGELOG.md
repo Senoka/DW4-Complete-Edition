@@ -2,6 +2,24 @@
 
 What is new in each version, the newest first. The download is on the [releases page](../../releases/latest).
 
+## New in 1.31: orders for your officers, and the weapons and soldiers of Samurai Warriors
+
+**COMMAND: orders for your officers**
+
+- **UNIT INFO in the pause of a battle is now called COMMAND,** in both games. Choose an officer of your own side and tell them to **attack an officer**, **defend an officer**, or **move to a spot**. You choose targets and spots on the map of the battlefield: the left stick moves the pin, the D-pad goes from officer to officer.
+- They cross the whole map for it. After a move they hold the spot until you give another order or choose CANCEL ORDER. At a shut gate they wait until it opens.
+- Everything the page showed before is still there. In Xtreme Legends, the list of officers under a commander is on Square (X on an Xbox controller) now.
+- Without an order, a battle goes on exactly as before. Fights far away from you are only calculated, as in the original, so somebody you send far away keeps an enemy busy but seldom beats him.
+
+**With your disc of Samurai Warriors: Xtreme Legends (optional)**
+
+- **Its weapons count fully in Xtreme Legends.** The 19 characters win their 10th and 11th weapons under the conditions the game has for created officers.
+- **WEAPON LOOT:** their weapons are found, equipped and combined like all others. DW4's characters can carry them, and the 19 can carry DW4's. With WEAPON LOOT on, the 19 begin with their plain first weapon like everybody else; what they have won by experience is there again when it is off.
+- **Created officers** can be given the weapons of the 19, in OFFICER EDIT and in the editor of Empires. Press Cross on MOTION for a list with 24 names at once.
+- **BODYGUARD FORCE, in both games:** 19 new kinds of troops (ashigaru, ninjas, musketeers, warrior monks, cannoneers and more) and 36 new leaders, the 19 characters among them. The big Strike Ninjas come in squads of 3, 6 or 9.
+- **Leaders of your squads** can be lent the weapons of the 19 (Xtreme Legends).
+- **Musou attacks of the 19 reach twice as far,** as they do in Samurai Warriors.
+
 ## New in 1.30.4: scenes of the story with the characters of Samurai Warriors, and menus in widescreen
 
 **Fixed**

@@ -101,6 +101,7 @@ std::string value(int row) {
     return l < 0 ? "Own mix" : kLevel[std::min(l, 3)];
 }
 
+}  // namespace
 // The dark window of both games: nine pieces (dw4ce_loot.cpp has it for Xtreme Legends)
 void window(const Cpu &c, std::uint32_t at, int x, int y, int w, int h) {
     if (!draw::empires()) return pieces::window(c, at, x, y, w, h);
@@ -112,6 +113,7 @@ void window(const Cpu &c, std::uint32_t at, int x, int y, int w, int h) {
     g.call(0x14FF10);
     pieces::put(c, at, 1 + 9 * 13);
 }
+namespace {
 void sound(const Cpu &c, std::uint32_t which) {
     Guest g(c);
     g.arg(0, which), g.call(where().sound);

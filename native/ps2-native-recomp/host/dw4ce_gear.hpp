@@ -12,7 +12,7 @@ namespace dw4ce::gear {
 
 enum Family : std::uint8_t { sword, spear, pike, bow, crossbow, bombs, engine, charm, families };
 constexpr std::uint8_t kFirstKind = 44;          // a weapon of theirs is a loot::Weapon of the kind 44 + family: 44 to 46 are the game's own for soldiers
-constexpr int kUnits = 14, kMostLevel = 20, kKillsForLevel = 100, kPlaces = 5;
+constexpr int kUnits = 33, kMostLevel = 20, kKillsForLevel = 100, kPlaces = 5;
 
 struct Item {
     std::uint8_t kind = 0xFF, level = 0;         // one of the game's 0 to 12, and 0 to 19

@@ -13,6 +13,7 @@
 // is still 640 x 448 and is shown a third wider, so everything keeps its shape and there is more to see at the sides.
 
 #include "dw4ce_addresses.hpp"
+#include "dw4ce_swguards.hpp"
 #include "dw4ce_draw.hpp"
 #include "dw4ce_guest.hpp"
 
@@ -356,6 +357,7 @@ std::uint32_t scene_lines(Cpu &) {
 }
 
 void raise(const Cpu &c, std::uint32_t view) {
+    if (view == 0 && swguards::film(record(view))) return;  // a test
     if (view == 0 && frame_count() % 200 == 0 && running() == Game::Xl) dw2::ground_said(c);
     if (view == kSceneView) scene_view();
     if (view >= g_raised.size()) return;

@@ -9,6 +9,7 @@
 
 #include "dw4ce.hpp"
 #include "dw4ce_addresses.hpp"
+#include "dw4ce_swguards.hpp"
 #include "dw4ce_dw5.hpp"
 #include "dw4ce_empires.hpp"
 #include "dw4ce_files.hpp"
@@ -61,24 +62,26 @@ template <class F> void leaders(Cpu &c, F &&f) {
         }
 }
 
-// For tests: DW4_GUEST=<0 to 18>[,<...>]: the first player is this one, and the next commanders are the next ones. A number that is none leaves one out
+// For tests: DW4_GUEST=<0 to 18, 19 to 22 the created officers>[,<...>]: the first player is this one, and the next commanders are the next ones. A number that is none leaves one out
 void put_into_battle(Cpu &c, const char *s) {
+    constexpr std::uint32_t kAll = dw5::kOfSw1 + 4;
+    const auto record_of = [](std::uint32_t k) { return k < dw5::kOfSw1 ? dw5::kEmpiresRecord + k : 42 + k - dw5::kOfSw1; };
     std::uint32_t n = 0;
     const auto next = [&]() -> std::uint32_t {
-        if (!*s) return dw5::kOfSw1;
+        if (!*s) return kAll;
         char *end = nullptr;
         const std::uint32_t k = static_cast<std::uint32_t>(std::strtoul(s, &end, 10));
         s = *end ? end + 1 : end;
         return k;
     };
-    if (const std::uint32_t k = next(), all = ld32(kRecords); k < dw5::kOfSw1) {
-        for (std::uint32_t i = 0; i < kRecordSize; ++i) st8(all + kFirstPlayer * kRecordSize + i, ld8(all + (dw5::kEmpiresRecord + k) * kRecordSize + i));
+    if (const std::uint32_t k = next(), all = ld32(kRecords); k < kAll) {
+        for (std::uint32_t i = 0; i < kRecordSize; ++i) st8(all + kFirstPlayer * kRecordSize + i, ld8(all + record_of(k) * kRecordSize + i));
         ++n;
     }
     leaders(c, [&](std::uint32_t side, std::uint32_t i, std::uint32_t record, bool second) {
         if (record >= kOfficers || second || !*s) return;
         const std::uint32_t k = next(), at = ld32(0x3C8100 + side * 4) + ld8(ld32(0x3C8110 + side * 4) + i * 0x10) * 12 + 2;
-        if (k < dw5::kOfSw1) st16(at, static_cast<std::uint16_t>(dw5::kEmpiresRecord + k)), ++n;
+        if (k < kAll) st16(at, static_cast<std::uint16_t>(record_of(k))), ++n;
     });
     std::fprintf(stderr, "[samurai] test: %u of them put into the battle\n", n);
 }
@@ -96,7 +99,7 @@ std::uint32_t weapon_level(Cpu &c, std::uint32_t which) {
     if (ld32(kModeOfGame) != kCampaign) return 6;
     std::uint32_t is = 0;
     leaders(c, [&](std::uint32_t side, std::uint32_t i, std::uint32_t record, bool) {
-        if (which_is(record) != which) return;
+        if (dw5::carried_by(record) != which) return;
         const std::uint32_t commander = ld8(here().squads + side * 0x6798 + i * kSquadSize + 0x55);
         if ((ask(c, 0x143DE0, side, commander) & 0xFF) == i) is = ask(c, 0x1437E0, side, commander) % 11;
     });
@@ -116,6 +119,15 @@ static void battle(Cpu &c) {
     leaders(c, [&](std::uint32_t, std::uint32_t, std::uint32_t record, bool) {
         if (const std::uint32_t k = which_is(record); k < dw5::kOfSw1) men.push_back(k);
     });
+    // The created officers the computer plays. What goes by its own rules has one place for each of the 19, so a second one with the same weapon has a plain one in this battle
+    for (std::uint32_t i = 0; i < 4; ++i) edited::arm_in_empires(i, true);
+    leaders(c, [&](std::uint32_t, std::uint32_t, std::uint32_t record, bool) {
+        const std::uint32_t k = record - 42 < 4 ? dw5::carried_by(record) : dw5::kOfSw1;
+        if (k == dw5::kOfSw1) return;
+        const bool twice = std::find(men.begin(), men.end(), k) != men.end();
+        std::fprintf(stderr, "[samurai] created officer %u has the weapon of number %u%s\n", record - 41, k, twice ? ", but somebody else here has it: a plain one" : "");
+        twice ? edited::arm_in_empires(record - 42, false) : men.push_back(k);
+    });
     dw5::cast(c, men);
 }
 
@@ -131,8 +143,8 @@ std::uint32_t battle_begins(Cpu &c) {
 
 // 0x130460, 0x130C80: a file of the disc is asked for by its number (a0)
 std::uint32_t file_wanted(Cpu &c) {
-    if (std::uint32_t number = c.r[4].w[0] & 0xFFFF; dw5::file(number)) set(c.r[4], number);
-    return 0;
+    if (std::uint32_t number = c.r[4].w[0] & 0xFFFF; dw5::file(number) || swguards::file(number)) set(c.r[4], number);
+    return empires_editor::reads_now(c);
 }
 
 // 0x144100: the name a1, in the program's other language or not (a0); 0x144160 is dw5::name_asked

@@ -46,6 +46,10 @@ bool on();
 std::uint32_t person(std::uint32_t number);  // who a number of the game's is, for a file; 0 nobody
 void battle(const ps2::Cpu &);
 bool continues(const ps2::Cpu &);  // a battle that was saved in the middle is being set up
+int in_battle(std::uint32_t player, std::uint32_t kind);  // the level of the weapon he fights with, when it is of this kind; -1 without WEAPON LOOT
+int level_of_own(std::uint32_t number, std::uint32_t kind);  // of somebody whose own weapon is of this kind: the level of the one he carries, or of his plain one; -1 without WEAPON LOOT
+int level_shown(std::uint32_t record);           // one of the 19 on the select screen: of the weapon of his own he carries, 0 his plain one; -1 the same
+std::uint32_t tenth_asked(ps2::Cpu &), eleventh_asked(ps2::Cpu &);
 void middle_saved();                             // a battle is about to put together which moves it needs
 void record_asked(std::uint32_t record);   // the game asks for the weapon of a record
 bool changed_record(std::uint32_t record, std::uint8_t &moves, std::uint8_t &weapon, std::uint8_t &now);  // a player's: what he had in the original
@@ -71,7 +75,7 @@ std::uint32_t box_input(ps2::Cpu &), number_asked(ps2::Cpu &), flames_drawn(ps2:
 // Pieces of the game's own pages: its dark window, the blue glow behind a chosen line. `at` is room for them, for this picture
 namespace dw4ce::pieces {
 void put(const ps2::Cpu &, std::uint32_t at, std::uint32_t quads);
-void glow(const ps2::Cpu &, std::uint32_t at, int x, int y, int w, int h, std::uint32_t strength);
-void window(const ps2::Cpu &, std::uint32_t at, int x, int y, int w, int h);  // 0x800 bytes
+void glow(const ps2::Cpu &, std::uint32_t at, int x, int y, int w, int h, std::uint32_t strength, std::uint32_t z = 0xFFC0);
+void window(const ps2::Cpu &, std::uint32_t at, int x, int y, int w, int h, std::uint32_t z = 0xFFC0);  // 0x800 bytes
 int width_of(const std::string &);
 }

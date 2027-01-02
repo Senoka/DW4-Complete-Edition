@@ -16,6 +16,8 @@
 
 #include "dw4ce.hpp"
 #include "dw4ce_addresses.hpp"
+#include "dw4ce_swguards.hpp"
+#include "dw4ce_swlead.hpp"
 #include "dw4ce_figures.hpp"
 #include "dw4ce_guest.hpp"
 #include "dw4ce_dw5.hpp"
@@ -46,7 +48,7 @@ constexpr std::uint32_t kReturn = 1u;
 constexpr std::uint32_t kPlayers = 0x46E4D0, kPlayerSize = 482, kPlayerRecord = 0x196, kPlayerInBattle = 0x198, kPlayerNumber = 0x19A, kPlayerSide = 0x19C;
 constexpr std::uint32_t kPlayersHere = 0x3626CC, kRecords = 0x362678, kRecordCount = 0x36267C, kRecordSize = 24, kRecordVoice = 3, kRecordStyle = 6;
 constexpr std::uint32_t kSquadCounts = 0x3626A8, kSquadLists = 0x3626B0, kPlanLists = 0x3626A0;
-constexpr std::uint32_t kStyles = 0x31CE50, kStyleSize = 20;
+constexpr std::uint32_t kStyles = swguards::kStyleRows, kStyleSize = 20;
 
 // our own memory: the files, and behind them a line that is about to be said and what has been said in this battle
 constexpr std::uint32_t kFiles = 0x5080000, kFilesSize = 0x70000;
@@ -163,7 +165,7 @@ std::uint32_t file_wanted(Cpu &c) {  // 0x130140 and 0x130800
     static const bool log = std::getenv("DW4_FILES") != nullptr;  // DW4_FILES=1: which files (one less than in the .IDX) are asked for, and by whom
     if (log) std::fprintf(stderr, "[file] f%llu %u from %X (s0-s5 %X %X %X %X %X %X)\n", static_cast<unsigned long long>(frame_count()), number, c.r[31].w[0], c.r[16].w[0], c.r[17].w[0], c.r[18].w[0], c.r[19].w[0], c.r[20].w[0], c.r[21].w[0]);
     if (std::uint32_t ours = number; dw2::file(c, ours, c.r[31].w[0])) return set(c.r[4], ours), 0;
-    if (std::uint32_t figure = number; figures::file(figure) || dw5::file(figure)) return set(c.r[4], figure), editor::reads_now(c) ? c.r[31].w[0] | kReturn : 0;
+    if (std::uint32_t figure = number; figures::file(figure) || dw5::file(figure) || swguards::file(figure) || swlead::file(figure)) return set(c.r[4], figure), editor::reads_now(c) ? c.r[31].w[0] | kReturn : 0;
     if (number < kFirstFile || number - kFirstFile >= moves().places.size()) return editor::reads_now(c) ? c.r[31].w[0] | kReturn : 0;
     const Place &p = moves().places[number - kFirstFile];
     for (std::uint32_t i = 0; i < p.size; ++i) st8(p.address + i, moves().file[p.at + i]);

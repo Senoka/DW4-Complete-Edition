@@ -13,12 +13,15 @@
 // memory card (<card>.force). docs/05c_BODYGUARD_FORCE.md is the study this was made from.
 #include "dw4ce_force.hpp"
 #include "dw4ce_force_where.hpp"
+#include "dw4ce_swguards.hpp"
+#include "dw4ce_swlead.hpp"
 
 #include "dw4ce.hpp"
 #include "dw4ce_addresses.hpp"
 #include "dw4ce_files.hpp"
 #include "dw4ce_bars.hpp"
 #include "dw4ce_draw.hpp"
+#include "dw4ce_dw5.hpp"
 #include "dw4ce_gear.hpp"
 #include "dw4ce_guest.hpp"
 #include "dw4ce_loot.hpp"
@@ -68,7 +71,7 @@ void set(Reg128 &r, std::uint32_t v) { r.sd[0] = static_cast<std::int32_t>(v); }
 enum Deed : std::uint32_t { none = 0, turbans = 1, nanman = 2, amazons = 4, sun = 8, yue = 16 };  // what has to have been done
 struct Unit {
     const char *name;
-    int leader, soldier;  // from 1000 on: from the block of the army's colour
+    int leader, soldier;  // from 1000 on: from the block of the army's colour; from 3000 on: one of Samurai Warriors'
     int kind, life, rank;
     std::uint32_t deed;
     const char *how;      // for the deeds
@@ -88,7 +91,28 @@ constexpr Unit kUnits[] = {
     {"Nanman Warriors", 482, 481, 1, 220, 0, nanman, "Win a battle in which\nthe Nanman fight."},
     {"Amazons", 493, 494, 1, 220, 0, amazons, "Win a battle in which\nAmazons fight."},
     {"Juggernaut", 312, 312, 7, 400, 0, yue, "Raise Yue Ying\nto the highest rank."},
+    // Those of Samurai Warriors, with its disc only (dw4ce_swguards.cpp), by how strong they are there: attack and defence together, and the skill
+    {"Ashigaru (Sword)", 3000 + swguards::sergeant_sword, 3000 + swguards::infantry_sword, 1, 200, 0, none, ""},
+    {"Ashigaru (Spear)", 3000 + swguards::sergeant_spear, 3000 + swguards::infantry_spear, 1, 200, 1, none, ""},
+    {"Ashigaru Archers", 3000 + swguards::head_archer, 3000 + swguards::archer, 2, 200, 2, none, ""},
+    {"Peasants", 3000 + swguards::peasant, 3000 + swguards::peasant, 1, 180, 0, none, ""},
+    {"Musketeers", 3000 + swguards::head_musket, 3000 + swguards::musket, 3, 200, 5, none, ""},
+    {"Ladies (Sword)", 3000 + swguards::mistress_sword, 3000 + swguards::lady_sword, 1, 210, 3, none, ""},
+    {"Ladies (Naginata)", 3000 + swguards::mistress_naginata, 3000 + swguards::lady_naginata, 1, 220, 5, none, ""},
+    {"Warrior Monks", 3000 + swguards::master_monk, 3000 + swguards::wild_monk, 1, 220, 4, none, ""},
+    {"Monks (Musket)", 3000 + swguards::master_musket, 3000 + swguards::monk_musket, 3, 220, 7, none, ""},
+    {"Spies", 3000 + swguards::spy_leader, 3000 + swguards::spy, 1, 200, 6, none, ""},
+    {"Clan Ninjas", 3000 + swguards::spy_leader, 3000 + swguards::ninja, 1, 220, 8, none, ""},
+    {"Kunoichi", 3000 + swguards::kunoichi, 3000 + swguards::kunoichi, 1, 220, 8, none, ""},
+    {"Reserve Guard", 3000 + swguards::captain_spear, 3000 + swguards::reserve, 1, 230, 9, none, ""},
+    {"Sky Ninjas", 3000 + swguards::sky_ninja, 3000 + swguards::sky_ninja, 1, 230, 10, none, ""},
+    {"Fire Ninjas", 3000 + swguards::fire_ninja, 3000 + swguards::fire_ninja, 1, 230, 11, none, ""},
+    {"Wind Ninjas", 3000 + swguards::wind_ninja, 3000 + swguards::wind_ninja, 1, 250, 12, none, ""},
+    {"Castle Archers", 3000 + swguards::lead_archer, 3000 + swguards::lead_archer, 2, 240, 13, none, ""},
+    {"Cannoneers", 3000 + swguards::cannoneer, 3000 + swguards::cannoneer, 3, 240, 14, none, ""},
+    {"Strike Ninjas", 3000 + swguards::giant, 3000 + swguards::giant, 1, 600, 15, none, ""},
 };
+constexpr int kOfDw4 = 14;
 constexpr int kUnitCount = static_cast<int>(std::size(kUnits));
 constexpr int kBlocks[6] = {321, 346, 371, 396, 418, 440};      // Wei, Wu, Shu, three of the others
 constexpr int kLadies[6] = {342, 367, 392, 496, 498, 496};
@@ -105,7 +129,12 @@ constexpr struct {
 } kOfficers[kBodies] = {{"Major (Sword)", 0x33, 0x2C}, {"Major (Spear)", 0x33, 0x2D}, {"Strategist", 0x2E, 0x2C}, {"Vanguard (Sword)", 0x2C, 0x2C}, {"Vanguard (Spear)", 0x2C, 0x2D}, {"Vanguard (Halberd)", 0x2C, 0x2E}, {"Sub General (Sword)", 0x2D, 0x2C}, {"Sub General (Spear)", 0x2D, 0x2D}};
 constexpr std::uint32_t kMajor = 0x129;  // the name in a record; the armies have theirs from 321 to 454
 // What a leader costs: a major 1 (up to the ninth 1.22 the first two were sub generals; the owner wants ordinary leaders at the start, 2026-12-29), another officer without a name 3, one of the 42 characters 5
-constexpr int cost_of(int officer) { return !officer ? 0 : officer >= kFamous ? 5 : officer <= 2 ? 1 : 3; }
+// Those of Samurai Warriors, with its disc (dw4ce_swguards.hpp)
+constexpr int kSamurai = swguards::kFirstLeader;
+static_assert(kSamurai == kFamous + kCharacters);
+using swguards::kLeaders, swguards::samurai;
+constexpr bool once_only(int officer) { return samurai(officer) ? swguards::named(officer) : officer >= kFamous; }  // somebody with a name
+constexpr int cost_of(int officer) { return samurai(officer) ? kLeaders[officer - kSamurai].cost : !officer ? 0 : officer >= kFamous ? 5 : officer <= 2 ? 1 : 3; }
 static_assert(kUnitCount == gear::kUnits);
 // their forces, as officers::force counts them: Wei, Wu, Shu, Dong Zhuo's, Lu Bu's, Yuan Shao's, the Yellow Turbans, the Nanman
 constexpr char kForces[kCharacters + 1] = "222000111420412113522000112600011227711012";
@@ -186,7 +215,8 @@ std::uint32_t deeds(const Cpu &c) {
     if (rank_of(c, 41) >= 16) d |= yue;
     return d;
 }
-bool may_have(int unit, int rank, std::uint32_t done) { return rank >= kUnits[unit].rank && (!kUnits[unit].deed || done & kUnits[unit].deed); }
+bool there_is(int unit) { return unit < kOfDw4 || swguards::here(); }
+bool may_have(int unit, int rank, std::uint32_t done) { return there_is(unit) && rank >= kUnits[unit].rank && (!kUnits[unit].deed || done & kUnits[unit].deed); }
 int slots(int rank) { return static_cast<int>(std::count_if(std::begin(kSlotRank), std::end(kSlotRank), [&](int r) { return rank >= r; })); }
 
 std::uint32_t name_of_record(std::uint32_t record) { return ld16(ld32(kRecords) + record * kRecordSize); }
@@ -209,6 +239,13 @@ bool in_battle(std::uint32_t character) {
 }
 bool may_lead(std::uint32_t player, int officer) {
     if (officer <= kBodies) return true;
+    if (samurai(officer)) {
+        if (!swguards::here()) return false;
+        const std::uint32_t man = kLeaders[officer - kSamurai].man;
+        for (std::uint32_t p = 0; p < 2 && man >= swguards::first_famous; ++p)  // not beside himself
+            if (there(p) && ld32(kRecords) && ld8(ld32(kRecords) + ld16(player_at(p) + kPlayerCopy) * kRecordSize + 4) == dw5::kFirstBody + man - swguards::first_famous) return false;  // (who he is, not whose weapon he fights with)
+        return true;
+    }
     const std::uint32_t character = static_cast<std::uint32_t>(officer - kFamous);
     if (character >= kCharacters) return false;
     for (std::uint32_t p = 0; p < 2; ++p)
@@ -246,7 +283,7 @@ Force force_of(const Cpu &c, std::uint32_t player) {
         if (cost_of(s.officer) > points || !may_lead(player, s.officer)) s.officer = 0;
         if (!s.officer) s.arm = 0;
         for (int k = 0; k < i; ++k)
-            if (s.officer >= kFamous && f[static_cast<std::size_t>(k)].officer == s.officer) s.officer = 0;
+            if (once_only(s.officer) && f[static_cast<std::size_t>(k)].officer == s.officer) s.officer = 0;
         points -= cost_of(s.officer);
     }
     return f;
@@ -284,16 +321,23 @@ Carried carried_now(const std::array<Force, 2> &force) {
 std::uint32_t units_made() { return static_cast<std::uint32_t>(g_mine.size()); }
 
 // The weapon an officer leads a squad with: one that is there, and that the player does not carry himself
-const loot::Weapon *lent_to(std::uint32_t player, const Slot &s) {
-    static const char *test = std::getenv("DW4_LEAD");  // <kind>:<level from 0 on>, for tests: every officer who leads a squad has that
-    static const loot::Weapon held = [] {
+bool may_carry(int officer) { return officer && (!samurai(officer) || swlead::can(kLeaders[officer - kSamurai].man)); }  // (of those of Samurai Warriors his own is a part of his body, so there has to be one without it)
+const loot::Weapon *lent_to(std::uint32_t player, const Slot &s, std::size_t which) {
+    static const char *test = std::getenv("DW4_LEAD");  // <kind>:<level from 0 on>, for tests: every officer who leads a squad has that; or several with commas, one for each squad, the kind 99: none
+    static std::array<loot::Weapon, 2 * kSlots> many;
+    const auto held = [](const char *text) {
         loot::Weapon w;
         int kind = 0, level = 8;
-        if (test && std::sscanf(test, "%d:%d", &kind, &level) >= 1) w.id = 0xFFFFFFFF, w.kind = static_cast<std::uint8_t>(kind), w.level = static_cast<std::uint8_t>(level), w.extra = 2, w.bonus[0] = {0, 9}, w.bonus[1] = {2, 9};
+        if (std::sscanf(text, "%d:%d", &kind, &level) >= 1) w.id = 0xFFFFFFFF, w.kind = static_cast<std::uint8_t>(kind), w.level = static_cast<std::uint8_t>(level), w.extra = 2, w.bonus[0] = {0, 9}, w.bonus[1] = {2, 9};
         return w;
-    }();
-    if (!s.officer || !gear::on()) return nullptr;
-    if (test) return &held;
+    };
+    if (!may_carry(s.officer) || !gear::on()) return nullptr;
+    if (test) {
+        const char *at = test;
+        for (std::size_t i = 0; i < which && std::strchr(at, ','); ++i) at = std::strchr(at, ',') + 1;
+        many[which] = held(at);
+        return many[which].kind < 99 ? &many[which] : nullptr;
+    }
     if (!s.arm || s.arm == loot::carried_by(player)) return nullptr;
     if (s.officer >= kFamous && in_battle(static_cast<std::uint32_t>(s.officer - kFamous))) return nullptr;  // he fights in this battle himself: both have one record
     for (const loot::Weapon &w : loot::all())
@@ -320,7 +364,8 @@ bool has_manual(std::uint32_t player) {
 }
 struct Leader {
     std::uint32_t record;
-    std::uint8_t kind;
+    loot::Weapon weapon;
+    std::uint32_t squad;
 };
 std::vector<Leader> g_leaders;  // officers who fight with another kind of weapon in this battle
 std::uint32_t squad_place(std::uint32_t row) { return here().squads + row * 0x68; }  // side 0
@@ -348,6 +393,7 @@ int colour(std::uint32_t plans, std::uint32_t count, std::uint32_t rows) {
     return 3;
 }
 std::uint32_t record_for(int which, int army) {
+    if (which >= 3000) return swguards::record(static_cast<std::uint32_t>(which - 3000), static_cast<std::uint32_t>(army));
     return static_cast<std::uint32_t>(which >= 2000 ? kLadies[army] + which - 2000 : which >= 1000 ? kBlocks[army] + which - 1000 : which);
 }
 // An officer nobody knows with that body and weapon, who does not fight here himself, best in the colours of the army; else he wears them for this battle
@@ -523,7 +569,7 @@ bool on() { return running() == Game::Xl && complete_edition() && settings().for
 
 // 0x13E490, once for a battle: the tables are complete, nothing has been made from them yet
 std::uint32_t rows_ready(Cpu &c) {
-    g_mine.clear(), g_taken = {}, undye(), gear::undress(), loot::give_back(), g_leaders.clear();
+    g_mine.clear(), g_taken = {}, undye(), swguards::battle(), swlead::battle(), gear::undress(), loot::give_back(), g_leaders.clear();
     if (running() != Game::Xl || !complete_edition()) return 0;
     load();
     const bool continued = loot::continues(c);
@@ -556,7 +602,9 @@ std::uint32_t rows_ready(Cpu &c) {
             continue;
         }
         st8(kMine + (n - 3 + p) * 16, kNotThere);
-        const Force force = continued ? g_middle.force[p] : force_of(c, p);
+        Force force = continued ? g_middle.force[p] : force_of(c, p);
+        for (Slot &s : force)
+            if (s.unit < kUnitCount && !there_is(s.unit)) s.unit = 0;  // saved with the disc of Samurai Warriors, continued without it
         g_taken.force[p] = force;
         const bool manual = continued ? g_middle.manual(p) : !stage_says(c, kNoItems) && has_manual(p);
         if (manual) g_taken.on |= 2u << p, std::fprintf(stderr, "[force] player %u has the Bodyguard Manual\n", p + 1);
@@ -566,7 +614,8 @@ std::uint32_t rows_ready(Cpu &c) {
             if (s.unit >= kUnitCount) continue;
             const Unit &u = kUnits[s.unit];
             std::uint32_t leader = record_for(u.leader, army);
-            if (s.officer >= kFamous) leader = static_cast<std::uint32_t>(s.officer - kFamous);
+            if (samurai(s.officer)) leader = swguards::here() ? swguards::record(kLeaders[s.officer - kSamurai].man, static_cast<std::uint32_t>(army)) : leader;
+            else if (s.officer >= kFamous) leader = static_cast<std::uint32_t>(s.officer - kFamous);
             else if (s.officer) {
                 if (const std::uint32_t r = officer_record(s.officer, army)) leader = r;
             }
@@ -579,9 +628,15 @@ std::uint32_t rows_ready(Cpu &c) {
             // level of theirs gives 3 in 100 on top, then what they carry
             const int extra = gear::dress(squad_place(row), loot::person(number_of(p)), s.unit, manual), plain = ordinary.life + u.life - 200;
             const int life = plain + gear::by_level(squad_place(row), plain + 10 * static_cast<int>((ld8(0x46ECFB) & 3) + ld8(0x46ECF9))) + extra;
-            if (const loot::Weapon *w = lent_to(p, s)) gear::lead(squad_place(row), leader, *w), g_leaders.push_back({leader, w->kind});
+            if (const loot::Weapon *w = lent_to(p, s, g_mine.size())) {
+                if (samurai(s.officer)) leader = swlead::record(static_cast<std::uint32_t>(g_mine.size()), leader, kLeaders[s.officer - kSamurai].man);
+                if (std::none_of(g_leaders.begin(), g_leaders.end(), [&](const Leader &l) { return l.record == leader; })) gear::lead(squad_place(row), leader, *w), g_leaders.push_back({leader, *w, squad_place(row)});
+            }
             // machines: one, two or three with the squad size. An officer who leads them comes on top
-            const int people = u.kind != 7 ? 5 : (settings().squad >= 20 ? 3 : settings().squad >= 10 ? 2 : 1) + (s.officer ? 1 : 0);
+            // The giants of Samurai Warriors: three, six or nine (the owner, 2027-01-01)
+            const int by_size = settings().squad >= 20 ? 3 : settings().squad >= 10 ? 2 : 1;
+            static const bool alone = std::getenv("DW4_LEAD_ALONE") != nullptr;  // for tests: nobody is with him
+            const int people = alone ? 1 : u.soldier == 3000 + static_cast<int>(swguards::giant) ? 3 * by_size : u.kind != 7 ? 5 : (settings().squad >= 20 ? 3 : settings().squad >= 10 ? 2 : 1) + (s.officer ? 1 : 0);
             st16(d, static_cast<std::uint16_t>(life)), st16(d + 2, static_cast<std::uint16_t>(leader)), st16(d + 4, static_cast<std::uint16_t>(record_for(u.soldier, army)));
             st8(d + 6, static_cast<std::uint8_t>(people)), st8(d + 7, 6), st8(d + 8, static_cast<std::uint8_t>(u.kind)), st8(d + 9, static_cast<std::uint8_t>(ordinary.level)), st8(d + 10, 0), st8(d + 11, 0);
             Mine m;
@@ -593,6 +648,12 @@ std::uint32_t rows_ready(Cpu &c) {
         }
     }
     if (g_mine.empty()) return 0;
+    // The same character of DW4 may lead a squad of each player: both have one record, and so one kind of weapon: the first that was lent
+    for (const Mine &m : g_mine)
+        if (const auto first = std::find_if(g_leaders.begin(), g_leaders.end(), [&](const Leader &l) { return l.record == m.leader; }); first != g_leaders.end() && std::none_of(g_leaders.begin(), g_leaders.end(), [&](const Leader &l) { return l.squad == m.squad; })) {
+            const Leader his{m.leader, first->weapon, m.squad};
+            gear::lead(m.squad, m.leader, his.weapon), g_leaders.push_back(his);
+        }
     g_carried = carried_now(g_taken.force), g_changes = loot::changes();
     st32(kSquads, kMine), st32(kPlans, kMyPlans), st32(kRowCount, row), st32(kPlanCount, plan);
     return 0;
@@ -744,8 +805,46 @@ std::uint32_t right_up_to_it(Cpu &c) {
 
 // The record of an officer says his moves and his weapon. It is changed where those of the players are, behind the hook that puts all records right (unique::battle)
 void leaders_armed() {
-    loot::give_back();
-    for (const Leader &l : g_leaders) loot::lend(l.record, l.kind);
+    loot::give_back(), dw5::no_leads();
+    for (const Leader &l : g_leaders) {
+        loot::lend(l.record, l.weapon.kind);
+        if (dw5::samurai_kind(l.weapon.kind)) dw5::lead(l.record, l.squad, l.weapon.kind, l.weapon.level);
+    }
+}
+// Tests. DW4_SHOW_LEAD=<frame>:<every>:<n>+<n>...: the player is to stand before the officer of his n-th squad (from 0 on), one after the other. And what the officers of all squads do: DW4_LEAD_LOG=1
+std::map<std::uint32_t, int> g_blows, g_felled;  // by the number of who strikes
+bool leader_shown(std::uint32_t &at) {
+    static const char *spec = std::getenv("DW4_SHOW_LEAD");
+    static const bool log = std::getenv("DW4_LEAD_LOG") != nullptr;
+    if ((!spec && !log) || g_mine.empty()) return false;
+    std::vector<std::uint32_t> who(g_mine.size(), ~0u);
+    for (std::uint32_t i = 1; i < people(); ++i)
+        for (std::size_t n = 0; n < g_mine.size(); ++n)
+            if (ld32(character(i) + 0x19C) == g_mine[n].leader && ld8(character(i) + 0x1AE) != 0xFF && ld32(member_record(i)) == g_mine[n].squad && static_cast<std::int16_t>(ld16(character(i) + 0x1DE)) > 0) who[n] = i;
+    struct Did { std::uint32_t move = 0; std::map<std::uint32_t, int> begun; };
+    static std::vector<Did> did;
+    did.resize(std::max(did.size(), who.size()));
+    for (std::size_t n = 0; log && n < who.size(); ++n)
+        if (who[n] != ~0u)
+            if (const std::uint32_t m = ld16(character(who[n]) + 0x40); m != did[n].move) ++did[n].begun[did[n].move = m];
+    if (log && frame_count() % 600 == 0)
+        for (std::size_t n = 0; n < who.size(); ++n) {
+            std::fprintf(stderr, "[lead] %llu: squad %zu, record %u, person %d, life %d, %d blows hit, %d fell:", static_cast<unsigned long long>(frame_count()), n, g_mine[n].leader, static_cast<int>(who[n]), who[n] == ~0u ? 0 : ld16(character(who[n]) + 0x1DE) / 16, g_blows[who[n]], g_felled[who[n]]);
+            for (const auto &[m, times] : did[n].begun) if (m >= 150) std::fprintf(stderr, " %u x%d", m, times);
+            std::fprintf(stderr, "\n");
+        }
+    unsigned long long from = 0;
+    unsigned every = 0;
+    int used = 0;
+    if (!spec || std::sscanf(spec, "%llu:%u:%n", &from, &every, &used) < 2 || frame_count() < from || !every || (frame_count() - from) % every > 1) return false;
+    std::vector<unsigned> list;
+    for (const char *t = spec + used; *t; ++t) {
+        char *end = nullptr;
+        list.push_back(static_cast<unsigned>(std::strtoul(t, &end, 10)));
+        if (!*(t = end)) break;
+    }
+    const std::size_t n = list.empty() ? 0 : list[(frame_count() - from) / every % list.size()];
+    return n < who.size() && who[n] != ~0u && (at = character(who[n]), true);
 }
 bool lent(std::uint32_t id) {
     load();
@@ -813,6 +912,7 @@ void teach() {
 }  // namespace
 
 void hit(std::uint32_t by, std::uint32_t whom, bool fell) {
+    ++g_blows[by], g_felled[by] += fell;
     const auto leads = [](std::uint32_t i) { return i < g_taught.size() && g_taught[i].known && g_taught[i].leads; };
     if (g_mine.empty()) return;
     if (by < g_taught.size() && g_taught[by].known && !leads(by)) ++g_all_hits, g_all_falls += fell;
@@ -1119,7 +1219,7 @@ std::string record_name(std::uint32_t record) {
     for (std::uint32_t at = ld32(0x3345B0 + name_of_record(record) * 4); at && s.size() < 30 && ld8(at); ++at) s += static_cast<char>(ld8(at));
     return s;
 }
-std::string officer_name(int officer) { return !officer ? "None" : officer <= kBodies ? kOfficers[officer - 1].name : record_name(static_cast<std::uint32_t>(officer - kFamous)); }
+std::string officer_name(int officer) { return samurai(officer) ? kLeaders[officer - kSamurai].name : !officer ? "None" : officer <= kBodies ? kOfficers[officer - 1].name : record_name(static_cast<std::uint32_t>(officer - kFamous)); }
 constexpr const char *kDyes[] = {"Army", "Blue", "Red", "Green", "Purple", "Gray", "Yellow"};
 std::string rank_name(int rank) { return rank >= 16 ? "the highest rank" : "Rank " + std::to_string(16 - rank); }  // the game counts them down
 
@@ -1136,7 +1236,7 @@ int spent(bool with_this_row) {
 // The lines while equipping
 std::vector<int> lines() {
     std::vector<int> all = {0};
-    if (g_page.force[static_cast<std::size_t>(g_page.row)].officer) all.insert(all.begin(), -1);
+    if (const int officer = g_page.force[static_cast<std::size_t>(g_page.row)].officer; may_carry(officer)) all.insert(all.begin(), -1);
     for (int i = 1; i <= gear::kPlaces; ++i) all.push_back(i);
     return all;
 }
@@ -1191,13 +1291,16 @@ std::vector<Option> options(const Cpu &c) {
     if (p.column == 0) {
         const int rank = rank_of(c, number_of(p.player));
         const std::uint32_t done = deeds(c);
-        for (int i = 0; i < kUnitCount; ++i) list.push_back({i, may_have(i, rank, done)});
+        for (int i = 0; i < kUnitCount; ++i)
+            if (there_is(i)) list.push_back({i, may_have(i, rank, done)});
         return list;
     }
     const int left = points(c) - spent(false);
     for (int i = 0; i <= kBodies; ++i) list.push_back({i, cost_of(i) <= left});
     for (int i = 0; i < kCharacters; ++i)
         if (may_lead(p.player, kFamous + i)) list.push_back({kFamous + i, cost_of(kFamous + i) <= left});
+    for (int i = kSamurai; i < kSamurai + swguards::kLeaderCount; ++i)
+        if (may_lead(p.player, i)) list.push_back({i, cost_of(i) <= left});
     return list;
 }
 int value_now() {
@@ -1261,6 +1364,8 @@ std::string about(const Cpu &c, const Option &o) {
             return k.level() >= gear::kMostLevel ? level + ", the highest." : level + ". " + std::to_string(gear::kKillsForLevel - static_cast<int>(k.kills) % gear::kKillsForLevel) + " K.O. of theirs\nto the next level.";
         }
         if (!o.allowed) return u.deed ? u.how : "From " + rank_name(u.rank) + " on.";
+        if (u.soldier == 3000 + static_cast<int>(swguards::giant)) return "Giants who fight with bare hands.\nThree, or more with larger squads.";
+        if (u.soldier == 3000 + static_cast<int>(swguards::fire_ninja)) return "They throw bombs.";
         return u.kind == 2 || u.kind == 3 ? "They shoot from a distance." : u.kind == 7 ? "A machine that breathes fire.\nTwo or three with larger squads." : "They fight at close quarters.";
     }
     const int all = points(c), left = all - spent(false), cost = cost_of(o.value);
@@ -1301,7 +1406,7 @@ void take(int value) {
     else {
         if (s.officer != value) s.arm = 0;
         s.officer = static_cast<std::uint8_t>(value);
-        for (int i = 0; i < kSlots && value >= kFamous; ++i)  // one character is there once
+        for (int i = 0; i < kSlots && once_only(value); ++i)  // one character is there once
             if (Slot &o = p.force[static_cast<std::size_t>(i)]; i != p.row && o.officer == value) o.officer = 0, o.arm = 0;
     }
     g_forces[whose()] = p.force;

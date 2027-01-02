@@ -116,12 +116,16 @@ namespace own {
 struct Piece {
     std::uint32_t at, end;
 };
+constexpr Piece kSoldiersOfEmpires{0xF768000, 0xF780000};  // in Empires: the tables of moves, bodies and swinging hair with room for those of Samurai Warriors, the records
+constexpr Piece kSoldiers{0xF780000, 0xF788000};  // the table of moves and the files of the soldiers of Samurai Warriors (dw4ce_swguards.cpp)
+constexpr Piece kCommand{0xF788000, 0xF798000};  // the orders of the officers and the page for them (dw4ce_command.cpp)
 constexpr Piece kSceneLines{0xF798000, 0xF7B6000};  // the dark edge of the lines in a scene without bars (dw4ce_camera.cpp)
 constexpr Piece kClash{0xF7B6000, 0xF7B8000};  // the bar of a clash (dw4ce_clash.cpp)
 constexpr Piece kUnits{0xF7B8000, 0xF7C0000};  // twelve more bodyguard units (dw4ce_guards.cpp)
 constexpr Piece kEffects{0xF7C0000, 0xFE80000};  // Samurai Warriors' own effects (ps2/swfx.hpp), when they are there
 constexpr Piece kGuests{0xFE80000, 0xFF00000}, kKinds{0xFF00000, 0xFF40000}, kLoot{0xFF40000, 0xFF70000}, kStage{0xFF70000, 0xFF80000}, kForce{0xFF80000, 0xFF90000}, kDw2{0xFF90000, 0xFFA0000}, kBars{0xFFA0000, 0xFFFF000}, kFps{0xFFFF000, 0x10000000};
-constexpr Piece kAll[] = {kSceneLines, kClash, kUnits, kEffects, kGuests, kKinds, kLoot, kStage, kForce, kDw2, kBars, kFps};
+constexpr std::uint32_t kStylesOfEmpires = kSoldiersOfEmpires.at, kBodiesOfEmpires = kSoldiersOfEmpires.at + 0x9000, kSwingsOfEmpires = kSoldiersOfEmpires.at + 0xB000;
+constexpr Piece kAll[] = {kSoldiersOfEmpires, kSoldiers, kCommand, kSceneLines, kClash, kUnits, kEffects, kGuests, kKinds, kLoot, kStage, kForce, kDw2, kBars, kFps};
 constexpr bool apart() {
     for (std::size_t i = 1; i < std::size(kAll); ++i)
         if (kAll[i].at < kAll[i - 1].end) return false;
@@ -135,7 +139,7 @@ constexpr std::uint32_t kMoveTable = kPlace + 0x1000, kFar = kPlace + 0x2000, kN
 // Which files each body is made of, 25 numbers, and how his hair and clothes swing. Behind the 71 of the game are the figures of the officer editor (72 to 77), so
 // that all six can be in one battle (dw4ce_looks.cpp)
 constexpr std::uint32_t kRowsWere = 0x319CE0, kRowSize = 50, kGameBodies = 71, kRows = kPlace + 0x10000, kFirstFigure = 72;
-constexpr std::uint32_t kSwing = kPlace + 0x12000, kSwingSize = 144, kGameSwings = 160;  // a body from 44 on has the row 88 + its number
+constexpr std::uint32_t kSwing = kPlace + 0x14000, kSwingSize = 144, kGameSwings = 160;  // a body from 44 on has the row 88 + its number
 }
 inline std::uint32_t member_record(std::uint32_t number) { return members() + number * here().member_size; }
 inline std::uint32_t drawing_records() { return here().models ? here().models : ps2::ld32(here().models_at); }

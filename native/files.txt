@@ -45,6 +45,8 @@ native/mods/build_moves.py
 native/mods/build_names.py
 native/mods/build_portraits.py
 native/mods/build_sw1.py
+native/mods/build_sw1_guards.py
+native/mods/build_sw1_lead.py
 native/mods/build_sw1_tools.py
 native/mods/build_sw1fx.py
 native/mods/build_tones.py
@@ -86,6 +88,8 @@ native/ps2-native-recomp/host/dw4ce_camera.cpp
 native/ps2-native-recomp/host/dw4ce_card.cpp
 native/ps2-native-recomp/host/dw4ce_clash.cpp
 native/ps2-native-recomp/host/dw4ce_clash.hpp
+native/ps2-native-recomp/host/dw4ce_command.cpp
+native/ps2-native-recomp/host/dw4ce_command.hpp
 native/ps2-native-recomp/host/dw4ce_crew.cpp
 native/ps2-native-recomp/host/dw4ce_crew.hpp
 native/ps2-native-recomp/host/dw4ce_crowd.cpp
@@ -102,6 +106,7 @@ native/ps2-native-recomp/host/dw4ce_empires.cpp
 native/ps2-native-recomp/host/dw4ce_empires.hpp
 native/ps2-native-recomp/host/dw4ce_empires_addresses.cpp
 native/ps2-native-recomp/host/dw4ce_empires_costumes.cpp
+native/ps2-native-recomp/host/dw4ce_empires_editor.cpp
 native/ps2-native-recomp/host/dw4ce_empires_force.cpp
 native/ps2-native-recomp/host/dw4ce_empires_guest_where.cpp
 native/ps2-native-recomp/host/dw4ce_empires_limits.cpp
@@ -158,6 +163,10 @@ native/ps2-native-recomp/host/dw4ce_squads.cpp
 native/ps2-native-recomp/host/dw4ce_stage.cpp
 native/ps2-native-recomp/host/dw4ce_swfx.cpp
 native/ps2-native-recomp/host/dw4ce_swfx.hpp
+native/ps2-native-recomp/host/dw4ce_swguards.cpp
+native/ps2-native-recomp/host/dw4ce_swguards.hpp
+native/ps2-native-recomp/host/dw4ce_swlead.cpp
+native/ps2-native-recomp/host/dw4ce_swlead.hpp
 native/ps2-native-recomp/host/dw4ce_swmoves.cpp
 native/ps2-native-recomp/host/dw4ce_swmoves.hpp
 native/ps2-native-recomp/host/dw4ce_swslow.cpp

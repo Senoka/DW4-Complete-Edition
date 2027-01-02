@@ -121,10 +121,12 @@ constexpr std::uint64_t kRibbonPicture = 0x4007F8C5994067A0;
 // DW4's
 constexpr std::uint32_t kGameThing = 0xA0, kGameHalf = 0x70003FF0, kGameClose = 0x102D10;
 // Who throws: in XL the two players, in Empires everybody of the 19 who is in the battle, by his slot (dw5::slot_of), so there this needs more room
-std::uint32_t slots() { return running() == Game::Empires ? dw5::kSlots : 2; }
-std::uint32_t persons() { return running() == Game::Empires ? 0x90000u : kPersons; }
-std::uint32_t joints_of(std::uint32_t slot) { return (running() == Game::Empires ? 0x94000u : 0x15000u) + slot * 0x800; }
-std::uint32_t turn_of(std::uint32_t slot) { return (running() == Game::Empires ? 0xA0000u : 0x16000u) + slot * 0x40; }
+// (in XL also whoever leads a squad with a weapon of theirs)
+std::uint32_t slots() { return dw5::slots(); }
+bool many() { return running() == Game::Empires || dw5::leads(); }
+std::uint32_t persons() { return many() ? 0x90000u : kPersons; }
+std::uint32_t joints_of(std::uint32_t slot) { return (many() ? 0x94000u : 0x15000u) + slot * 0x800; }
+std::uint32_t turn_of(std::uint32_t slot) { return (many() ? 0xA0000u : 0x16000u) + slot * 0x40; }
 static_assert(0x90000 + dw5::kSlots * kPerson <= 0x94000 && 0x94000 + dw5::kSlots * 0x800 <= 0xA0000 && 0xA0000 + dw5::kSlots * 0x40 <= kProgram);
 constexpr std::uint32_t kFrame = 0x8C0, kDepth = 0x1180 / 32;  // where a battle is drawn and how deep it is, on the card
 constexpr std::uint32_t kCardPlace = 0x2F00, kCardPages = 12;  // of the card's memory: where one officer's picture after the other goes, in every picture
@@ -310,17 +312,14 @@ std::uint32_t number_of(std::uint32_t kind) {
 // Whose slot the thing is of
 std::uint32_t whose(std::uint32_t it) {
     std::uint32_t place = 0, which = 0;
-    if (running() == Game::Xl) return dw5::thrown_of(ld8(it + 0x5A), place, which) ? place : 0;
+    if (running() == Game::Xl && !dw5::leads()) return dw5::thrown_of(ld8(it + 0x5A), place, which) ? place : 0;
     const std::uint32_t who = ld32(it + 0x4C), slot = who < people() ? dw5::slot_of(character(who)) : ~0u;
     return slot < dw5::kSlots ? slot : 0;
 }
 
 // The character of the battle this slot is of
 std::uint32_t person_of(std::uint32_t slot) {
-    const std::uint32_t is = slot < 2 ? dw5::first_player() + slot : dw5::kEmpiresRecord + slot - 2;
-    for (std::uint32_t who = 0; who < (slot < 2 ? 64u : people()); ++who)
-        if (ld32(character(who) + 0x19C) == is) return who;
-    return slot < 2 ? 0 : ~0u;
+    return dw5::person_in(slot);
 }
 
 // DW4's camera in the other's words. Both make the same matrices of the same numbers, and the picture's depth has the same 16 bits

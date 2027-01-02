@@ -541,6 +541,7 @@ std::uint32_t figure_costume(Cpu &c) {  // 0x2211A8
 std::uint32_t figure_made(Cpu &c) {  // 0x22110C: s3 is the record of the one who is shown, with his body and colour
     st32(kDressed, 0);
     if (officer_loads() && dw5::is(ld32(kLoader) - kEach)) return dw5::figure(c, ld32(kLoader) - kEach), 0;
+    if (const std::uint32_t kind = edited::weapon_of_19(ld32(kLoader))) return dw5::figure_armed(c, kind, loot::level_of_own(ld32(kLoader), kind)), 0;
     looks::Shown s;
     if (!officer_loads() || !looks::shown_as(ld32(kLoader) - kEach, s)) return 0;
     figures::show(s.body - 42, static_cast<int>(s.figure));

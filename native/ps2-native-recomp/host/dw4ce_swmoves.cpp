@@ -51,9 +51,9 @@ enum : std::uint8_t { runs = 1, begins_to_run = 2, goes_on = 4, while_held = 8, 
 struct Step {
     std::uint8_t what, long_, follows, strikes, carries, keeps, ends, nothing;
 };
-constexpr std::uint32_t kStart = 169, kTrueStart = 173, kRidingStart = 204, kEnd = 172, kTrueEnd = 176, kRidingEnd = 207, kTrueLast = 181;
+constexpr std::uint32_t kStart = 169, kTrueStart = 173, kRidingStart = 204, kEnd = 172, kTrueEnd = 176, kRidingEnd = 207, kTrueLast = 181, kTogetherLast = 189;
 
-// For each of the two players, in the game's memory, so that a saved state has it; in Empires also for each of the 19 whom the computer plays (dw5::slot_of)
+// For each of the two players, in the game's memory, so that a saved state has it; in Empires also for each of the 19 whom the computer plays, in XL for those who lead a squad with a weapon of theirs (dw5::slot_of)
 constexpr std::uint32_t kPlace = own::kGuests.at + 0x340, kPlaceSize = 0x20, kLevel = 0, kRun = 4, kCarried = 8, kSince = 12, kStill = 16, kStillFor = 20;
 constexpr std::uint32_t kView = kPlace + 2 * kPlaceSize;  // the camera as it was before the first cut, 0x58 bytes; then: which cut it is in (+1), for how many pictures
 constexpr std::uint32_t kCut = kView + 0x58, kCutFor = kView + 0x5C;
@@ -176,13 +176,13 @@ void then(std::uint32_t man, std::uint32_t row, float from) {
 
 void forget() {
     for (std::uint32_t i = 0; i < 2 * kPlaceSize + 0x60; i += 4) st32(kPlace + i, 0);
-    for (std::uint32_t p = 2; running() == Game::Empires && p < dw5::kSlots; ++p)
+    for (std::uint32_t p = 2; p < dw5::kSlots; ++p)
         for (std::uint32_t i = 0; i < kPlaceSize; i += 4) st32(place(p) + i, 0);
 }
 
 bool lasts(std::uint32_t p) { return ld32(place(p) + kLevel) != 0; }
 bool anybody() {
-    for (std::uint32_t p = 0; p < (running() == Game::Empires ? dw5::kSlots : 2u); ++p)
+    for (std::uint32_t p = 0; p < dw5::slots(); ++p)
         if (lasts(p)) return true;
     return false;
 }
@@ -286,6 +286,16 @@ std::uint32_t gains(Cpu &c) {
 std::uint32_t way(Cpu &c) {
     const std::uint32_t man = character(c.r[4].w[0]), p = player(man), move = ld16(man + kMove);
     return p != kNone && move >= kFirstAttack && step(p, move).keeps && ld16(man + kNext) == ld8(ld32(man + kRow) + 8) ? c.r[31].w[0] | kReturn : 0;
+}
+
+// How long his weapon is for the one who strikes (`man`; f20 the factor the game has just chosen, its own 2 for some attacks and 1.5 with an item): while a Musou lasts twice as long, for every
+// attack (0x159D68 for people, 0x159848 for things, 0x219D20 for the ribbon behind it). The state ends with the last move (flag 20000 of its row), which is not long any more; the blows right before
+// that in the true one, and the Musou two do together, are, though kLevel has gone back by then.
+std::uint32_t reach(Cpu &c, std::uint32_t man) {
+    const std::uint32_t move = ld16(man + kMove), p = move >= kFirstAttack ? player(man) : kNone;
+    if (p == kNone || move == kEnd || move == kTrueLast || move == kTogetherLast || move == kRidingEnd || move == kRidingEnd + 1) return 0;
+    if (lasts(p) || ld32(ld32(man + kAttack) + 4) & kAnyMusou) c.f[20] = std::bit_cast<std::uint32_t>(2.0f);
+    return 0;
 }
 
 // 0x1C0930: once in every picture for everybody (a0), when his move has gone on: his gauge

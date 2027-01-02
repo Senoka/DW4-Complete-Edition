@@ -17,8 +17,11 @@
 #include "dw4ce_gear.hpp"
 #include "dw4ce_force.hpp"
 #include "dw4ce_addresses.hpp"
+#include "dw4ce_swguards.hpp"
+#include "dw4ce_swlead.hpp"
 #include "dw4ce_bars.hpp"
 #include "dw4ce_clash.hpp"
+#include "dw4ce_command.hpp"
 #include "dw4ce_figures.hpp"
 #include "dw4ce_dw5.hpp"
 #include "dw4ce_swfx.hpp"
@@ -153,6 +156,7 @@ std::uint32_t drawn_first(Cpu &c) {
 // A state from before the lists of moves and bodies had their new place (kinds in dw4ce_addresses.hpp): they come along
 void bring_kinds() {
     if (g_xl && !ld16(kinds::kRows)) figures::rows_here();
+    if (g_xl) swguards::tables(false);
     // a list that was made has its end mark; its first body may be 0
     const auto made = [](std::uint32_t list) {
         for (std::uint32_t i = 0; i < 36; ++i)
@@ -177,7 +181,7 @@ void check_sizes() {
 }  // namespace
 
 // The main menu: whatever was remembered of a battle goes. Also when it was left with Select + Start in the middle of it, where no end of a battle is ever seen.
-void battle_is_over() { far_people::forget(), hidden::forget(), far_models::forget(), objects::forget(), squads::forget(), whistle::forget(), fixes::forget(), loot::forget(), stage::forget(), force::forget(), pause::forget(), painted::forget(); }
+void battle_is_over() { far_people::forget(), hidden::forget(), far_models::forget(), objects::forget(), squads::forget(), whistle::forget(), fixes::forget(), loot::forget(), stage::forget(), force::forget(), pause::forget(), command::forget(), painted::forget(); }
 
 namespace {
 
@@ -790,6 +794,9 @@ constexpr Hook kHooks[] = {
     HOOK(0x1E1810, [](Cpu &c) { const std::uint32_t to = swmoves::follows(c); return to ? to : clash::camera_moves(c); }),
     HOOK(0x189C30, painted::new_ground),
     HOOK(0x1C0EF0, swmoves::way),
+    HOOK(0x1BACFC, [](Cpu &c) { return swmoves::reach(c, c.r[30].w[0]); }),
+    HOOK(0x1BB138, [](Cpu &c) { return swmoves::reach(c, c.r[19].w[0]); }),
+    HOOK(0x1D6020, [](Cpu &c) { return swmoves::reach(c, c.r[19].w[0]); }),
     HOOK(0x1BC990, [](Cpu &c) { const std::uint32_t t = swmoves::struck(c); return t ? t : swslow::struck(c); }),
     HOOK(0x12CBA0, [](Cpu &c) { dw5::scene_rows(false); return swslow::begins(c); }),
     HOOK(0x12D1F0, [](Cpu &c) { dw5::scene_rows(false); return swslow::begins(c); }),
@@ -863,13 +870,17 @@ constexpr Hook kHooks[] = {
     HOOK(0x206100, crowd::circle_goes_on),
     HOOK(0x203C60, crowd::strike),
     HOOK(0x13DA70, officers::record_wanted),
-    HOOK(0x13D950, dw5::records_read),
+    HOOK(0x13D950, [](Cpu &c) { const std::uint32_t to = dw5::records_read(c); swguards::records(); swlead::records(); return to; }),
     HOOK(0x1C8D14, dw5::items_read),
     HOOK(0x1C8F10, dw5::weapons_wanted),
     HOOK(0x1C8EB0, dw5::weapons_came),
     HOOK(0x1C8E30, dw5::weapons_go),
-    HOOK(0x1CF0BC, dw5::weapon_given),
-    HOOK(0x1DE1C0, dw5::weapon_of_whom),
+    HOOK(0x2DB2F4, swlead::like_a_character),
+    HOOK(0x2DB50C, swlead::like_a_character),
+    HOOK(0x1F3214, [](Cpu &c) { swlead::reach_asked(c); return swguards::reach_asked(c); }),
+    HOOK(0x1E37F8, swguards::bolt_drawn),
+    HOOK(0x1CF0BC, [](Cpu &c) { swguards::weapon_given(c); return dw5::weapon_given(c); }),
+    HOOK(0x1DE1C0, [](Cpu &c) { const std::uint32_t to = swguards::weapon_of_whom(c); return to ? to : dw5::weapon_of_whom(c); }),
     HOOK(0x1DE410, dw5::weapon_drawn),
     HOOK(0x1DE728, dw5::weapon_was_drawn),
     HOOK(0x145CF0, dw5::weapon_named),
@@ -954,15 +965,15 @@ constexpr Hook kHooks[] = {
     HOOK(0x171B80, officers::voice_head),
     HOOK(0x1719A0, officers::voice_sound),
     HOOK(0x1CBC80, officers::moves_wanted),
-    HOOK(0x13E490, force::rows_ready),
+    HOOK(0x13E490, [](Cpu &c) { command::begins(); return force::rows_ready(c); }),
     HOOK(0x140240, force::last_row),
     HOOK(0x2055C0, force::leader_goes),
     HOOK(0x15A1A0, force::right_up_to_it),
     HOOK(0x23D198, force::overview_name),
     HOOK(0x623D30, force::guards_page),
     HOOK(0x16F4B4, force::archers_walk),
-    HOOK(0x1671C0, dw2::ways_in), HOOK(0x165550, dw2::gates_are), HOOK(0x168020, dw2::gates_loaded), HOOK(0x1680D0, dw2::gates_saved),
-    HOOK(0x15FB90, [](Cpu &c) { const std::uint32_t to = dw2::may_enter(c); return to ? to : force::may_enter(c); }),
+    HOOK(0x1671C0, dw2::ways_in), HOOK(0x165550, dw2::gates_are), HOOK(0x168020, dw2::gates_loaded), HOOK(0x1680D0, [](Cpu &c) { command::saved(c); return dw2::gates_saved(c); }),
+    HOOK(0x15FB90, [](Cpu &c) { if (const std::uint32_t sent = command::may_enter(c)) return sent; const std::uint32_t to = dw2::may_enter(c); return to ? to : force::may_enter(c); }),
     HOOK(0x162100, dw2::walks_to),
     HOOK(0x1609F0, dw2::comes_back),
     HOOK(0x246A58, dw2::chooses_from),
@@ -973,7 +984,10 @@ constexpr Hook kHooks[] = {
     HOOK(0x247230, dw2::may_be_target),
     HOOK(0x147FA0, force::middle_saved),
     HOOK(0x14D650, force::briefing_over),
-    HOOK(0x1ADF30, xtreme::page),
+    HOOK(0x1ADF30, [](Cpu &c) { command::drawn(c); return xtreme::page(c); }),
+    HOOK(0x224E30, command::page),
+    HOOK(0x1608D0, [](Cpu &c) { command::every_picture(c); return 0u; }),
+    HOOK(0x185240, [](Cpu &c) { command::stage_orders(c); return 0u; }),
     HOOK(0x12E830, clash::list_closes),
     HOOK(0x1D9A30, gates::steps),
     HOOK(0x1AF560, camera::scene_lines),
@@ -1005,6 +1019,8 @@ constexpr Hook kHooks[] = {
     HOOK(0x1C97E0, loot::bonuses),
     HOOK(0x1BFAB0, loot::defeated),
     HOOK(0x1BF610, loot::learns),
+    HOOK(0x177E20, loot::tenth_asked),
+    HOOK(0x1772C0, loot::eleventh_asked),
     HOOK(0x1C70C0, gear::created),
     HOOK(0x1C8110, gear::worked_out),
     HOOK(0x1BC160, gear::struck),
@@ -1069,7 +1085,7 @@ constexpr Hook kHooks[] = {
     HOOK(0x2211A8, officers::figure_costume),
     HOOK(0x2211B0, officers::figure_parts),
     HOOK(0x2206A4, officers::figure_parts_gone),
-    HOOK(0x1B068C, officers::help_line),
+    HOOK(0x1B068C, [](Cpu &c) { return command::help_text(c) ? 0u : officers::help_line(c); }),
     HOOK(0x61FEF0, officers::figures_drawn),
     HOOK(0x6270E0, menu::rows_made),
     HOOK(0x6273D4, menu::rows_made),
@@ -1477,6 +1493,12 @@ void next_to_enemy() {
 
 // DW4_STAND=<frame>:<x>:<y>:<z>:<direction in degrees>: at that frame the player is put there and looks that way, to see a certain place
 void stand_there() {
+    if (std::uint32_t at; swguards::shown(at) || force::leader_shown(at)) {  // DW4_SHOW: before one of the soldiers of Samurai Warriors
+        const std::uint32_t man = character(0);
+        static const float near = std::getenv("DW4_SHOW_NEAR") ? static_cast<float>(std::atof(std::getenv("DW4_SHOW_NEAR"))) : 330;
+        place(man, ldf(at), ldf(at + 4), ldf(at + 8) + near);
+        for (const std::uint32_t o : {0x7Cu, 0x84u}) stf(man + o, 3.14159265f);
+    }
     static const char *visit = std::getenv("DW4_VISIT");
     unsigned long long when = 0;
     unsigned who = 0, how_long = 0;

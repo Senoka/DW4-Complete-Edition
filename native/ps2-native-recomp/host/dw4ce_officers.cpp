@@ -222,6 +222,10 @@ int squad_led_by(std::uint32_t side, std::uint32_t name) {
 
 }  // namespace
 
+void gained_ready() {
+    if (ld32(kMark) != kMarkValue) load();
+}
+
 std::uint32_t kingdom(std::uint32_t record) {
     const std::uint32_t of = force(record);
     return of == kNoForce ? 4u : std::min(of, 3u);
@@ -292,6 +296,12 @@ std::uint32_t valid_results(Cpu &c) { return ld32(0x63746C) == 0x2841002Eu ? num
 // a0 the player, a1 his number: his settings for the battle are about to be written
 std::uint32_t player_set(Cpu &c) {  // 0x146000
     // DW4_OFFICER=<record>[,<record>] plays these officers whoever was chosen, for tests
+    static const char *made = std::getenv("DW4_MADE");  // for tests: the first player is the created officer of this file, 1 to 52, whomever he chooses; the second one that of the next number
+    if (made && *made && c.r[4].w[0] < 2) {
+        char *end = nullptr;
+        const std::uint32_t one = static_cast<std::uint32_t>(std::strtoul(made, &end, 10)), two = *end == ',' ? static_cast<std::uint32_t>(std::strtoul(end + 1, nullptr, 10)) : 0;
+        if (const std::uint32_t file = c.r[4].w[0] ? two : one) set(c.r[5], kPlayable + edited::bring(c, c.r[4].w[0], file - 1));
+    }
     static const char *test = std::getenv("DW4_OFFICER");
     if (test && *test && c.r[4].w[0] < 2) {
         char *end = nullptr;

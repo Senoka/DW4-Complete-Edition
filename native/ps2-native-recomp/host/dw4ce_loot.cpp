@@ -10,6 +10,9 @@
 //
 // WEAPON INFO of the briefing is the inventory. It is drawn with what the game draws its own pages with: the panel of a weapon is the game's.
 //
+// The 19 of Samurai Warriors (dw4ce_dw5.cpp) have kinds of their own, 56 to 74: those are found, carried by anybody and combined like the others, and each of the 19 can carry anybody's. Without their
+// disc these weapons are kept in the file and not shown. Their 10th and 11th are won as those of the created officers are (`reward_asked`), with WEAPON LOOT or without it.
+//
 // The modes with weapons of their own (challenges, versus, Xtreme Mode) are left alone, and so is all that experience has given: it is back with the setting off.
 #include "dw4ce_loot.hpp"
 #include "dw4ce_force.hpp"
@@ -36,6 +39,7 @@
 #include <map>
 #include <random>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace dw4ce::loot {
@@ -55,6 +59,7 @@ constexpr std::uint32_t kTable = 0x362AB8, kRow = 16, kLevels = 11, kPower = 4, 
 constexpr std::uint32_t kMode = 0x46ECFA, kThere = 0x3626CC;                       // which mode is played; a bit for each player
 constexpr std::uint32_t kBoxes = 0x5253E0, kBoxSize = 0x3D0, kBoxCount = 40;
 constexpr std::uint32_t kFirstType = 0xC0, kTypes = 64, kItemTypes = 0x17;         // what our boxes are: the place of the weapon in g_lying
+constexpr std::uint32_t kSamuraiKinds = dw5::kFirstKind, kFirstMade = 42, kMadeKinds = 5;  // the kinds the 19 have; those of the created officers
 constexpr std::uint32_t kKinds = 44, kBonusKinds = kNoBonus, kMostWeapons = 900;
 
 // our own memory, in the last megabyte (kinds::kPlace has its beginning)
@@ -62,7 +67,7 @@ constexpr std::uint32_t kOurs = own::kLoot.at, kText = kOurs, kPackets = kOurs +
 static_assert(kPackets + 2 * kPacketRoom <= own::kLoot.end);
 
 // ---------------------------------------------------------------- the inventory
-std::vector<Weapon> g_all;
+std::vector<Weapon> g_all, g_asleep;  // the second: weapons of the 19 of Samurai Warriors who are not there now (no disc, or switched off)
 std::map<std::uint32_t, std::uint32_t> g_given;  // who has which: the number of the weapon by who he is
 std::uint32_t g_next = 1;
 std::string g_file;   // what it was read from
@@ -93,6 +98,26 @@ struct Header {
     Middle middle;
 };
 
+bool one_of_19(std::uint32_t kind) { return kind - kSamuraiKinds < dw5::kOfSw1; }
+bool known(std::uint32_t kind) { return kind < kKinds || dw5::samurai_kind(kind); }  // a character of this game's, or of one of the 19 who are there
+std::vector<std::uint8_t> samurai_kinds() {
+    std::vector<std::uint8_t> all;
+    for (std::uint32_t k = kSamuraiKinds; k < kSamuraiKinds + dw5::kOfSw1; ++k)
+        if (dw5::samurai_kind(k)) all.push_back(static_cast<std::uint8_t>(k));
+    return all;
+}
+// Those of the 19 who are not there go to sleep, and wake when they are back
+void sort_out() {
+    static std::uint32_t was = 0xFFFFFFFF;
+    std::uint32_t now = 0;
+    for (const std::uint8_t k : samurai_kinds()) now |= 1u << (k - kSamuraiKinds);
+    if (std::exchange(was, now) == now && g_asleep.empty()) return;
+    std::vector<Weapon> both;
+    both.swap(g_asleep), both.insert(both.end(), g_all.begin(), g_all.end()), g_all.clear();
+    std::stable_sort(both.begin(), both.end(), [](const Weapon &a, const Weapon &b) { return a.id < b.id; });
+    for (const Weapon &w : both) (known(w.kind) ? g_all : g_asleep).push_back(w);
+}
+
 // The packages 6 to 9 of 1.22, never public, drew from all forty: what does not belong on a weapon goes, the others move up
 void clean(Weapon &w) {
     int n = 0;
@@ -102,8 +127,8 @@ void clean(Weapon &w) {
 }
 
 void load() {
-    if (g_file == path() && !g_file.empty()) return;
-    g_file = path(), g_all.clear(), g_given.clear(), g_next = 1;
+    if (g_file == path() && !g_file.empty()) return sort_out();
+    g_file = path(), g_all.clear(), g_asleep.clear(), g_given.clear(), g_next = 1;
     std::FILE *f = g_file.empty() ? nullptr : (files::settle(), os::open(g_file, "rb"));
     if (!f) return;
     Header h;
@@ -111,7 +136,7 @@ void load() {
         for (std::uint32_t i = 0; i < h.weapons; ++i) {
             Weapon w;
             if (std::fread(&w, sizeof w, 1, f) != 1) break;
-            if (w.kind < kKinds && w.level < kLevels) clean(w), g_all.push_back(w);
+            if ((w.kind < kKinds || one_of_19(w.kind)) && w.level < kLevels) clean(w), (known(w.kind) ? g_all : g_asleep).push_back(w);
         }
         for (std::uint32_t i = 0; i < h.given; ++i) {
             std::uint32_t pair[2];
@@ -123,17 +148,20 @@ void load() {
     }
     std::fclose(f);
     std::fprintf(stderr, "[loot] %u weapons, %u people have one of them\n", static_cast<unsigned>(g_all.size()), static_cast<unsigned>(g_given.size()));
+    if (!g_asleep.empty()) std::fprintf(stderr, "[loot] and %u of Samurai Warriors, which is not there\n", static_cast<unsigned>(g_asleep.size()));
 }
 
 void save() {
     if (path().empty()) return;
     Header h;
-    h.weapons = static_cast<std::uint32_t>(g_all.size()), h.given = static_cast<std::uint32_t>(g_given.size()), h.next = g_next;
+    std::vector<Weapon> all = g_all;
+    all.insert(all.end(), g_asleep.begin(), g_asleep.end());
+    h.weapons = static_cast<std::uint32_t>(all.size()), h.given = static_cast<std::uint32_t>(g_given.size()), h.next = g_next;
     h.battle[0] = g_battle[0], h.battle[1] = g_battle[1], h.stage = g_stage, h.stage_number = g_stage_number, h.middle = g_middle;
-    std::vector<std::uint8_t> file(sizeof h + g_all.size() * sizeof(Weapon) + g_given.size() * 8);
+    std::vector<std::uint8_t> file(sizeof h + all.size() * sizeof(Weapon) + g_given.size() * 8);
     std::memcpy(file.data(), &h, sizeof h);
-    if (!g_all.empty()) std::memcpy(file.data() + sizeof h, g_all.data(), g_all.size() * sizeof(Weapon));
-    std::size_t at = sizeof h + g_all.size() * sizeof(Weapon);
+    if (!all.empty()) std::memcpy(file.data() + sizeof h, all.data(), all.size() * sizeof(Weapon));
+    std::size_t at = sizeof h + all.size() * sizeof(Weapon);
     for (const auto &[who, what] : g_given) {
         const std::uint32_t pair[2] = {who, what};
         std::memcpy(file.data() + at, pair, sizeof pair), at += sizeof pair;
@@ -152,8 +180,12 @@ const Weapon *find(std::uint32_t id) {
 std::uint32_t player_at(std::uint32_t player) { return kPlayers + player * kPlayerSize; }
 std::uint32_t player_number(std::uint32_t player) { return ld8(player_at(player) + kPlayerNumber); }
 bool there(std::uint32_t player) { return ld32(kThere) >> player & 1; }
-constexpr std::uint32_t kGuest = 0x30000;  // the characters of other games (dw4ce_dw5.cpp): they keep their own weapons, which grow with experience, and leave what is found to the others
-bool guest(std::uint32_t player) { return person(player_number(player)) >= kGuest; }
+constexpr std::uint32_t kGuest = 0x30000;  // the characters of other games (dw4ce_dw5.cpp)
+bool of_19(std::uint32_t who) { return who >= kGuest && dw5::samurai(who - kGuest); }
+bool guest(std::uint32_t player) {  // those of Dynasty Warriors 5 keep their own weapons, which grow with experience, and leave what is found to the others
+    const std::uint32_t who = person(player_number(player));
+    return who >= kGuest && !of_19(who);
+}
 
 }  // namespace
 
@@ -173,15 +205,17 @@ namespace {
 
 // The kind of weapon he has in the original
 std::uint32_t own_kind(std::uint32_t number) {
+    if (const std::uint32_t kind = edited::weapon_of_19(number)) return kind;
     if (number < 46) return ld8(kGained + number * kGainedSize + kGainedKind);
     const std::uint32_t who = person(number);
+    if (of_19(who)) return ld8(ld32(kRecords) + (who - kGuest) * kRecordSize + kWeapon);
     return who >= 0x20000 && who < kGuest ? ld8(kOfficersGained + (who - 0x20000) * kGainedSize + kGainedKind) : kNoWeapon;
 }
 
 // What he fights with. False: this is nobody we know, or he has no weapon at all
 bool weapon_of(std::uint32_t number, Weapon &out) {
     const std::uint32_t who = person(number), kind = who ? own_kind(number) : kNoWeapon;
-    if (kind >= kKinds) return false;
+    if (!known(kind)) return false;
     out = Weapon{};
     out.kind = static_cast<std::uint8_t>(kind);
     load();
@@ -231,10 +265,12 @@ Weapon roll(double luck, bool famous) {
     const double hard = hardness() + (famous ? 0.5 : 0) + luck / 50;
     Weapon w;
     // every other one is of the kind the player's officer has, the others are anybody's
-    w.kind = static_cast<std::uint8_t>(dice()() % kKinds);
+    const std::vector<std::uint8_t> theirs = samurai_kinds();  // one as often as another
+    const std::uint32_t any = static_cast<std::uint32_t>(dice()() % (kKinds + theirs.size()));
+    w.kind = any < kKinds ? static_cast<std::uint8_t>(any) : theirs[any - kKinds];
     if (chance() < 0.5) {
         const std::uint32_t player = there(1) && dice()() & 1 ? 1 : 0, own = own_kind(player_number(player));
-        if (own < kKinds) w.kind = static_cast<std::uint8_t>(own);
+        if (known(own)) w.kind = static_cast<std::uint8_t>(own);
     }
     const double rare = settings().rare_loot ? hard * hard * hard / 343 : 0;  // 0 to 1 at the hardest
     const double one = chance();
@@ -360,7 +396,7 @@ bool on() { return running() == Game::Xl && complete_edition() && settings().loo
 
 // 0x1BF610: a blow of a player's at an officer gives his weapon experience: it is counted (0x146820), shown (0x1F2EF0) and heard. There is none
 std::uint32_t learns(Cpu &c) {
-    if (!on() || dw5::is(ld32(character(c.r[4].w[0]) + 0x19C))) return 0;
+    if (const std::uint32_t record = ld32(character(c.r[4].w[0]) + 0x19C); !on() || (dw5::is(record) && !dw5::samurai(record))) return 0;
     static bool told = false;
     if (!told) told = true, std::fprintf(stderr, "[loot] no experience for weapons\n");
     return c.r[31].w[0] | kReturn;
@@ -369,7 +405,11 @@ std::uint32_t learns(Cpu &c) {
 // 0x13CEC0: which kind of weapon has a0?
 std::uint32_t kind_asked(Cpu &c) {
     Weapon w;
-    if (!on() || !weapon_of(c.r[4].w[0], w)) return 0;
+    if (!on()) {
+        const std::uint32_t kind = edited::weapon_of_19(c.r[4].w[0]);  // a created officer with a weapon of the 19: what the game reads is the plain one he has without them
+        return kind ? set(c.r[2], kind), c.r[31].w[0] | kReturn : 0;
+    }
+    if (!weapon_of(c.r[4].w[0], w)) return 0;
     if (g_shown) w = *g_shown;
     g_asked = {w.kind, w.level};
     set(c.r[2], w.kind);
@@ -432,12 +472,61 @@ struct Changed { std::uint32_t record = 0xFFFF; std::uint8_t moves = 0, weapon =
 std::vector<Changed> g_lent;  // officers who lead a squad with a weapon out of the inventory
 }
 
+int in_battle(std::uint32_t player, std::uint32_t kind) { return on() && player < 2 && g_battle[player].kind == kind ? g_battle[player].level : -1; }
+int level_of_own(std::uint32_t number, std::uint32_t kind) {
+    Weapon w;
+    return !on() ? -1 : weapon_of(number, w) && w.kind == kind ? w.level : 0;
+}
+int level_shown(std::uint32_t record) {
+    if (!on() || !dw5::samurai(record)) return -1;
+    load();
+    const auto it = g_given.find(kGuest + record);
+    const Weapon *w = it == g_given.end() ? nullptr : find(it->second);
+    return w && w->kind == ld8(ld32(kRecords) + record * kRecordSize + kWeapon) ? w->level : 0;
+}
+
+// 0x177E20 and 0x1772C0: what a stage asks of a player before it gives him the 10th weapon of a kind (a0) or the 11th: that he plays it, has its 9th or 10th, and how hard the battle is; the rest
+// stands in the stage's own script. There is nothing for the kinds of the 19, so they share what it has for the five kinds of the created officers (42 to 46): any of them will do
+namespace {
+std::uint32_t reward_asked(Cpu &c, bool best) {
+    const std::uint32_t kind = ld16(c.r[4].w[0]);
+    if (kind - kFirstMade >= kMadeKinds || running() != Game::Xl) return 0;
+    std::uint32_t who = 0;
+    bool any = false;
+    Guest g(c);
+    for (std::uint32_t p = 0; p < 2; ++p) {
+        const std::uint32_t his = ld8(player_at(p) + kPlayerKind);
+        if (!there(p) || (his != kind && !dw5::samurai_kind(his))) continue;
+        int level = -1;
+        Weapon w;
+        if (!on()) g.arg(0, his), level = static_cast<int>(g.call(0x13D5B0));
+        else if (!settings().rare_loot && weapon_of(player_number(p), w) && w.kind == his) level = w.level;
+        any |= his != kind;
+        if (level == (best ? 9 : 8)) who |= 1u << p;
+    }
+    if (!any) return 0;  // nobody of the 19: as the game has it
+    if (who && (best ? g.call(0x1494B0) == 0 || (g.call(0x149350) & 0xFF) < 0x2D : g.call(0x1494D0) != 2)) who = 0;
+    static std::uint32_t told = 0;
+    if (who && std::exchange(told, kind * 2 + best + 1) != kind * 2 + best + 1) std::fprintf(stderr, "[loot] one of the 19 may win the %s weapon here, as a created officer with kind %u\n", best ? "11th" : "10th", kind);
+    set(c.r[2], who);
+    return c.r[31].w[0] | kReturn;
+}
+}  // namespace
+std::uint32_t tenth_asked(Cpu &c) { return reward_asked(c, false); }
+std::uint32_t eleventh_asked(Cpu &c) { return reward_asked(c, true); }
+
 // A battle is about to put together which moves it needs: the players' records say theirs
 bool continues(const Cpu &c) { return Guest(c).call(0x14D800) != 0; }
 void middle_saved() { g_middle = {{g_battle[0], g_battle[1]}, g_stage, g_stage_number}, save(); }
 void battle(const Cpu &c) {
     g_changed[0] = g_changed[1] = {};
-    if (!on()) return;
+    bool armed = false;
+    if (!on()) {  // a created officer with a weapon of the 19: his record has a plain one (dw4ce_edited.cpp), and in the copy of it that this battle has his own takes its place
+        for (std::uint32_t p = 0; p < 2; ++p)
+            if (const std::uint32_t kind = there(p) ? edited::weapon_of_19(player_number(p)) : 0) st8(ld32(kRecords) + ld16(player_at(p) + kPlayerCopy) * kRecordSize + kWeapon, static_cast<std::uint8_t>(kind)), armed = true;
+        if (armed) dw5::battle();
+        return;
+    }
     load();
     if (continues(c)) {  // CONTINUE: each has again what he had then, if it is still there
         g_stage = g_middle.stage, g_stage_number = g_middle.stage_number;
@@ -455,13 +544,16 @@ void battle(const Cpu &c) {
         g_battle[p] = w;
         const std::uint32_t record = ld16(player_at(p) + kPlayerCopy), at = ld32(kRecords) + record * kRecordSize, first = ld32(kRecords) + ld16(player_at(p) + kPlayerRecord) * kRecordSize;
         const std::uint32_t moves = ld8(first + kMoves), weapon = ld8(first + kWeapon);
-        if (w.id && w.kind != ld8(at + kWeapon)) {
-            g_changed[p] = {record, static_cast<std::uint8_t>(moves), static_cast<std::uint8_t>(weapon), w.kind};
+        const std::uint32_t own = edited::weapon_of_19(player_number(p));
+        if ((w.id || own) && w.kind != ld8(at + kWeapon)) {
+            if (!own || !dw5::samurai_kind(w.kind)) g_changed[p] = {record, static_cast<std::uint8_t>(moves), static_cast<std::uint8_t>(weapon), w.kind};  // (else he keeps it in scenes, as the 19 do)
+            armed |= own != 0;
             st8(at + kMoves, w.kind), st8(at + kWeapon, w.kind);
         }
         std::fprintf(stderr, "[loot] %llu: player %u (number %u, record %u of %u) fights with kind %u level %u, his own is %u with the moves %u\n", static_cast<unsigned long long>(frame_count()), p + 1, player_number(p), record, static_cast<unsigned>(ld16(player_at(p) + kPlayerRecord)),
                      w.kind, w.level, weapon, moves);
     }
+    if (armed || g_changed[0].record != 0xFFFF || g_changed[1].record != 0xFFFF) dw5::battle();  // whose moves are needed has changed
     g_found.clear(), g_results = {};
     save();
 }
@@ -868,7 +960,7 @@ bool buttons(const Cpu &c) {
 // 0x24ACC0: WEAPON INFO is opened, a0 the player
 std::uint32_t page_opens(Cpu &c) {
     g_page = {};
-    if (!on() || own_kind(player_number(c.r[4].w[0] & 1)) >= kKinds) return 0;
+    if (!on() || !known(own_kind(player_number(c.r[4].w[0] & 1)))) return 0;
     load();
     g_page.player = c.r[4].w[0] & 1, g_page.step = choosing;
     make_list();
@@ -973,20 +1065,20 @@ void draw_panel(const Cpu &c, const Weapon &w) {
 }
 
 // A piece the game makes in our memory and puts into its drawing list: the blue glow behind a line, and the dark window
-void glow(const Cpu &c, std::uint32_t at, int x, int y, int w, int h, std::uint32_t strength) {
+void glow(const Cpu &c, std::uint32_t at, int x, int y, int w, int h, std::uint32_t strength, std::uint32_t z = 0xFFC0) {
     Guest g(c);
     g.arg(0, at), g.arg(1, 9), g.arg(2, 1), g.call(0x132C20);
     g.arg(0, at + 16), g.call(0x153D20);
-    const std::uint32_t args[] = {at + 16, static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y), 0xFFC0, static_cast<std::uint32_t>(w), static_cast<std::uint32_t>(h), strength, 0};
+    const std::uint32_t args[] = {at + 16, static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y), z, static_cast<std::uint32_t>(w), static_cast<std::uint32_t>(h), strength, 0};
     for (int i = 0; i < 8; ++i) g.arg(i, args[i]);
     g.call(0x153DA0);
     put(c, at, 10);
 }
-void window(const Cpu &c, std::uint32_t at, int x, int y, int w, int h) {
+void window(const Cpu &c, std::uint32_t at, int x, int y, int w, int h, std::uint32_t z = 0xFFC0) {
     Guest g(c);
     g.arg(0, at), g.arg(1, 9 * 13), g.arg(2, 1), g.call(0x132C20);
     g.arg(0, at + 16), g.call(0x154780);
-    const std::uint32_t args[] = {at + 16, static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y), 0xFFC0, static_cast<std::uint32_t>(w), static_cast<std::uint32_t>(h), 0x20, 0x20};
+    const std::uint32_t args[] = {at + 16, static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y), z, static_cast<std::uint32_t>(w), static_cast<std::uint32_t>(h), 0x20, 0x20};
     for (int i = 0; i < 8; ++i) g.arg(i, args[i]);
     g.call(0x1548C0);
     put(c, at, 1 + 9 * 13);
@@ -1003,8 +1095,8 @@ int width_of(const std::string &s) {
 namespace dw4ce::pieces {
 using namespace ps2;
 void put(const Cpu &c, std::uint32_t at, std::uint32_t quads) { loot::put(c, at, quads); }
-void glow(const Cpu &c, std::uint32_t at, int x, int y, int w, int h, std::uint32_t strength) { loot::glow(c, at, x, y, w, h, strength); }
-void window(const Cpu &c, std::uint32_t at, int x, int y, int w, int h) { loot::window(c, at, x, y, w, h); }
+void glow(const Cpu &c, std::uint32_t at, int x, int y, int w, int h, std::uint32_t strength, std::uint32_t z) { loot::glow(c, at, x, y, w, h, strength, z); }
+void window(const Cpu &c, std::uint32_t at, int x, int y, int w, int h, std::uint32_t z) { loot::window(c, at, x, y, w, h, z); }
 int width_of(const std::string &s) { return loot::width_of(s); }
 }
 namespace dw4ce::loot {
@@ -1233,6 +1325,12 @@ void every_frame() {
         if (now != was[i]) std::fprintf(stderr, "[box] %llu: place %u, %s item %u at %.0f %.0f\n", static_cast<unsigned long long>(frame_count()), i, now ? "new" : "gone", (now ? now : was[i]) - 1, static_cast<double>(std::bit_cast<float>(ld32(box + 0x3B0))), static_cast<double>(std::bit_cast<float>(ld32(box + 0x3B8))));
         was[i] = now;
     }
+    static const char *words = std::getenv("DW4_SET_AT");  // for tests: <picture>:<address>:<word>[,<address>:<word>...] (hexadecimal), written once at that picture (DW4_POKE holds them from the start)
+    if (words && frame_count() == std::strtoull(words, nullptr, 10))
+        for (const char *p = std::strchr(words, ':'); p; p = std::strchr(p + 1, ',')) {
+            unsigned at = 0, word = 0;
+            if (std::sscanf(p + 1, "%x:%x", &at, &word) == 2) std::fprintf(stderr, "[loot] %X was %X and is %X\n", at, ld32(at), word), st32(at, word);
+        }
     static const char *give = std::getenv("DW4_LOOT_GIVE");
     static bool done = false;
     if (done || !give || !on() || !ld32(kRecordCount)) return;

@@ -16,6 +16,7 @@ void battle_won();
 const char *unit_name(int unit);
 bool lent(std::uint32_t id);   // does an officer who leads a squad have this weapon of the inventory?
 void leaders_armed();          // a battle is about to put together which moves it needs
+bool leader_shown(std::uint32_t &at);  // for tests
 void overview_sent(ps2::Cpu &);  // the results begin
 std::uint32_t rows_ready(ps2::Cpu &), orders(ps2::Cpu &), bar_asked(ps2::Cpu &), bar_coloured(ps2::Cpu &), last_row(ps2::Cpu &), leader_goes(ps2::Cpu &), right_up_to_it(ps2::Cpu &), overview_name(ps2::Cpu &), guards_page(ps2::Cpu &), archers_walk(ps2::Cpu &), may_enter(ps2::Cpu &), middle_saved(ps2::Cpu &), briefing_over(ps2::Cpu &), set_up(ps2::Cpu &), page(ps2::Cpu &);
 void page_drawn(ps2::Cpu &);

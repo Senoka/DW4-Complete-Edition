@@ -103,14 +103,20 @@ void every_frame();
 
 // The four officers one can make, the same in both games (dw4ce_edited.cpp)
 struct Made { std::uint32_t figure, voice, type, skill, colour, parts[4], moves; };  // what is chosen in the officer editor
+constexpr std::uint32_t kMovesOf19 = 100;  // moves and weapon of one of the 19 of Samurai Warriors, in `moves` and on the editor's page: this and his number
 
 namespace fps {  // how many pictures a second (dw4ce_fps.cpp)
 void counted(double pictures, double longest_ms);  // from the window, once a second
 std::uint32_t drawn(ps2::Cpu &);
 }
+namespace empires_editor {  // the weapons of the 19 in Empires' officer editor (dw4ce_empires_editor.cpp)
+std::uint32_t reads_now(ps2::Cpu &), name_asked(ps2::Cpu &), moves_set(ps2::Cpu &), place_asked(ps2::Cpu &), figure_moves(ps2::Cpu &), figure_shown(ps2::Cpu &);
+void begins(), offer();
+}
 namespace pause {  // SETTINGS in the pause of a battle (dw4ce_pause.cpp)
 std::uint32_t asked(ps2::Cpu &), page(ps2::Cpu &), asked_empires(ps2::Cpu &), page_empires(ps2::Cpu &), drawn_empires(ps2::Cpu &);
 bool drawn(const ps2::Cpu &), help_text(ps2::Cpu &);
+void window(const ps2::Cpu &, std::uint32_t at, int x, int y, int w, int h);  // the dark window of either game
 void forget();
 extern const std::uint32_t kEmpiresPage, kEmpiresPicture;  // where it goes round in Empires (dw4ce_empires.cpp: the setup looks for such places there)
 }
@@ -208,11 +214,18 @@ std::uint32_t story_goes_on(ps2::Cpu &), middle_asked(ps2::Cpu &), xtreme_asked(
 std::uint32_t bring(ps2::Cpu &, std::uint32_t place, std::uint32_t file);  // into this place, or he is in another one already: that one
 void changed(std::uint32_t place, std::uint32_t from);  // somebody who was there has been made anew: he keeps what he has gained
 void write_made(std::uint32_t at, std::uint32_t slot, const Made &);  // the 64 bytes of an officer, his name in them already
+std::uint32_t moves_of(std::uint32_t slot);        // as his editor shows them: whose they are, or kMovesOf19 and the number of one of the 19, whether their disc is there or not
+std::uint32_t of_19_in_empires(std::uint32_t at);  // of his 24 bytes there: 1 to 19, 0 none
+void mark_in_empires(std::uint32_t at, std::uint32_t of_19);
+std::uint32_t plain_of_19(std::uint32_t which);    // the moves he has without them
+std::uint32_t weapon_of_19(std::uint32_t number);  // of 42 to 45: the kind of his weapon if it is that of one of the 19 who are there now, else 0
 void starts(bool empires);      // this program begins, or goes on
 void forget();                  // a state was loaded
 void main_menu(ps2::Cpu &);     // of Xtreme Legends
 void taken_xl(std::uint32_t save);  // Xtreme Legends takes a save, or goes back to the last one
 void written_xl(ps2::Cpu &);    // it packs one
+void arm_in_empires(std::uint32_t place, bool with);  // his record there: with the weapon of the 19 he has, if he has one, or with the plain one
+std::uint32_t unpacked_in_empires(ps2::Cpu &);
 std::uint32_t entry_chosen(ps2::Cpu &), taken_empires(ps2::Cpu &), taken_back(ps2::Cpu &), written_empires(ps2::Cpu &), mode_begins(ps2::Cpu &), voice_unpacked(ps2::Cpu &), empires_files(ps2::Cpu &), voice_named(ps2::Cpu &);
 bool opens_editor(ps2::Cpu &);
 }
@@ -428,6 +441,7 @@ constexpr std::uint32_t kEach = 0x100;                     // on the character s
 std::uint32_t kingdom(std::uint32_t record);               // 0 Wei, 1 Wu, 2 Shu, 3 others, 4 nobody to play
 constexpr std::uint32_t kNoForce = 9;
 std::uint32_t force(std::uint32_t record);                 // 0 to 2 as above, 3 Dong Zhuo, 4 Lu Bu, 5 Yuan Shao, 6 Yellow Turbans, 7 Nanman, 8 none of these, kNoForce nobody to play
+void gained_ready();                                       // the file with what officers and the 19 have gained is read when somebody asks the first time: now somebody does
 void choose(std::uint32_t player, std::uint32_t record);  // 47 for the first player and 48 for the second mean this officer from now on
 std::uint32_t chosen_by(std::uint32_t player);
 std::uint32_t record_wanted(ps2::Cpu &), gained_wanted(ps2::Cpu &), edited_wanted(ps2::Cpu &), force_wanted(ps2::Cpu &), valid_battle(ps2::Cpu &), valid_mode(ps2::Cpu &),

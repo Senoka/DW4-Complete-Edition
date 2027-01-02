@@ -528,7 +528,7 @@ class Moves:
         elif button == 0xFFFFFFFC:
             button = 0
         if x in (209, 210, 211):
-            flags, button, r[8] = word(XA[self.like][x - 150], 4), word(XA[self.like][x - 150], 0), XA[self.like][x - 150][8]
+            flags, button, r[8] = word(XA[self.like][x - 150], 4) | flags_of(word(d, 0)) & 0x800, word(XA[self.like][x - 150], 0), XA[self.like][x - 150][8]
         r[9] = d[13]
         thrown = d[29] != 0xFF
         r[0x0A] = half(d[14] & 15) | half(d[14] >> 4) << 4

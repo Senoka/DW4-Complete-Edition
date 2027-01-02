@@ -11,13 +11,19 @@
 // weapon are loaded when they are chosen, by the game's own routines, while whatever they ask for is read at once (reads_now): nothing waits for a disc.
 // Of the moves one place behind the game's own list is ours, and its files change; weapons stay until the editor is left, which frees all of it.
 //
+// With the disc of Samurai Warriors the weapons of its 19 characters are among the others (dw4ce_dw5.cpp); their moves stand in a row of the game's table that they share, and what they hold is in two
+// places of ours. All weapons can also be seen in a list, 24 at a time, with their pictures: cross on MOTION opens it.
+//
 // Everything the page knows is in the game's memory, so it is part of a saved state. In dw4ce_edited.cpp is what becomes of an officer when he is saved.
 
 #include "dw4ce.hpp"
 #include "dw4ce_addresses.hpp"
+#include "dw4ce_swguards.hpp"
 #include "dw4ce_draw.hpp"
+#include "dw4ce_dw5.hpp"
 #include "dw4ce_figures.hpp"
 #include "dw4ce_guest.hpp"
+#include "dw4ce_loot.hpp"
 
 #include "ps2/disc.hpp"
 #include "ps2/generated.hpp"
@@ -50,7 +56,7 @@ constexpr std::uint32_t kPartsLoaded = kGp - 0x7410, kSwing = kGp - 0x77F8, kWea
 constexpr std::uint32_t kShapeData = 0x7619DC0;  // where mods/limits.txt has moved it to
 constexpr std::uint32_t kBodyList = kinds::kBodies, kBodies = kinds::kNear, kBodiesFar = kinds::kFar, kModels = 0x31B8C0, kTextures = 0x31B8F0;
 constexpr std::uint32_t kStyleList = kinds::kMoves, kStyles = kinds::kMoveTable, kStyle = 32, kGroups = kinds::kShared, kGroups2 = kinds::kShared2, kNoStyle = 0x44, kNoBody = 0x47;
-constexpr std::uint32_t kStyleRows = 0x31CE50, kNames = 0x3345B0, kSlots = 0x464578, kSlot = 64, kFiles = 0x453320;
+constexpr std::uint32_t kStyleRows = swguards::kStyleRows, kNames = 0x3345B0, kSlots = 0x464578, kSlot = 64, kFiles = 0x453320;
 constexpr std::uint32_t kUp = 0x10, kRight = 0x20, kDown = 0x40, kLeft = 0x80, kL1 = 0x400, kR1 = 0x800, kTriangle = 0x1000, kCross = 0x4000, kSquare = 0x8000;
 // pages of the editor
 constexpr std::uint32_t kSelectFile = 2, kEnterName = 3, kOurs = 4, kConfirm = 7, kChange = 8;
@@ -59,6 +65,9 @@ constexpr std::uint32_t kSelectFile = 2, kEnterName = 3, kOurs = 4, kConfirm = 7
 constexpr std::uint32_t kPage = 0x50F4000, kBlock = kPage + 0x100, kTitle = kPage + 0x280, kPicture = 0x50F5000, kPackets = 0x5100000, kPacketSize = 0x8000;
 constexpr std::uint32_t kReady = kPage, kRow = kPage + 4, kShown = kPage + 0x30, kLoadedStyle = kPage + 0x38, kPlace = kPage + 0x3C, kKept = kPage + 0x40, kOld = kPage + 0x84,
                         kPartBytes = kPage + 0x90, kWaiting = kPage + 0xA0, kAsked = kPage + 0xA4, kReadyMark = 0x34454449;
+// the list of all weapons: whether it is open, where the cursor is, what he had before, how long the cursor has rested, which picture is there and in which of two places; whose weapon of the 19 is loaded
+constexpr std::uint32_t kList = kPage + 0xA8, kListAt = kPage + 0xAC, kListWas = kPage + 0xB0, kListRests = kPage + 0xB4, kArmOf = kPage + 0xB8, kArmPlace = kPage + 0xBC, kHolds = kPage + 0xC0, kArm = kPage + 0x440;
+constexpr std::uint32_t kListPackets = 0x10000, kListPieces = 0xA000, kArmPicture = 0xC000, kArmWide = 144, kArmHigh = 96;  // what a picture of the list takes, in it the window, and the weapon's picture
 enum Value : std::uint32_t { kFigure, kVoice, kType, kSkill, kColour, kPart, kMoves = kPart + 4, kValues };
 constexpr std::uint32_t value_at(std::uint32_t v) { return kPage + 8 + v * 4; }
 std::uint32_t value(std::uint32_t v) { return ld32(value_at(v)); }
@@ -82,7 +91,16 @@ const char *const kColours[] = {"Blue", "Red", "Green", "Purple", "White", "Yell
 constexpr std::uint32_t kFuXi = 42, kNuWa = 43, kSword = 47, kSpear = 51, kPike = 53, kMovesets = 47;
 constexpr std::uint8_t kOrder[kMovesets] = {3,  4,  5,  11, 21, 22, 23, 28, 29, 30, 39, 6,  7,  8,  13, 15, 16, 24, 25, 31, 32,
                                      37, 38, 40, 0,  1,  2,  10, 14, 19, 20, 26, 33, 34, 41, 9,  12, 17, 18, 27, 35, 36, kFuXi, kNuWa, kSword, kSpear, kPike};
-bool named(std::uint32_t style) { return std::find(kOrder, kOrder + kMovesets, style) != kOrder + kMovesets; }
+bool of_19(std::uint32_t style) { return style >= kMovesOf19; }
+std::uint32_t kind_of_19(std::uint32_t style) { return dw5::kFirstKind + style - kMovesOf19; }
+std::uint32_t real(std::uint32_t style) { return of_19(style) && !dw5::samurai_kind(kind_of_19(style)) ? edited::plain_of_19(style - kMovesOf19) : style; }  // without their disc he has a plain one
+bool named(std::uint32_t style) { return of_19(style) || std::find(kOrder, kOrder + kMovesets, style) != kOrder + kMovesets; }
+std::vector<std::uint32_t> choices() {
+    std::vector<std::uint32_t> all(kOrder, kOrder + kMovesets);
+    for (std::uint32_t k = 0; k < dw5::kOfSw1; ++k)
+        if (dw5::samurai_kind(dw5::kFirstKind + k)) all.push_back(kMovesOf19 + k);
+    return all;
+}
 
 bool g_now = false;
 
@@ -120,6 +138,14 @@ void free_model(const Cpu &c, std::uint32_t at) {
     st32(at + 0x78, 0);
 }
 
+// Has the vector unit read the picture before? Asked in every picture until it has
+bool picture_done() {
+    const std::uint32_t now = static_cast<std::uint32_t>(frame_count());
+    if (!ld32(kAsked)) st32(kAsked, now);
+    if (ld32(0x10009000) & 0x100 && now - ld32(kAsked) < 10) return false;
+    return st32(kAsked, 0), true;
+}
+
 // The figure of Empires on one of the two people the editor shows. True when it is there. While the picture before is still being read (the channel of the vector unit runs) nothing it is made of
 // may go: then he stays as he is, and show_waiting asks again. Changed at once, the vector unit got pieces of the new model as commands.
 bool load_figure(const Cpu &c, std::uint32_t body, std::uint32_t figure) {
@@ -128,10 +154,7 @@ bool load_figure(const Cpu &c, std::uint32_t body, std::uint32_t figure) {
     while (i < kinds::kMostBodies && ld8(kBodyList + i) != 42 + body && ld8(kBodyList + i) != kNoBody) ++i;
     const std::uint32_t parts = ld32(kPartsLoaded);
     if (ld8(kBodyList + i) != 42 + body || !parts) return true;
-    const std::uint32_t now = static_cast<std::uint32_t>(frame_count());
-    if (!ld32(kAsked)) st32(kAsked, now);
-    if (ld32(0x10009000) & 0x100 && now - ld32(kAsked) < 10) return false;
-    st32(kAsked, 0);
+    if (!picture_done()) return false;
     // he goes, with everything he is made of
     const std::uint32_t shape = kShapes + (kFirstPerson + body) * 48;
     if (const std::uint32_t was = ld32(shape)) st8(was + 0x39A, 0), st32(shape, 0);
@@ -175,7 +198,7 @@ void load_style(const Cpu &c, std::uint32_t style) {
     const std::uint32_t place = ld32(kPlace);
     std::uint32_t n = 0;
     for (; n < kinds::kMostMoves && ld8(kStyleList + n) != kNoStyle; ++n)
-        if (ld8(kStyleList + n) == style && n + 1 != place) return;
+        if (!of_19(style) && ld8(kStyleList + n) == style && n + 1 != place) return;
     if (place && ld32(kLoadedStyle) == style + 1) return;
     if (!place && n >= kinds::kMostMoves - 1) return;
     const std::uint32_t at = place ? place - 1 : n, record = kStyles + at * kStyle;
@@ -184,19 +207,37 @@ void load_style(const Cpu &c, std::uint32_t style) {
         if (place) st8(kGroups + i, ld8(kKept + i)), st8(kGroups2 + i, ld8(kKept + 32 + i));
         else st8(kKept + i, ld8(kGroups + i)), st8(kKept + 32 + i, ld8(kGroups2 + i));
     for (std::uint32_t i = 0; i < kStyle; i += 4) st32(record + i, 0);
-    st8(kStyleList + at, static_cast<std::uint8_t>(style)), st8(kStyleList + at + 1, kNoStyle);
+    const std::uint32_t number = of_19(style) ? dw5::moves_in_menu(kind_of_19(style)) : style;
+    st8(kStyleList + at, static_cast<std::uint8_t>(number)), st8(kStyleList + at + 1, kNoStyle);
     g_now = true;
-    guest(c, 0x1CA5D0, {record, style, 1});
+    guest(c, 0x1CA5D0, {record, number, 1});
     g_now = false;
     st16(record + 0x1C, 0x100), st32(record + 0x14, 0);
     guest(c, 0x1CA090, {record});
     st32(kPlace, at + 1), st32(kLoadedStyle, style + 1);
 }
 
+// A weapon of the 19 that is loaded goes, and with it out of the hands it is in
+constexpr std::uint32_t kLevelShown = 6;
+void drop_weapon(Cpu &c) {
+    if (!ld32(kHolds)) return;
+    for (std::uint32_t b = 0; b < 2; ++b) {
+        const std::uint32_t is = ld8(person(b) + 0x193) ? ld32(kShapeData + ld8(person(b) + 0x196) * 64 + 0x34) : 0;
+        if (is && (dw5::ours(ld32(is + 0x3868)) || dw5::ours(ld32(is + 0x386C))))
+            for (std::uint32_t i = 0; i < 16; i += 4) st32(is + 0x3860 + i, 0);
+    }
+    dw5::weapon_gone(c), st32(kHolds, 0);
+}
+
 // The weapon in his hands, as 0x237390 gives it
-void take_weapon(const Cpu &c, std::uint32_t body, std::uint32_t style) {
-    const std::uint32_t kind = ld8(kStyleRows + style * 20), row = kind == 0x31 ? 0x21B : kind * 11 + 6;
-    for (std::uint32_t k = 2; k-- > 0;) {
+void take_weapon(Cpu &c, std::uint32_t body, std::uint32_t style) {
+    const std::uint32_t kind = of_19(style) ? kind_of_19(style) : ld8(kStyleRows + style * 20), row = kind == 0x31 ? 0x21B : kind * 11 + kLevelShown;
+    if (of_19(style) && ld32(kHolds) != style + 1) {
+        drop_weapon(c);
+        g_now = true, dw5::weapon_now(c, kind, kLevelShown), g_now = false;
+        st32(kHolds, style + 1);
+    }
+    for (std::uint32_t k = of_19(style) ? 0 : 2; k-- > 0;) {
         const std::uint32_t id = ld8(ld32(kWeaponRows) + row * 16 + k), at = kWeapons + id * 0x80;
         if (id >= 0xFF || ld32(at + 8)) continue;
         g_now = true;
@@ -208,20 +249,22 @@ void take_weapon(const Cpu &c, std::uint32_t body, std::uint32_t style) {
     guest(c, 0x1CEF50, {row, ld32(kShapeData + ld8(person(body) + 0x196) * 64 + 0x34)});
 }
 
-void show_person(const Cpu &c, std::uint32_t body) {
-    const std::uint32_t style = value(kMoves);
+void show_person(Cpu &c, std::uint32_t body) {
+    const std::uint32_t style = real(value(kMoves)), row = of_19(style) ? dw5::moves_in_menu(kind_of_19(style)) : style;
     st32(kWaiting, 0);
     if (!load_figure(c, body, value(kFigure))) return st32(kWaiting, body + 1);
+    if (const std::uint32_t holds = ld32(kHolds); holds && holds != style + 1 && !picture_done()) return st32(kWaiting, body + 1);  // the weapon he has now is still being drawn
     load_style(c, style);
     for (std::uint32_t i = 0; i < 4; ++i) st8(kPartBytes + i, static_cast<std::uint8_t>(value(kPart + i)));
     guest(c, 0x2376F0, {body, value(kColour), 3, kPartBytes});
+    if (!of_19(style)) drop_weapon(c);
     take_weapon(c, body, style);
     for (std::uint32_t b = 0; b < 2; ++b)  // the other one may still have had the moves that are gone
-        if (ld8(person(b) + 0x193)) guest(c, 0x237530, {b, style});
+        if (ld8(person(b) + 0x193)) guest(c, 0x237530, {b, row});
 }
 
 // Every picture of the editor: somebody whose figure is being changed
-void show_waiting(const Cpu &c) {
+void show_waiting(Cpu &c) {
     if (const std::uint32_t body = ld32(kWaiting); body == 1 || body == 2) show_person(c, body - 1);
 }
 
@@ -240,11 +283,17 @@ void take_from(std::uint32_t slot) {
     put(kFigure, figure), put(kVoice, std::min(marked(0x3E, voice_with(figure)), kVoiceCount - 1)), put(kType, std::min(rest & 7, 6u)), put(kSkill, std::min(rest >> 3, 8u));
     put(kColour, std::min<std::uint32_t>(ld8(at + 0x1D), 5));
     for (std::uint32_t i = 0; i < 4; ++i) put(kPart + i, std::min<std::uint32_t>(ld8(at + 0x30 + i), 2));
-    put(kMoves, ld8(at + 0x1E));
+    put(kMoves, edited::moves_of(slot));
     st32(kOld, 1);
 }
 
 std::string name_of(std::uint32_t style) {
+    style = real(style);
+    if (of_19(style)) {
+        std::string s;
+        for (std::uint32_t p = dw5::name_text(dw5::kSamuraiName + style - kMovesOf19), i = 0; p && i < 20 && ld8(p + i); ++i) s += static_cast<char>(ld8(p + i));
+        return s;
+    }
     if (style == kFuXi) return "Great Sword";
     if (style == kNuWa) return "Rapier";
     if (style == kSword) return "Sword";
@@ -279,7 +328,8 @@ void go_to(const Cpu &c, std::uint32_t page) {
     guest(c, 0x62B820, {page, 0});
 }
 
-void help(const Cpu &c) { guest(c, 0x1B0660, {ld32(kRow) == row_name || ld32(kRow) == row_finished ? 0x34u : 0x33u, 0xFFC8, 1}); }
+constexpr std::uint32_t kEnters = 0x34;  // the line for those rows that the cross opens
+void help(const Cpu &c) { guest(c, 0x1B0660, {ld32(kRow) == row_name || ld32(kRow) == row_finished || ld32(kRow) == row_motion ? kEnters : 0x33u, 0xFFC8, 1}); }
 
 // ---------------------------------------------------------------- the picture
 
@@ -320,9 +370,75 @@ void large(Packet &p, const std::string &s, int x, int y, std::uint32_t alpha, i
     }
 }
 
+// L1 and R1 as large pictures, at `left` and `right`, and between them which ones of all are shown
+constexpr int kButton = 44;
+void turning(Packet &p, const std::string &which, int left, int right, int y, std::uint32_t alpha, int z) {
+    constexpr auto in_sheet = [](std::uint64_t colours) { return 0x39C0ull | 16ull << 14 | 0x14ull << 20 | 10ull << 26 | 8ull << 30 | 1ull << 34 | colours << 37 | 1ull << 61; };
+    sprite(p, in_sheet(0x3F36), {588, 96, 20, 20}, {left, y, kButton, kButton}, alpha, z, true);
+    sprite(p, in_sheet(0x3F38), {468, 116, 20, 20}, {right, y, kButton, kButton}, alpha, z, true);
+    // In 16:9 only pieces that touch stay together (dw4ce_wide.cpp): the empty upper half of a full stop ties the buttons to the numbers. Nothing of it is to be seen
+    for (const int gap : {left + kButton - 4, right - 24}) sprite(p, ld64(font_at()), {224, 0, 16, 8}, {gap, y + 16, 28, 12}, alpha, z);
+    large(p, which, (left + kButton + right) / 2, y + kButton / 2, alpha, z, 0x20C8E8);
+}
+
 // A small triangle beside a value that can be changed, pointing left (-1) or right (1)
 void arrow(Packet &p, int x, int y, int way, std::uint32_t alpha) {
     for (int i = 0; i < 5; ++i) field(p, {x + way * i * 2, y - (4 - i), 2, 2 * (4 - i) + 1}, 0x20C8E8, alpha, kFront);
+}
+
+// ---------------------------------------------------------------- the list of all weapons
+
+constexpr int kListColumns = 2, kListRows = 12;
+constexpr std::uint32_t kRested = 6;
+struct Part { int from, to; };
+Part part_of(int at, int all) {  // those shown with this one: 24 of the game's own, the rest of them, and the 19 by themselves
+    constexpr int kFull = kListColumns * kListRows, kOwn = static_cast<int>(kMovesets);
+    if (at >= kOwn) return {kOwn, all};
+    const int from = at / kFull * kFull;
+    return {from, std::min(from + kFull, kOwn)};
+}
+std::uint32_t kind_of(std::uint32_t style) { return of_19(style) ? kind_of_19(style) : ld8(kStyleRows + style * 20); }
+// The picture of a weapon, as the briefing shows it (0x130B70): 8 sectors in the sixth archive, five for each kind
+bool arm_picture(const Cpu &c, std::uint32_t style) {
+    constexpr std::uint32_t kArchive = 6, kSectors = 8, kTier = kLevelShown / 3, kWhere = 0x2700, kColours = 0x3D6C;
+    if (ld32(kArmOf) == style + 1) return true;
+    if (ld32(kListRests) < kRested) return false;
+    const std::uint32_t kind = kind_of(style), sector = of_19(style) ? dw5::picture_from(kind, kTier) : ld32(kFiles + kArchive * 8) + (kind * 5 + kTier) * kSectors, place = ld32(kArmPlace) ^ 1, to = kPackets + (place & 1) * kListPackets + kArmPicture;
+    if (!disc::read(sector, kSectors, g_ram + to)) return false;
+    for (std::uint32_t i = 0; i < 0x140; i += 4) st32(kArm + i, 0);
+    guest(c, 0x133240, {kArm, to, kWhere, kColours});
+    st32(kArmPlace, place), st32(kArmOf, style + 1);
+    return true;
+}
+
+void draw_list_page(const Cpu &c, std::uint32_t alpha) {
+    constexpr int kLeft = 20, kTop = 66, kWide = 292, kHigh = 22, kColumn = 138, kSecond = kTop + kListRows * kHigh + 16;
+    const std::vector<std::uint32_t> all = choices();
+    const int n = static_cast<int>(all.size()), at = std::min(static_cast<int>(ld32(kListAt)), n - 1);
+    const Part part = part_of(at, n);
+    const std::uint32_t room = kPackets + (ld32(kBuffer) & 1) * kListPackets, back = static_cast<std::uint32_t>(kFront - 3), style = all[static_cast<std::size_t>(at)];
+    const auto place = [&](int i) { return Box{kLeft + 10 + (i - part.from) % kListColumns * kColumn, kTop + 6 + (i - part.from) / kListColumns * kHigh, kColumn - 6, kHigh}; };
+    const Box here_ = place(at);
+    pieces::window(c, room + kListPieces, kLeft, kTop, kWide, kListRows * kHigh + 12, back);
+    pieces::window(c, room + kListPieces + 0x800, kLeft, kSecond, kWide, kArmHigh * 3 / 4 + 12, back);
+    pieces::glow(c, room + kListPieces + 0x1000, here_.x - 4, here_.y - 1, here_.w, kHigh, 0x80, back + 1);
+    const bool picture = arm_picture(c, style);
+    if (picture) upload(kArm);
+    Packet p(room);
+    sprite(p, ld64(kTitle + 0x110), {0, 0, 256, 48}, {0, 16, 256, 48}, alpha, kFront - 2);
+    for (int i = part.from; i < part.to; ++i) {
+        const Box b = place(i);
+        line(p, name_of(all[static_cast<std::size_t>(i)]), b.x + 4, b.y, kColumn - 16, alpha, kFront, all[static_cast<std::size_t>(i)] == ld32(kListWas) ? 0x20C8E8 : i == at ? 0xE0E0E0 : 0x808080);
+    }
+    turning(p, std::to_string(part.from + 1) + " - " + std::to_string(part.to), 236, 412, 18, alpha, kFront);
+    if (picture) sprite(p, ld64(kArm + 0x110), {0, 0, kArmWide, kArmHigh}, {kLeft + 8, kSecond + 6, kArmWide * 3 / 4, kArmHigh * 3 / 4}, alpha, kFront, true);
+    Guest g(c);
+    g.arg(0, kind_of(style)), g.arg(1, kLevelShown / 3);
+    std::string called;
+    for (std::uint32_t t = g.call(0x145CF0); t && called.size() < 32 && ld8(t); ++t) called += static_cast<char>(ld8(t));
+    line(p, called, kLeft + 126, kSecond + 32, kWide - 138, alpha, kFront);
+    if ((p.at - p.start) > kListPieces) std::fprintf(stderr, "[editor] the list needs more room: %u bytes\n", p.at - p.start);
+    link(p.start, p.close());
 }
 
 void draw_page(const Cpu &c, std::uint32_t title, std::uint32_t alpha, bool choosing) {
@@ -333,7 +449,8 @@ void draw_page(const Cpu &c, std::uint32_t title, std::uint32_t alpha, bool choo
     guest(c, 0x61CD00, {0x17, 0}), guest(c, 0x61CCF0, {0x17});  // the light behind the game's own rows
     upload(kBlock);
     if (choosing) upload(kTitle);
-    Packet p(kPackets + (ld32(kBuffer) & 1) * kPacketSize);
+    if (choosing && ld32(kList)) return draw_list_page(c, alpha);
+    Packet p(kPackets + (ld32(kBuffer) & 1) * kListPackets);
     const std::uint64_t letters = ld64(kBlock + 0x110);
     const std::uint32_t chosen = choosing ? ld32(kRow) : kRows;
     constexpr int kLeftEdge = 26, kMiddle = 218, kTop = 58, kStep = 29, kGap = 8, kAbove = static_cast<int>(row_finished);
@@ -370,6 +487,11 @@ bool on() {
 
 bool help_text(Cpu &c) {
     constexpr std::uint32_t kSelectFileLine = 44, kLine = kPage + 0x3E0;
+    if (ours_now() && ld32(kList) && c.r[3].w[0] / 4 == kEnters) {  // the list: L1 and R1 turn its pages
+        static constexpr char kText[] = "\x1bMGSelect  \x1bMAEnter  \x1bMBCancel";
+        for (std::uint32_t i = 0; i < sizeof kText; ++i) st8(kLine + i, static_cast<std::uint8_t>(kText[i]));
+        return set(c.r[7], kLine), true;
+    }
     if (!ours_now() || c.r[3].w[0] / 4 != kSelectFileLine || !ld32(kFilePage)) return false;
     static constexpr char kText[] = "\x1bMGSelect File  \x1bMDDelete  \x1bMAEnter  \x1bMBBack";
     for (std::uint32_t i = 0; i < sizeof kText; ++i) st8(kLine + i, static_cast<std::uint8_t>(kText[i]));
@@ -404,7 +526,7 @@ std::uint32_t files_wanted(Cpu &) {
     if (!here_now()) return 0;
     const bool ours = on();
     for (std::uint32_t body = 0; body < 2; ++body) figures::show(body, ours ? static_cast<int>(body * 3) : -1), st32(kShown + body * 4, body * 3 + 1);
-    st32(kPlace, 0), st32(kLoadedStyle, 0), st32(kReady, 0), st32(kWaiting, 0), st32(kAsked, 0);
+    st32(kPlace, 0), st32(kLoadedStyle, 0), st32(kReady, 0), st32(kWaiting, 0), st32(kAsked, 0), st32(kList, 0), st32(kArmOf, 0), st32(kHolds, 0);
     if (ours) begin_new();
     return 0;
 }
@@ -469,6 +591,7 @@ std::uint32_t page_begins(Cpu &c) {
         for (std::uint32_t i = 0; i < 9; ++i) st8(name + i, i < 8 ? ld8(kSlots + slot * kSlot + 0x34 + i) : 0);
         st32(kOld, 2);
     }
+    st32(kList, 0);
     show_person(c, body);
     help(c);
     return 0;
@@ -502,6 +625,39 @@ void speak_sample(const Cpu &c) {
     play_sound(std::move(samples), 22050, 0.64f * static_cast<float>(std::min<std::uint32_t>(ld8(kLoudness), 15)) / 15.0f);
 }
 
+// The buttons while the list is open. He takes what the cursor rests on, so one sees him with it
+void list_input(Cpu &c, std::uint32_t body, std::uint32_t pressed, std::uint32_t repeated) {
+    const std::vector<std::uint32_t> all = choices();
+    const int n = static_cast<int>(all.size()), was = std::min(static_cast<int>(ld32(kListAt)), n - 1);
+    const Part part = part_of(was, n);
+    const std::uint32_t turns = ld32(kHeld);
+    const auto takes = [&](std::uint32_t moves) {
+        if (value(kMoves) != moves && real(value(kMoves)) != moves) put(kMoves, moves), show_person(c, body);  // (without their disc he keeps what he has, as long as nothing else is chosen)
+    };
+    int at = was;
+    if (pressed & kL1 || pressed & kR1) {  // the same place among those before or behind these
+        const Part to = part_of(pressed & kL1 ? (part.from ? part.from - 1 : n - 1) : part.to % n, n);
+        at = std::min(to.from + was - part.from, to.to - 1);
+    } else if (repeated & (kLeft | kRight)) {
+        at = (was + (repeated & kLeft ? n - 1 : 1)) % n;
+    } else if (repeated & kDown) {
+        at = was + kListColumns < part.to ? was + kListColumns : part.from + (was - part.from) % kListColumns;
+    } else if (repeated & kUp) {
+        at = was - kListColumns;
+        if (at < part.from) for (at = was; at + kListColumns < part.to;) at += kListColumns;
+    }
+    if (at != was) st32(kListAt, static_cast<std::uint32_t>(at)), st32(kListRests, 0), sound(c, 1);
+    else st32(kListRests, std::min(ld32(kListRests) + 1, 1000u));
+    if (ld32(kListRests) == kRested) takes(all[static_cast<std::size_t>(at)]);
+    if (pressed & (kCross | kTriangle)) {
+        takes(pressed & kTriangle ? ld32(kListWas) : all[static_cast<std::size_t>(at)]);
+        st32(kList, 0), help(c), sound(c, pressed & kTriangle ? 4 : 3);
+    }
+    st32(kHeld, turns & ~(kL1 | kR1));  // (they turn him around on the page)
+    guest(c, 0x62CD40, {body});
+    st32(kHeld, turns);
+}
+
 // 0x61E540: a picture of the page, looking at the buttons
 std::uint32_t page_input(Cpu &c) {
     if (!ours_now()) return 0;
@@ -515,6 +671,14 @@ std::uint32_t page_input(Cpu &c) {
             if (row == row_name || b != body) guest(c, 0x62C960, {b, 0});
         go_to(c, row == row_name ? kEnterName : kConfirm);
         return back;
+    }
+    if (ld32(kList)) return list_input(c, body, pressed, repeated), back;
+    if (pressed & kCross && row == row_motion) {
+        const std::vector<std::uint32_t> all = choices();
+        const auto at = static_cast<std::uint32_t>(std::find(all.begin(), all.end(), real(value(kMoves))) - all.begin());
+        st32(kList, 1), st32(kListAt, at < all.size() ? at : 0), st32(kListWas, value(kMoves)), st32(kListRests, 0);
+        help(c), sound(c, 3);
+        return guest(c, 0x62CD40, {body}), back;
     }
     if (pressed & kTriangle) {
         sound(c, 4);
@@ -545,8 +709,9 @@ std::uint32_t page_input(Cpu &c) {
         break;
     case row_voice: step(kVoice, kVoiceCount), g_sample = kSamples[std::min(value(kVoice), kVoiceCount - 1)], g_sample_age = 0; break;
     case row_motion: {
-        const auto at = static_cast<std::uint32_t>(std::find(kOrder, kOrder + kMovesets, value(kMoves)) - kOrder);
-        put(kMoves, kOrder[at >= kMovesets ? 0 : (at + (sides & kLeft ? kMovesets - 1 : 1)) % kMovesets]);
+        const std::vector<std::uint32_t> all = choices();
+        const auto n = static_cast<std::uint32_t>(all.size()), at = static_cast<std::uint32_t>(std::find(all.begin(), all.end(), real(value(kMoves))) - all.begin());
+        put(kMoves, all[at >= n ? 0 : (at + (sides & kLeft ? n - 1 : 1)) % n]);
         show_person(c, body);
         break;
     }
@@ -573,7 +738,7 @@ std::uint32_t file_places(Cpu &c) {
 std::uint32_t file_drawn(Cpu &c) {
     if (!ours_now()) return 0;
     const std::uint32_t page = ld32(kFilePage), slot = ld8(page + 0x4930), first = edited::file_at(0), alpha = std::min<std::uint32_t>(ld8(page + 0x4933), 0x80);
-    Packet p(kPackets + (2 + (ld32(kBuffer) & 1)) * kPacketSize);  // not the page's place: when one becomes the other both are in one picture
+    Packet p(kPackets + (ld32(kBuffer) & 1) * kListPackets + kPacketSize);  // not the page's place: when one becomes the other both are in one picture
     if (guest(c, 0x61D060, {kSelectFile})) {
         guest(c, 0x61D690, {draw_list(), 0xE}), guest(c, 0x61D690, {draw_list(), 0xF});
         constexpr int kAcross = 118, kApart = 37, kWide = 124, kHigh = 56, kLeftEdge = 0, kTop = 48, kDepth = 0xFFC5, kRightEdge = 0x262;
@@ -590,18 +755,13 @@ std::uint32_t file_drawn(Cpu &c) {
         }
         // L1 and R1, twice as large as at the foot of the picture, and between them which files these are. The buttons come from the game's sheet of small pictures, where dw4ce_icons.cpp puts
         // those of an Xbox controller when BUTTONS says so
-        constexpr auto in_sheet = [](std::uint64_t colours) { return 0x39C0ull | 16ull << 14 | 0x14ull << 20 | 10ull << 26 | 8ull << 30 | 1ull << 34 | colours << 37 | 1ull << 61; };
-        constexpr int kButton = 44, kLine = 44;
+        constexpr int kLine = 44;
         const std::string which = std::to_string(from + 1) + " - " + std::to_string(to_file);
         const int room = width(which) * 3 / 2 + 2 * 16, right = kRightEdge - kButton, left = right - room - kButton;
-        sprite(p, in_sheet(0x3F36), {588, 96, 20, 20}, {left, kLine, kButton, kButton}, alpha, 0xFFC6, true);
-        sprite(p, in_sheet(0x3F38), {468, 116, 20, 20}, {right, kLine, kButton, kButton}, alpha, 0xFFC6, true);
-        // In 16:9 only pieces that touch stay together (dw4ce_wide.cpp): the empty upper half of a full stop ties the buttons to the numbers. Nothing of it is to be seen
-        for (const int gap : {left + kButton - 4, right - 24}) sprite(p, ld64(font_at()), {224, 0, 16, 8}, {gap, kLine + 16, 28, 12}, alpha, 0xFFC6);
-        large(p, which, left + kButton + room / 2, kLine + kButton / 2, alpha, 0xFFC6, 0x20C8E8);
+        turning(p, which, left, right, kLine, alpha, 0xFFC6);
     }
-    if (slot <= 3 && ld8(kSlots + slot * kSlot) && named(ld8(kSlots + slot * kSlot + 0x1E))) {
-        const std::string s = name_of(ld8(kSlots + slot * kSlot + 0x1E));
+    if (slot <= 3 && ld8(kSlots + slot * kSlot) && named(edited::moves_of(slot))) {
+        const std::string s = name_of(edited::moves_of(slot));
         text(p, s, 0x262 - width(s), 0xC8, 300, ld8(page + 0x4933), 0xFFC6);
     }
     link(p.start, p.close());

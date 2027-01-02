@@ -11,6 +11,7 @@
 // Not where two meet for a duel, or part after it: these scenes are the same in every battle and made for every weapon there is, and he fights with the new one.
 #include "dw4ce.hpp"
 #include "dw4ce_addresses.hpp"
+#include "dw4ce_dw5.hpp"
 #include "dw4ce_force.hpp"
 #include "dw4ce_gear.hpp"
 #include "dw4ce_guest.hpp"
@@ -160,7 +161,7 @@ std::uint32_t plain_weapons(Cpu &c) {
     const Scenes &s = scenes();
     const bool empires = running() == Game::Empires;
     std::uint64_t kinds_of = 0;
-    const auto needs = [&](std::uint32_t record) { if (const Row *r = has_now(record)) kinds_of |= std::uint64_t{1} << r->was_weapon; };
+    const auto needs = [&](std::uint32_t record) { if (const Row *r = has_now(record); r && r->was_weapon < 50) kinds_of |= std::uint64_t{1} << r->was_weapon; };
     for (std::uint32_t player = 0; player < 2; ++player)
         if (empires ? player < ld32(0x3C811C) : ld32(0x3626CC) >> player & 1) needs(empires ? ld16(0x4D7EF6 + player * 48) : ld16(0x46E4D0 + player * 482 + 0x198));
     Guest g(c);
@@ -239,6 +240,7 @@ int kind_shown(std::uint32_t record) {
     // Which models: by what is drawn. (The two numbers behind, at 0x3878, are left from whoever had the record before: an officer in the scene before a duel.)
     const auto model = [&](std::uint32_t at) { return at >= scenes().models && at < scenes().models + 0xFF * 0x80 ? (at - scenes().models) / 0x80 : 0xFFu; };
     const std::uint32_t second = model(ld32(drawn + 0x3868)), first = model(ld32(drawn + 0x386C));
+    if (dw5::ours(ld32(drawn + 0x3868)) || dw5::ours(ld32(drawn + 0x386C))) return static_cast<int>(dw5::kFirstKind);  // of one of the 19: each hangs on its hand
     if (first == 0xFF && second == 0xFF) return -1;
     static int last = 0;  // mostly somebody asks for the same again
     const auto is = [&](std::uint32_t kind) {

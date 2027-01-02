@@ -8,6 +8,7 @@
 // use is in the game's memory too, so that saved states have it.
 #include "dw4ce.hpp"
 #include "dw4ce_addresses.hpp"
+#include "dw4ce_swguards.hpp"
 #include "dw4ce_figures.hpp"
 
 #include "ps2/memory.hpp"
@@ -61,7 +62,7 @@ std::uint32_t made(Cpu &c) {
     if (const char *less = std::getenv("DW4_LESS_MEMORY")) c.r[16].sd[0] -= std::atoi(less) & ~15;
     // DW4_LESS_ROOM=<bytes>, for tests: so small is the room of the raised limits (18 MB): its first block is made here instead of at the first request (0x5E00048)
     if (const char *room = std::getenv("DW4_LESS_ROOM"); room && running() == Game::Xl) st32(0x5EFF000, 0x2000000), st32(0x2000000, static_cast<std::uint32_t>(std::atoi(room)) & ~15u), st32(0x2000004, 0), st32(0x2000008, 0), st32(0x200000C, 0x52414D31);
-    if (running() == Game::Xl) figures::rows_here();
+    if (running() == Game::Xl) figures::rows_here(), swguards::tables(true);
     return st32(kBegin, kMark), st32(kCount, 0), 0;
 }
 

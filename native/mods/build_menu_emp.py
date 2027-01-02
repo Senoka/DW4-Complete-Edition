@@ -16,7 +16,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from build_menu import Picture, cross, from_art, k_of, linkdata_start, narrower, save, y_of
 
-MAGIC, VERSION = 0x45344544, 29  # "DE4E"
+MAGIC, VERSION = 0x45344544, 30  # "DE4E"
 ARCHIVE, SECTOR = 38, 2048
 LABELS, WORDS, ICONS, ROWS, CHOICES = 10, 14, 15, 8, 22  # pictures of the archive: the list, the words behind it, its icons, the rows of the pages, their choices
 ROW_W, ROW_H, CELL_W = 160, 24, 80
@@ -440,6 +440,7 @@ def icon(pic):
 # they are as high. Wide letters lose columns where they are straight, never in a stroke: the game's own long words are narrower in the same way.
 SHEET, CAMPAIGN, CAMPAIGN_WORDS, CAMPAIGN_TITLES = 10, 4, 0x5A990, 0xD99B0
 ENTRY_W, ENTRY_H, TITLE_W, TITLE_H = 104, 28, 152, 36
+HEADER = 0x60  # of the file: where its parts are
 GLOW = [-146.61, -50.84, 159.15, 141.82, -94.55, 171.05, 13.52, -259.68, 37.06, -6.32, 109.38, -44.57, 78.91, -106.9, 88.15, -3.56, 0.71, -13.92, -1.14]  # measured on the five titles of the sheet, see glowing()
 
 
@@ -506,8 +507,9 @@ def briefing_entry(sheet, campaign):
     own = lambda x0, x1, row: cut(sheet, x0, x1, row * ENTRY_H, ENTRY_H, inner)  # the rows: EQUIPMENT, OBJECTIVES, UNIT INFO, START, PERSONAL, HISTORY
     letters = {'B': (own(16, 24, 1), 9), 'O': (own(4, 14, 1), 9), 'D': (other(29, 41, 13), 9), 'Y': (own(85, 95, 5), 10), 'G': (other(113, 126, 14), 10), 'U': (own(26, 36, 0), 9), 'A': (own(77, 89, 4), 11),
                'R': (own(27, 38, 4), 9), 'S': (own(92, 99, 1), 8)}
-    letters = {c: closer(letter, w, light, 1) for c, (letter, w) in letters.items()}
-    return side_by_side('BODYGUARDS', letters, [1, 1, 0, 1, 0, 0, 0, 0, 1], ENTRY_W, ENTRY_H, 3, 6, lambda k: (light(k), p[k][3]))
+    command = {'C': (own(44, 53, 1), 10), 'O': (own(4, 14, 1), 11), 'M': (own(54, 67, 0), 14), 'A': (own(77, 89, 4), 13), 'N': (own(64, 75, 4), 12), 'D': (letters['D'][0], 12)}  # the pause: room for them as they are
+    words = (letters, 'BODYGUARDS', [1, 1, 0, 1, 0, 0, 0, 0, 1], 3), (command, 'COMMAND', [2, 2, 2, 1, 1, 2], 3)
+    return [side_by_side(word, {c: closer(letter, w, light, 1) for c, (letter, w) in of.items()}, gaps, ENTRY_W, ENTRY_H, left, 6, lambda k: (light(k), p[k][3])) for of, word, gaps, left in words]
 
 
 def glowing(rows, p):
@@ -550,8 +552,11 @@ def briefing_title(sheet, campaign):
     own = lambda x0, x1, row: cut(sheet, x0, x1, row * TITLE_H, TITLE_H, inner)  # EQUIPMENT, OBJECTIVES, UNIT INFO, PERSONAL, HISTORY
     letters = {'B': (own(152, 164, 1), 13), 'O': (own(193, 206, 3), 13), 'D': (other(78, 100, 200, {15: 2, 17: 2, 19: 2}), 12), 'Y': (own(228, 243, 4), 14), 'G': (other(208, 224, 124, {14: 1, 15: 1, 16: 1, 20: 1, 21: 1, 22: 1}), 13),
                'U': (own(138, 151, 2), 12), 'A': (own(222, 236, 3), 15), 'R': (own(165, 178, 3), 13), 'S': (own(179, 191, 3), 12)}
-    letters = {c: closer(letter, w, light, 2) for c, (letter, w) in letters.items()}
-    return glowing(side_by_side('BODYGUARDS', letters, [1, 1, 1, 0, 1, 1, 1, 1, 1], TITLE_W, TITLE_H, 10, 7, lambda k: p[k][3]), p)
+    c, wide = own(187, 199, 1)
+    c = {(x, y): k for (x, y), k in c.items() if x < 12 or y > 7}  # the T behind it begins over its end
+    command = {'C': ((c, wide), 13), 'O': (own(193, 206, 3), 13), 'M': (own(198, 212, 0), 15), 'A': (own(222, 236, 3), 15), 'N': (own(208, 220, 3), 13), 'D': (letters['D'][0], 13)}
+    words = (letters, 'BODYGUARDS', [1, 1, 1, 0, 1, 1, 1, 1, 1]), (command, 'COMMAND', [2, 2, 2, 1, 1, 2])
+    return [glowing(side_by_side(word, {c: closer(letter, w, light, 2) for c, (letter, w) in of.items()}, gaps, TITLE_W, TITLE_H, 10, 7, lambda k: p[k][3]), p) for of, word, gaps in words]
 
 
 def packed(index):
@@ -600,24 +605,26 @@ def main():
     sheet, campaign = Picture(file_of(iso, idx, SHEET), 0), file_of(iso, idx, CAMPAIGN)
     if (sheet.w, sheet.h) != (256, 512):
         raise SystemExit("the words of Empires' briefing are %d x %d, 256 x 512 expected" % (sheet.w, sheet.h))
-    entry, title = briefing_entry(sheet, Picture(campaign, CAMPAIGN_WORDS)), briefing_title(sheet, Picture(campaign, CAMPAIGN_TITLES))
-    entry, title = [k for r in entry for k in r], [k for r in title for k in r]
+    flat = lambda rows: [k for r in rows for k in r]
+    (entry, command), (title, heading) = [[flat(w) for w in words] for words in (briefing_entry(sheet, Picture(campaign, CAMPAIGN_WORDS)), briefing_title(sheet, Picture(campaign, CAMPAIGN_TITLES)))]
 
-    parts = [packed(label), packed(word), packed(landscape), tim2(PICTURE_W, page_h, page, p[ROWS].palette), packed(entry), packed(title)]
-    header, at = [MAGIC, VERSION], 0x40
+    parts = [packed(label), packed(word), packed(landscape), tim2(PICTURE_W, page_h, page, p[ROWS].palette), packed(entry), packed(title), packed(command), packed(heading)]  # the last two: COMMAND in the pause (dw4ce_command.cpp)
+    header, at = [MAGIC, VERSION], HEADER
     blob = b''
     for part in parts:  # where each is in this file, and how long
         header += [at + len(blob), len(part)]
         blob += part + bytes(-len(part) % 16)
     with open(out_path, 'wb') as f:
-        f.write(struct.pack('<%dI' % len(header), *header).ljust(0x40, b'\0') + blob)
-    print("menu of Empires: %d KB" % ((0x40 + len(blob)) // 1024))
+        f.write(struct.pack('<%dI' % len(header), *header).ljust(HEADER, b'\0') + blob)
+    print("menu of Empires: %d KB" % ((HEADER + len(blob)) // 1024))
     if preview:
         save(preview, 'emp_label', 320, 32, label, p[LABELS].palette)
         save(preview, 'emp_word', 256, 40, word, p[WORDS].palette)
         save(preview, 'emp_icon', 56, 48, landscape, p[ICONS].palette)
         save(preview, 'emp_entry', ENTRY_W, ENTRY_H, entry, sheet.palette[:16])
         save(preview, 'emp_title', TITLE_W, TITLE_H, title, sheet.palette[16:32])
+        save(preview, 'emp_command', ENTRY_W, ENTRY_H, command, sheet.palette[:16])
+        save(preview, 'emp_heading', TITLE_W, TITLE_H, heading, sheet.palette[16:32])
         save(preview, 'emp_page', PICTURE_W, page_h, page, p[ROWS].palette)
 
 

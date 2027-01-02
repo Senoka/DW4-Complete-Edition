@@ -17,6 +17,7 @@
 #include "dw4ce_addresses.hpp"
 #include "dw4ce_files.hpp"
 #include "dw4ce_force.hpp"
+#include "dw4ce_dw5.hpp"
 #include "dw4ce_guest.hpp"
 
 #include "ps2/memory.hpp"
@@ -41,7 +42,8 @@ constexpr std::uint32_t kItem = 0x19A, kNothing = 0x21B, kWeaponOf = 0x15;
 constexpr std::size_t kMostArms = 400;
 enum Kind { life = 0, attack = 2, defence = 3, speed = 4, arrows = 6, shelter = 7, fortune = 10, kinds = kItemKinds };
 
-constexpr Family kFamilies[kUnits] = {sword, spear, bow, pike, crossbow, bombs, spear, pike, sword, sword, charm, sword, sword, engine};
+constexpr Family kFamilies[kUnits] = {sword, spear, bow, pike, crossbow, bombs, spear, pike, sword, sword, charm, sword, sword, engine,  // and those of Samurai Warriors
+                                       sword, spear, bow, spear, crossbow, sword, pike, pike, crossbow, sword, sword, sword, spear, sword, bombs, sword, bow, crossbow, engine};
 constexpr const char *kFamilyNames[families] = {"Swords", "Spears", "Pikes", "Bows", "Crossbows", "Bombs", "Engines", "Charms"};
 constexpr const char *kNames[families][5] = {{}, {}, {},
     {"Hunting Bow", "Horn Bow", "Eagle Bow", "Crescent Moon", "Sun Piercer"},
@@ -290,7 +292,7 @@ constexpr std::uint32_t kPictures = 0x4844C0, kPictureSize = 0x150, kBuffer = 0x
 std::vector<std::uint8_t> g_pictures;  // armpics.bin (mods/build_armpics.py): the bow, the crossbow and the bomb of the soldiers
 }
 std::uint32_t picture_of(std::uint8_t kind, std::uint8_t level) {
-    if (kind < kFirstKind + bow) return kind * 5u + (level == 10 ? 4u : level / 3u);
+    if (kind < kFirstKind + bow || kind >= dw5::kFirstKind) return kind * 5u + (level == 10 ? 4u : level / 3u);
     const int f = kind - kFirstKind;
     return f == charm ? kFirstKind * 5u : f == engine ? kNoPicture : kOwnPictures + static_cast<std::uint32_t>(f - bow);  // a sorcerer holds a sword
 }
@@ -467,7 +469,7 @@ void models_wanted(const Cpu &c) {
     };
     for (const Worn &w : g_worn) {
         if (w.armed && family(w.arm) <= pike) need(ld8(row_of(w.arm.kind * kLevels + w.arm.level) + 1));
-        for (std::uint32_t side = 0; side < 2 && w.leader != 0xFFFF; ++side) need(ld8(row_of(w.his.kind * kLevels + w.his.level) + side));
+        for (std::uint32_t side = 0; side < 2 && w.leader != 0xFFFF && !dw5::samurai_kind(w.his.kind); ++side) need(ld8(row_of(w.his.kind * kLevels + w.his.level) + side));
     }
 }
 

@@ -17,6 +17,7 @@
 // How many squads, and which, goes by the officer's merit: in this campaign, as the weapon he has does (ten steps of 3,000). What they have learned stays with him (<card>.empgear), and so does
 // the choice (<card>.empforce). Weapons and items of their own they have none: those come from WEAPON LOOT, which Empires does not have.
 #include "dw4ce_force_where.hpp"
+#include "dw4ce_swguards.hpp"
 
 #include "dw4ce.hpp"
 #include "dw4ce_addresses.hpp"
@@ -107,9 +108,30 @@ constexpr Unit kUnits[] = {
     {"Nanman Warriors", 491, 490, 1, 220, 0, nanman, "Win a battle in which\nthe Nanman fight."},
     {"Amazon Archers", 498, 497, 2, 220, 2, nanman, "Win a battle with Nanman\nin it. Merit 3,000."},
     {"Juggernaut", 312, 312, 7, 400, 0, yue, "Yue Ying has\nto serve you."},
+    // those of Samurai Warriors, with its disc only (dw4ce_swguards.cpp)
+    {"Ashigaru (Sword)", 3000 + swguards::sergeant_sword, 3000 + swguards::infantry_sword, 1, 200, 0, none, ""},
+    {"Ashigaru (Spear)", 3000 + swguards::sergeant_spear, 3000 + swguards::infantry_spear, 1, 200, 1, none, ""},
+    {"Ashigaru Archers", 3000 + swguards::head_archer, 3000 + swguards::archer, 2, 200, 2, none, ""},
+    {"Peasants", 3000 + swguards::peasant, 3000 + swguards::peasant, 1, 180, 0, none, ""},
+    {"Musketeers", 3000 + swguards::head_musket, 3000 + swguards::musket, 3, 200, 5, none, ""},
+    {"Ladies (Sword)", 3000 + swguards::mistress_sword, 3000 + swguards::lady_sword, 1, 210, 3, none, ""},
+    {"Ladies (Naginata)", 3000 + swguards::mistress_naginata, 3000 + swguards::lady_naginata, 1, 220, 5, none, ""},
+    {"Warrior Monks", 3000 + swguards::master_monk, 3000 + swguards::wild_monk, 1, 220, 4, none, ""},
+    {"Monks (Musket)", 3000 + swguards::master_musket, 3000 + swguards::monk_musket, 3, 220, 7, none, ""},
+    {"Spies", 3000 + swguards::spy_leader, 3000 + swguards::spy, 1, 200, 6, none, ""},
+    {"Clan Ninjas", 3000 + swguards::spy_leader, 3000 + swguards::ninja, 1, 220, 8, none, ""},
+    {"Kunoichi", 3000 + swguards::kunoichi, 3000 + swguards::kunoichi, 1, 220, 8, none, ""},
+    {"Reserve Guard", 3000 + swguards::captain_spear, 3000 + swguards::reserve, 1, 230, 9, none, ""},
+    {"Sky Ninjas", 3000 + swguards::sky_ninja, 3000 + swguards::sky_ninja, 1, 230, 10, none, ""},
+    {"Fire Ninjas", 3000 + swguards::fire_ninja, 3000 + swguards::fire_ninja, 1, 230, 11, none, ""},
+    {"Wind Ninjas", 3000 + swguards::wind_ninja, 3000 + swguards::wind_ninja, 1, 250, 12, none, ""},
+    {"Castle Archers", 3000 + swguards::lead_archer, 3000 + swguards::lead_archer, 2, 240, 13, none, ""},
+    {"Cannoneers", 3000 + swguards::cannoneer, 3000 + swguards::cannoneer, 3, 240, 14, none, ""},
+    {"Strike Ninjas", 3000 + swguards::giant, 3000 + swguards::giant, 1, 600, 15, none, ""},
 };
-constexpr int kUnitCount = static_cast<int>(std::size(kUnits));
-static_assert(kUnitCount == gear::kUnits);
+constexpr int kUnitCount = static_cast<int>(std::size(kUnits)), kOfDw4 = 14;
+bool there_is(int unit) { return unit < kOfDw4 || swguards::here(); }
+static_assert(kUnitCount <= gear::kUnits);
 
 // Merit for each of the ranks that Xtreme Legends' force goes by (0 to 16). An officer's weapon here has a level for every 3,000, up to 30,000
 constexpr int kMerit[17] = {0, 1500, 3000, 4500, 6000, 7500, 9000, 11000, 13000, 15000, 17000, 19000, 21000, 23000, 25500, 28000, 30000};
@@ -123,7 +145,9 @@ constexpr struct {
     std::uint16_t record;
 } kLeaders[] = {{"Major (Sword)", 7}, {"Major (Spear)", 8}, {"Lt. General (Sword)", 0}, {"Lt. General (Pike)", 1}, {"Strategist", 2}};
 constexpr int kUnnamed = static_cast<int>(std::size(kLeaders));
-constexpr int cost_of(int leader) { return !leader ? 0 : leader >= kFamous ? 5 : leader <= 2 ? 1 : 3; }
+static_assert(swguards::kFirstLeader == kFamous + kCharacters);
+constexpr bool once_only(int leader) { return swguards::samurai(leader) ? swguards::named(leader) : leader >= kFamous; }
+constexpr int cost_of(int leader) { return swguards::samurai(leader) ? swguards::kLeaders[leader - swguards::kFirstLeader].cost : !leader ? 0 : leader >= kFamous ? 5 : leader <= 2 ? 1 : 3; }
 
 struct Slot {
     std::uint8_t unit = 0xFF, leader = 0;
@@ -188,7 +212,7 @@ std::uint32_t done() {
     static const bool all = std::getenv("DW4_FORCE_DEEDS") != nullptr;
     return all ? 0xFFu : g_won | (serves(13) ? sun : 0u) | (serves(41) ? yue : 0u);
 }
-bool may_have(int unit, int rank, std::uint32_t what) { return rank >= kUnits[unit].rank && (!kUnits[unit].need || what & kUnits[unit].need); }
+bool may_have(int unit, int rank, std::uint32_t what) { return there_is(unit) && rank >= kUnits[unit].rank && (!kUnits[unit].need || what & kUnits[unit].need); }
 int slots(int rank) { return static_cast<int>(std::count_if(std::begin(kSlotRank), std::end(kSlotRank), [&](int r) { return rank >= r; })); }
 // Is he one of the officers of this battle, on whichever side?
 bool in_battle(std::uint32_t record) {
@@ -200,6 +224,11 @@ bool in_battle(std::uint32_t record) {
 // The campaign knows where everybody is, so one of the 42 leads a squad only when he serves the player and stays at home
 bool may_lead(int leader) {
     if (leader <= kUnnamed) return true;
+    if (swguards::samurai(leader)) {  // and one of the 19 as well: they are officers of the campaign here (dw4ce_empires_samurai.cpp)
+        const std::uint32_t man = swguards::kLeaders[leader - swguards::kFirstLeader].man, number = dw5::kEmpiresRecord + man - swguards::first_famous;
+        static const bool any = std::getenv("DW4_FORCE_DEEDS") != nullptr;
+        return swguards::here() && (man < swguards::first_famous || (number != player() && !in_battle(number) && (any || serves(number))));
+    }
     const auto who = static_cast<std::uint32_t>(leader - kFamous);
     static const bool anybody = std::getenv("DW4_FORCE_DEEDS") != nullptr;
     return leader >= kFamous && who < kCharacters && who != player() && !in_battle(who) && (anybody || serves(who));
@@ -232,7 +261,7 @@ Choice choice() {
         if (s.unit >= kUnitCount || !may_have(s.unit, r, what)) s.unit = 0;
         if (cost_of(s.leader) > points || !may_lead(s.leader)) s.leader = 0;
         for (int k = 0; k < i; ++k)
-            if (s.leader >= kFamous && c.slot[static_cast<std::size_t>(k)].leader == s.leader) s.leader = 0;
+            if (once_only(s.leader) && c.slot[static_cast<std::size_t>(k)].leader == s.leader) s.leader = 0;
         points -= cost_of(s.leader);
     }
     return c;
@@ -268,7 +297,7 @@ void note_write(const Choice &c) {
 }
 bool noted(const Choice &c) { return c.mark == Choice{}.mark && c.version == Choice{}.version; }
 
-std::uint32_t record_for(std::uint32_t which, std::uint32_t block) { return which < kBlock ? kBlocks + block * kBlock + which : which; }
+std::uint32_t record_for(std::uint32_t which, std::uint32_t block) { return which >= 3000 ? swguards::record(which - 3000, block) : which < kBlock ? kBlocks + block * kBlock + which : which; }
 
 // How strong the ordinary squads of this battle are: the middle one of those who are in it on either side, its life and its level. There are four kinds of them, by how many men an army has (the
 // plans 14 to 17). All the rest the game works out by itself, for ours as for everybody: the size of the realm and the difficulty come on top
@@ -331,6 +360,7 @@ void make_rows(const Cpu &c, Choice take) {
     st32(kPlans, kMyPlans);
     const Usual ordinary = usual();
     Kinds kinds;
+    swguards::battle();
     for (std::uint32_t side = 0; side < 2; ++side)
         for (std::uint32_t i = 0; i < 219; ++i)
             if (const std::uint32_t plan = ld8(row_at(side, i)); plan < kGamePlans) kinds.take(ld16(plan_at(side, plan) + 2)), kinds.take(ld16(plan_at(side, plan) + 4));
@@ -340,9 +370,11 @@ void make_rows(const Cpu &c, Choice take) {
     std::uint32_t k = 0;
     for (Slot &s : take.slot) {
         if (s.unit >= kUnitCount) continue;
+        if (!there_is(s.unit)) s.unit = 0;  // saved with the disc of Samurai Warriors, goes on without it
+        if (swguards::samurai(s.leader) && !swguards::here()) s.leader = 0;
         Kinds with = kinds;
         const Unit *u = &kUnits[s.unit];
-        const auto leader_record = [&] { return s.leader >= kFamous ? static_cast<std::uint32_t>(s.leader - kFamous) : s.leader ? record_for(kLeaders[s.leader - 1].record, block) : record_for(u->leader, block); };
+        const auto leader_record = [&] { return swguards::samurai(s.leader) ? swguards::record(swguards::kLeaders[s.leader - swguards::kFirstLeader].man, block) : s.leader >= kFamous ? static_cast<std::uint32_t>(s.leader - kFamous) : s.leader ? record_for(kLeaders[s.leader - 1].record, block) : record_for(u->leader, block); };
         with.take(leader_record()), with.take(record_for(u->soldier, block));
         if (!with.room()) {
             std::fprintf(stderr, "[force] no room for %s in this battle: %d kinds of bodies, %d of moves\n", u->name, with.bodies, with.styles);
@@ -356,7 +388,8 @@ void make_rows(const Cpu &c, Choice take) {
         gear::dress(squad, person(player()), s.unit, take.manual);
         inside::add(squad, static_cast<std::uint8_t>(row), s.unit, person(player()), s.leader ? leader : 0xFFFF);
         const int plain = ordinary.life + u->life - 200, life = plain + gear::by_level(squad, plain + realm);
-        const int people = u->kind != 7 ? 5 : (settings().squad >= 20 ? 3 : settings().squad >= 10 ? 2 : 1) + (s.leader ? 1 : 0);
+        const int by_size = settings().squad >= 20 ? 3 : settings().squad >= 10 ? 2 : 1;
+        const int people = u->soldier == 3000 + swguards::giant ? 3 * by_size : u->kind != 7 ? 5 : (settings().squad >= 20 ? 3 : settings().squad >= 10 ? 2 : 1) + (s.leader ? 1 : 0);
         st16(d, static_cast<std::uint16_t>(life)), st16(d + 2, static_cast<std::uint16_t>(leader)), st16(d + 4, static_cast<std::uint16_t>(soldier));
         st8(d + 6, static_cast<std::uint8_t>(people)), st8(d + 7, 6), st8(d + 8, static_cast<std::uint8_t>(u->kind)), st8(d + 9, static_cast<std::uint8_t>(ordinary.level)), st8(d + 10, 0), st8(d + 11, static_cast<std::uint8_t>(ld8(plan_at(0, 14) + 11)));
         std::fprintf(stderr, "[force] %llu: squad %u: %s (record %u under %u), colour %u, life %d\n", static_cast<unsigned long long>(frame_count()), row, u->name, soldier, leader, block, life);
@@ -572,7 +605,7 @@ std::string record_name(std::uint32_t record) {
     for (std::uint32_t at = ld32(here().names + ld16(ld32(kRecords) + record * kRecordSize) * 4); at && s.size() < 30 && ld8(at); ++at) s += static_cast<char>(ld8(at));
     return s;
 }
-std::string leader_name(int leader) { return !leader ? "None" : leader <= kUnnamed ? kLeaders[leader - 1].name : record_name(static_cast<std::uint32_t>(leader - kFamous)); }
+std::string leader_name(int leader) { return swguards::samurai(leader) ? swguards::kLeaders[leader - swguards::kFirstLeader].name : !leader ? "None" : leader <= kUnnamed ? kLeaders[leader - 1].name : record_name(static_cast<std::uint32_t>(leader - kFamous)); }
 std::string with_dot(int n) { return n < 1000 ? std::to_string(n) : std::to_string(n / 1000) + "," + std::to_string(1000 + n % 1000).substr(1); }
 int width_of(const std::string &s) {
     int w = 0;
@@ -596,12 +629,15 @@ std::vector<Option> options() {
     const int r = rank();
     if (g_page.column == 0) {
         const std::uint32_t what = done();
-        for (int i = 0; i < kUnitCount; ++i) list.push_back({i, may_have(i, r, what)});
+        for (int i = 0; i < kUnitCount; ++i)
+            if (there_is(i)) list.push_back({i, may_have(i, r, what)});
         return list;
     }
     const int left = points_at(r) - spent(false);
     for (int i = 0; i <= kUnnamed; ++i) list.push_back({i, cost_of(i) <= left});
     for (int i = kFamous; i < kFamous + kCharacters; ++i)
+        if (may_lead(i)) list.push_back({i, cost_of(i) <= left});
+    for (int i = swguards::kFirstLeader; i < swguards::kFirstLeader + swguards::kLeaderCount; ++i)
         if (may_lead(i)) list.push_back({i, cost_of(i) <= left});
     return list;
 }
@@ -616,6 +652,8 @@ std::string about(const Option &o) {
             return k.level() >= gear::kMostLevel ? level + ", the highest." : level + ". " + std::to_string(gear::kKillsForLevel - static_cast<int>(k.kills) % gear::kKillsForLevel) + " K.O. of theirs\nto the next level.";
         }
         if (!o.allowed) return u.need ? u.how : "From merit " + with_dot(kMerit[u.rank]) + " on.";
+        if (u.soldier == 3000 + swguards::giant) return "Giants who fight with bare hands.\nThree, or more with larger squads.";
+        if (u.soldier == 3000 + swguards::fire_ninja) return "They throw bombs.";
         return u.kind == 2 || u.kind == 3 ? "They shoot from a distance." : u.kind == 7 ? "A machine that breathes fire.\nTwo or three with larger squads." : "They fight at close quarters.";
     }
     const int all = points_at(rank()), left = all - spent(false), cost = cost_of(o.value);
@@ -629,7 +667,7 @@ void take(int value) {
     if (g_page.column == 0) s.unit = static_cast<std::uint8_t>(value);
     else {
         for (Slot &o : g_page.c.slot)
-            if (value >= kFamous && o.leader == value) o.leader = 0;  // one character is there once
+            if (once_only(value) && o.leader == value) o.leader = 0;  // one character is there once
         s.leader = static_cast<std::uint8_t>(value);
     }
     keep();
@@ -689,7 +727,7 @@ void plate(const Cpu &c, std::uint32_t at, int x, int y, int w, int h, std::uint
 
 // The words of the briefing are ready pictures on one sheet, and the game draws an entry or a title by its number: that many times 28 or 36 lines down. Ours are made of the same letters when the
 // game is set up (menu_emp.bin, mods/build_menu_emp.py) and go to places of that sheet where nothing is. From there the game draws them itself, as its own: they grow, fade and light up with them.
-constexpr std::uint32_t kSheet = 0x3BC0, kTitle = 0x22B550, kTitleNow = 0x65EDD8, kOurTitle = 7, kMenuFile = 0x45344544, kMenuVersion = 29;  // the game has titles 0 to 5, 6 is none
+constexpr std::uint32_t kSheet = 0x3BC0, kTitle = 0x22B550, kTitleNow = 0x65EDD8, kOurTitle = 7, kMenuFile = 0x45344544, kMenuVersion = 30;  // the game has titles 0 to 5, 6 is none
 struct Spot {
     std::uint32_t x, y, w, h;
 };
@@ -701,20 +739,22 @@ void title(const Cpu &c, std::uint32_t what, std::uint32_t which) {  // what: 0 
     g.arg(0, what), g.arg(1, which), g.call(kTitle);
 }
 
-// Both pictures as one packet for the card; empty when the file is not there
-const std::vector<std::uint8_t> &words() {
-    static std::vector<std::uint8_t> packet;
-    static bool asked = false;
-    if (std::exchange(asked, true)) return packet;
+// Both pictures as one packet for the card; empty when the file is not there. which: 0 the words of the bodyguards, 1 COMMAND
+const std::vector<std::uint8_t> &words(int which) {
+    static std::vector<std::uint8_t> packets[2];
+    static bool asked[2] = {};
+    std::vector<std::uint8_t> &packet = packets[which];
+    if (std::exchange(asked[which], true)) return packet;
+    const int first = 4 + 2 * which;
     std::vector<std::uint8_t> file(0x20000);
     std::FILE *f = os::open(g_options.game_dir + "/menu_emp.bin", "rb");
     file.resize(f ? std::fread(file.data(), 1, file.size(), f) : 0);
     if (f) std::fclose(f);
-    std::uint32_t head[14] = {};
+    std::uint32_t head[18] = {};
     if (file.size() >= sizeof head) std::memcpy(head, file.data(), sizeof head);
     const auto fits = [&](int part, const Spot &s) { return head[3 + 2 * part] == s.w * s.h / 2 && head[2 + 2 * part] + std::size_t{head[3 + 2 * part]} <= file.size(); };
-    if (head[0] != kMenuFile || head[1] != kMenuVersion || !fits(4, kEntrySpot) || !fits(5, kTitleSpot)) {
-        std::fprintf(stderr, "[force] no menu_emp.bin of version %u: the entry of the bodyguards has no word\n", kMenuVersion);
+    if (head[0] != kMenuFile || head[1] != kMenuVersion || !fits(first, kEntrySpot) || !fits(first + 1, kTitleSpot)) {
+        std::fprintf(stderr, "[force] no menu_emp.bin of version %u: BODYGUARDS and COMMAND have no words\n", kMenuVersion);
         return packet;
     }
     const auto add = [&](std::uint64_t low, std::uint64_t high) {
@@ -729,7 +769,7 @@ const std::vector<std::uint8_t> &words() {
         add(s.w * s.h / 32 | kImage, 0);
         packet.insert(packet.end(), file.begin() + head[2 + 2 * part], file.begin() + head[2 + 2 * part] + s.w * s.h / 2);
     };
-    picture(4, kEntrySpot), picture(5, kTitleSpot);
+    picture(first, kEntrySpot), picture(first + 1, kTitleSpot);
     add(1 | kLast | kRegisters, 0xE), add(0, 0x3F);  // what was read of the old ones is forgotten
     return packet;
 }
@@ -781,8 +821,9 @@ void page_drawn(const Cpu &c, std::uint32_t mine) {
 }  // namespace
 
 // 0x218EBC: the briefing (or the pause) has its list of entries. START stays the last one
+std::uint64_t g_shown = 0;  // when a picture of the menu before a battle was made last
 std::uint32_t briefing_made(Cpu &) {
-    g_page = {};
+    g_page = {}, g_shown = frame_count();
     if (!on() || ld32(kMode) != kCampaign || ld32(kFlags) & kDemo || ld32(kCount) != 4 || ld32(kIds) != 0 || ld32(kIds + 12) != 3) return 0;
     st32(kIds + kOurPlace * 4, kOurId), st32(kIds + (kOurPlace + 1) * 4, 3), st32(kCount, 5), g_brief = true;
     return 0;
@@ -820,10 +861,16 @@ std::uint32_t title_drawn(Cpu &c) {
 // Between two pictures: as long as our entry or its page is to be seen the words are sent, whatever else has been on the sheet meanwhile, and the entry is told where its own is
 void words_every_frame() {
     if (running() != Game::Empires || !on() || ld32(kCount) != 5 || ld32(kIds + kOurPlace * 4) != kOurId) return;
+    if (frame_count() - g_shown > 8) return;  // who leaves with Select and Start leaves the entries behind in the memory, and other menus have pictures of theirs on that sheet (1.30.4 sent on)
     const std::uint32_t entry = kEntries + kOurPlace * kEntry;
     if (g_page.open) g_closed = frame_count();
     if (ld32(entry + 0xAC0) == 6 && frame_count() - g_closed > 40) return;
-    if (const auto &packet = words(); !packet.empty()) gif::transfer(3, packet.data(), static_cast<std::uint32_t>(packet.size() / 16));
+    words_sent(0), words_entry(entry);
+}
+void words_sent(int which) {
+    if (const auto &packet = words(which); !packet.empty()) gif::transfer(3, packet.data(), static_cast<std::uint32_t>(packet.size() / 16));
+}
+void words_entry(std::uint32_t entry) {
     const auto corner = [](std::uint32_t x, std::uint32_t y) { return std::uint64_t{x * 16 + 8} | std::uint64_t{y * 16 + 8} << 16; };
     constexpr Spot s = kEntrySpot;
     st64(entry + 0xA90, 0xAull | std::uint64_t{s.x} << 4 | std::uint64_t{s.x + s.w - 1} << 14 | std::uint64_t{s.y} << 24 | std::uint64_t{s.y + s.h - 1} << 34);
@@ -832,6 +879,7 @@ void words_every_frame() {
 
 // 0x1ABAB0: the last that is drawn, in the menus and in the battle
 std::uint32_t drawn(Cpu &c) {
+    if (c.r[31].w[0] >= 0x2190E0 && c.r[31].w[0] < 0x21AA40) g_shown = frame_count();
     pause::drawn_empires(c);
     const std::uint32_t mine = kPackets + (ld32(draw::kBuffer) & 1) * kPacketRoom;
     if (g_page.open) return bars::look(), page_drawn(c, kPagePackets + (ld32(draw::kBuffer) & 1) * kPageRoom), 0;
@@ -851,3 +899,7 @@ void forget() { g_page = {}, g_brief = false, g_again = 0, g_waits = false, g_sa
 
 }  // namespace empires
 }  // namespace dw4ce::force
+
+namespace dw4ce::empires {
+const std::uint32_t kBoltOver = ENTER(0x1E1C68);  // behind an arrow or a bolt that has been drawn (swguards::bolt_drawn)
+}
